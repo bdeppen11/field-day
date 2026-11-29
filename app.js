@@ -40,9 +40,10 @@ async function loadProfile(){
 }
 function renderNav(){
   const r = location.hash || "#/";
-  const link = (h, t) => `<a href="${h}" class="${r.startsWith(h) && h!=="#/" || r===h ? "on":""}">${t}</a>`;
+  const mineTree = r==="#/tree" || (profile?.inat_login && r.toLowerCase().startsWith("#/tree/" + profile.inat_login.toLowerCase()));
+  const link = (h, t) => `<a href="${h}" class="${(h==="#/tree" ? mineTree : (r.startsWith(h) && h!=="#/" || r===h)) ? "on":""}">${t}</a>`;
   $("#nav").innerHTML = link("#/explore","Explore") + (session
-    ? link("#/me","My leagues") + `<a class="btn primary small" href="#/new">New league</a>`
+    ? link("#/tree","My tree") + link("#/me","My leagues") + `<a class="btn primary small" href="#/new">New league</a>`
     : link("#/login","Sign in") + `<a class="btn primary small" href="#/login?next=new">Start a league</a>`);
 }
 function requireAuth(next){
@@ -519,7 +520,7 @@ async function viewLeague(code){
   const drawLedger = () => {
     const p = ranked.find(x=>x.key===selected) || ranked.find(x=>!x.error);
     if (!p) { $("#ledger").hidden = true; return; }
-    selected = p.key; $("#ledger").hidden = false; $("#ledgerTitle").textContent = `${p.name}'s species`;
+    selected = p.key; $("#ledger").hidden = false; $("#ledgerTitle").innerHTML = `${esc(p.name)}'s species <a class="tlink" href="#/tree/${encodeURIComponent(p.login)}">See their tree</a>`;
     const list = p.species.filter(s => filter==="all" || s.only).sort((a,b)=>(b.only-a.only)||(b.pts-a.pts)||a.common.localeCompare(b.common));
     $("#species").innerHTML = list.length ? list.map(s => `<a class="sp" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">
       ${s.photo?`<img src="${esc(s.photo)}" alt="" loading="lazy">`:`<div class="ph"></div>`}
@@ -621,6 +622,251 @@ async function viewJoin(code){
   };
 }
 
+// ---------- Your tree (tree of life from a player's iNaturalist life list) ----------
+const TREE_RANKS = ["kingdom","phylum","class","order","family"];
+const RANK_LABEL = {kingdom:"Kingdoms", phylum:"Phyla", class:"Classes", order:"Orders", family:"Families"};
+const OPEN_LIC = {"cc0":"CC0", "cc-by":"CC BY"};   // only licenses that allow adapted + commercial use
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+};
+
+async function lifeList(login, research, onProgress){
+  const u = await findInatUser(login);
+  if (!u) return null;
+  const species = []; let page = 1, total = Infinity;
+  while ((page-1)*500 < total && page <= 10) {
+    const q = {user_id:u.id, per_page:500, page}; if (research) q.quality_grade = "research"; else q.verifiable = "true";
+    const d = await inat("/observations/species_counts", q);
+    total = d.total_results || 0;
+    (d.results||[]).forEach(r => { const t = r.taxon || {};
+      species.push({id:t.id, sci:t.name, common:t.preferred_common_name || "", n:r.count}); });
+    onProgress && onProgress(species.length, total);
+    page++; if ((page-1)*500 < total) await sleep(1000);
+  }
+  return {user:u, species};
+}
+
+// Ancestors + one open-licensed photo per species; cached in this browser for a week.
+const TX_KEY = "fd.taxa.v1";
+async function taxonDetails(ids, onProgress){
+  const all = store.get(TX_KEY) || {}, now = Date.now();
+  const need = [...new Set(ids)].filter(id => id && (!all[id] || now - all[id].t > 7*864e5));
+  for (let i = 0; i < need.length; i += 30) {
+    const d = await inat("/taxa/" + need.slice(i, i+30).join(","), {});
+    (d.results||[]).forEach(t => {
+      const ph = (t.taxon_photos||[]).map(x => x.photo).find(p => p && OPEN_LIC[p.license_code]);
+      all[t.id] = { t: now,
+        anc: (t.ancestors||[]).filter(a => TREE_RANKS.includes(a.rank)).map(a => ({id:a.id, rank:a.rank, name:a.name, common:a.preferred_common_name || ""})),
+        photo: ph ? { url: ph.medium_url || String(ph.url||"").replace("/square.", "/medium."),
+                      by: ph.attribution_name || String(ph.attribution||"").replace(/^\(c\)\s*/i, "").split(",")[0],
+                      lic: OPEN_LIC[ph.license_code], src: "https://www.inaturalist.org/photos/" + ph.id } : null };
+    });
+    onProgress && onProgress(Math.min(i+30, need.length), need.length);
+    if (i + 30 < need.length) await sleep(1000);
+  }
+  if (need.length) store.set(TX_KEY, all);
+  return all;
+}
+
+function buildTree(species, details){
+  const root = {id:"life", rank:"life", name:"Life", common:"All life", kids:new Map(), sp:[], count:0};
+  for (const s of species) {
+    const d = details[s.id]; let node = root; root.count++;
+    for (const a of (d?.anc || [])) {
+      let k = node.kids.get(a.id);
+      if (!k) { k = {...a, kids:new Map(), sp:[], count:0}; node.kids.set(a.id, k); }
+      k.count++; node = k;
+    }
+    node.sp.push({...s, photo:d?.photo || null, sil:(d?.anc || []).map(a => a.name).reverse()});
+  }
+  return root;
+}
+
+// PhyloPic silhouettes (CC0 / CC BY only), looked up by scientific name, cached in this browser.
+const PP = "https://api.phylopic.org", PP_KEY = "fd.phylopic.v2";
+const ppMem = store.get(PP_KEY) || {}, ppPending = new Map(); let ppBuild = null;
+const ppOk = img => { const h = img?._links?.license?.href || ""; return /publicdomain|\/by\//.test(h) && !/-(nc|sa|nd)/.test(h); };
+const ppLic = h => /publicdomain/.test(h||"") ? "CC0" : "CC BY";
+function phylopic(name){
+  const key = String(name||"").toLowerCase();
+  if (!key) return Promise.resolve(null);
+  if (key in ppMem) return Promise.resolve(ppMem[key]);
+  if (ppPending.has(key)) return ppPending.get(key);
+  const p = (async () => {
+    try {
+      if (!ppBuild) ppBuild = (await (await fetch(PP + "/")).json()).build;
+      const j = await (await fetch(`${PP}/nodes?build=${ppBuild}&filter_name=${encodeURIComponent(key)}&page=0&embed_items=true&embed_primaryImage=true`)).json();
+      const node = (j._embedded?.items || [])[0];  // filter_name also matches synonyms (Animalia → Metazoa)
+      let img = null;
+      if (node) {
+        const pi = node._embedded?.primaryImage;
+        if (ppOk(pi)) img = pi;
+        else {
+          const k = await (await fetch(`${PP}/images?build=${ppBuild}&filter_clade=${node.uuid}&filter_license_nc=false&filter_license_sa=false&page=0&embed_items=true`)).json();
+          img = (k._embedded?.items || []).find(ppOk) || null;
+        }
+      }
+      const v = img ? { svg: img._links?.vectorFile?.href || img._links?.thumbnailFiles?.[0]?.href,
+                        by: img.attribution || img._links?.contributor?.title || "", lic: ppLic(img._links?.license?.href),
+                        page: "https://www.phylopic.org/images/" + img.uuid } : null;
+      ppMem[key] = v; store.set(PP_KEY, ppMem);
+      return v;
+    } catch(e) { return null; } finally { ppPending.delete(key); }
+  })();
+  ppPending.set(key, p);
+  return p;
+}
+async function firstSilhouette(names){ for (const n of names) { const v = await phylopic(n); if (v && v.svg) return v; } return null; }
+
+// Turn a photo into an illustration: painterly smoothing (Kuwahara), fewer colors, ink outlines, warm paper tint.
+const artCache = new Map();
+function illustrate(img, S = 256){
+  const c = document.createElement("canvas"); c.width = c.height = S;
+  const x = c.getContext("2d", {willReadFrequently:true});
+  const s = Math.min(img.naturalWidth, img.naturalHeight);
+  x.drawImage(img, (img.naturalWidth-s)/2, (img.naturalHeight-s)/2, s, s, 0, 0, S, S);
+  const p = x.getImageData(0, 0, S, S).data, W = S+1, r = 3;
+  const I = [new Float64Array(W*W), new Float64Array(W*W), new Float64Array(W*W)], Ls = new Float64Array(W*W), L2 = new Float64Array(W*W);
+  for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) {
+    const i = (y*S+xx)*4, k = (y+1)*W+xx+1, L = 0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
+    for (let ch = 0; ch < 3; ch++) I[ch][k] = p[i+ch] + I[ch][k-1] + I[ch][k-W] - I[ch][k-W-1];
+    Ls[k] = L + Ls[k-1] + Ls[k-W] - Ls[k-W-1];
+    L2[k] = L*L + L2[k-1] + L2[k-W] - L2[k-W-1];
+  }
+  const box = (A, x1, y1, x2, y2) => A[(y2+1)*W+x2+1] - A[y1*W+x2+1] - A[(y2+1)*W+x1] + A[y1*W+x1];
+  const out = new Uint8ClampedArray(S*S*4);
+  for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) {
+    let best = Infinity, bx = 0, by = 0, bx2 = 0, by2 = 0;
+    for (const [dx, dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
+      const x1 = Math.max(0, Math.min(xx, xx+dx*r)), x2 = Math.min(S-1, Math.max(xx, xx+dx*r));
+      const y1 = Math.max(0, Math.min(y, y+dy*r)), y2 = Math.min(S-1, Math.max(y, y+dy*r));
+      const n = (x2-x1+1)*(y2-y1+1), m = box(Ls,x1,y1,x2,y2)/n, v = box(L2,x1,y1,x2,y2)/n - m*m;
+      if (v < best) { best = v; bx = x1; by = y1; bx2 = x2; by2 = y2; }
+    }
+    const n = (bx2-bx+1)*(by2-by+1), o = (y*S+xx)*4;
+    for (let ch = 0; ch < 3; ch++) out[o+ch] = box(I[ch],bx,by,bx2,by2)/n;
+    out[o+3] = 255;
+  }
+  const q = v => Math.round(v/255*8)/8*255;
+  for (let i = 0; i < out.length; i += 4) {
+    const l = (out[i]+out[i+1]+out[i+2])/3;
+    for (let ch = 0; ch < 3; ch++) out[i+ch] = q(l + (out[i+ch]-l)*1.3);
+  }
+  const g = new Float32Array(S*S); for (let i = 0; i < S*S; i++) g[i] = 0.299*out[i*4]+0.587*out[i*4+1]+0.114*out[i*4+2];
+  const ink = new Float32Array(S*S);
+  for (let y = 1; y < S-1; y++) for (let xx = 1; xx < S-1; xx++) {
+    const k = y*S+xx;
+    const gx = -g[k-S-1]-2*g[k-1]-g[k+S-1]+g[k-S+1]+2*g[k+1]+g[k+S+1];
+    const gy = -g[k-S-1]-2*g[k-S]-g[k-S+1]+g[k+S-1]+2*g[k+S]+g[k+S+1];
+    ink[k] = Math.min(1, Math.max(0, (Math.hypot(gx, gy) - 70) / 120));
+  }
+  for (let k = 0; k < S*S; k++) { const o = k*4, e = ink[k];
+    out[o]   = (out[o]*(1-e)   + 34*e)*0.94 + 245*0.06;
+    out[o+1] = (out[o+1]*(1-e) + 30*e)*0.94 + 236*0.06;
+    out[o+2] = (out[o+2]*(1-e) + 26*e)*0.94 + 214*0.06; }
+  x.putImageData(new ImageData(out, S, S), 0, 0);
+  return c.toDataURL("image/jpeg", 0.86);
+}
+function loadArt(el){
+  const url = el.dataset.src;
+  if (artCache.has(url)) { el.innerHTML = `<img class="pic" alt="" src="${artCache.get(url)}">`; return; }
+  el.classList.add("loading");
+  const im = new Image(); im.crossOrigin = "anonymous";
+  im.onload = () => setTimeout(() => {
+    try { const u = illustrate(im); artCache.set(url, u); el.innerHTML = `<img class="pic" alt="" src="${u}">`; }
+    catch(e) { el.innerHTML = `<img class="pic toon" alt="" src="${esc(url)}">`; }
+    el.classList.remove("loading");
+  }, 0);
+  im.onerror = () => { el.classList.remove("loading"); el.innerHTML = `<img class="pic toon" alt="" src="${esc(url)}">`; };
+  im.src = url;
+}
+async function loadSil(el){
+  const names = (el.dataset.sil || "").split("|").filter(Boolean);
+  const v = await firstSilhouette(names);
+  if (!v) { el.classList.add("none"); return; }
+  el.innerHTML = `<img alt="" src="${esc(v.svg)}">`;
+  el.title = `Silhouette: ${v.by} (${v.lic}) via PhyloPic`;
+}
+let artObserver = null;
+function watchArt(root){
+  if (!artObserver) artObserver = new IntersectionObserver(entries => entries.forEach(en => {
+    if (!en.isIntersecting) return; const el = en.target; artObserver.unobserve(el);
+    if (el.dataset.src) loadArt(el); else if (el.dataset.sil) loadSil(el);
+  }), {rootMargin:"300px"});
+  root.querySelectorAll("[data-src]:not([data-w]),[data-sil]:not([data-w])").forEach(el => { el.dataset.w = 1; artObserver.observe(el); });
+}
+
+async function viewTree(login, params){
+  if (!login) {
+    if (!requireAuth("tree")) return;
+    view.innerHTML = `<div class="card"><h2>Your tree of life</h2><p class="muted" style="margin:0">Link your iNaturalist username to grow your tree.</p><div><a class="btn primary" href="#/me?next=tree">Link iNaturalist</a></div></div>`;
+    return;
+  }
+  const research = params.get("rg") === "1";
+  const mine = profile?.inat_login && profile.inat_login.toLowerCase() === login.toLowerCase();
+  view.innerHTML = `<section class="lhead"><div class="eyebrow">Tree of life</div><h1>${mine ? "Your tree" : "@" + esc(login) + "'s tree"}</h1>
+    <p class="muted" id="t-status" style="margin:0">Reading sightings from iNaturalist…</p></section>`;
+  let data;
+  try {
+    data = await lifeList(login, research, (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Reading sightings from iNaturalist… ${n} of ${total} species`; });
+    if (!data) { view.innerHTML = `<div class="card"><h2>No iNaturalist user named @${esc(login)}</h2><p class="muted" style="margin:0">Check the username on their iNaturalist profile.</p></div>`; return; }
+    var details = await taxonDetails(data.species.map(s => s.id), (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Placing species on the tree… ${n} of ${total}`; });
+  } catch(e) {
+    view.innerHTML = `<div class="card"><h2>Couldn't reach iNaturalist</h2><p class="err">${esc(errMsg(e))}</p><div><button class="btn" type="button" onclick="location.reload()">Try again</button></div></div>`; return;
+  }
+  const u = data.user, tree = buildTree(data.species, details);
+  const nodes = new Map(), counts = {kingdom:0, phylum:0, class:0, order:0, family:0}, classes = [];
+  (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
+  classes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const small = tree.count <= 30;
+  const branchHTML = (n, depth) => [...n.kids.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).map((k, _, sibs) => {
+    const open = depth < 2 || small || (depth > 2 && (sibs.length === 1 || k.count <= 2));  // skip clicking through tiny branches
+    return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}"></span>
+      <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
+      <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
+  const leafHTML = list => list.length ? `<div class="leaves">${list.sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci)).map(s => `<figure class="leaf">
+      ${s.photo ? `<div class="art" data-src="${esc(s.photo.url)}"></div>` : `<div class="art sil-art" data-sil="${esc(s.sil.join("|"))}"></div>`}
+      <a href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">${esc(cap(s.common || s.sci))}</a><i>${esc(s.sci)} · ${s.n} obs</i>
+      ${s.photo ? `<small class="credit">Art from <a href="${esc(s.photo.src)}" target="_blank" rel="noopener">photo</a> by ${esc(s.photo.by)}, ${s.photo.lic}, adapted</small>` : ""}
+    </figure>`).join("")}</div>` : "";
+  const inner = (n, depth) => branchHTML(n, depth) + leafHTML(n.sp);
+  const shareUrl = location.origin + "/#/tree/" + encodeURIComponent(u.login);
+  view.innerHTML = `
+    <section class="lhead">
+      <div class="eyebrow">Tree of life</div>
+      <div class="thead">${u.icon_url ? `<img class="avatar" src="${esc(u.icon_url)}" alt="">` : `<div class="avatar">${esc(u.login[0].toUpperCase())}</div>`}
+        <div><h1>${mine ? "Your tree" : "@" + esc(u.login) + "'s tree"}</h1><p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
+      <div class="row-wrap" style="justify-content:space-between">
+        <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
+        <button class="btn small" id="t-share" type="button">Share tree</button>
+      </div>
+    </section>
+    <section class="stats">
+      <div class="stat"><b>${tree.count}</b><span>Species</span></div>
+      ${TREE_RANKS.map(r => `<div class="stat"><b>${counts[r]}</b><span>${RANK_LABEL[r]}</span></div>`).join("")}
+    </section>
+    ${classes.length ? `<section class="card" style="gap:10px"><h2 style="font-size:18px">Branches unlocked</h2>
+      <div class="badges">${classes.map(c => `<button class="badge" type="button" data-go="${c.id}"><span class="sil" data-sil="${esc(c.name)}"></span><b>${esc(cap(c.common || c.name))}</b><span class="muted">${c.count} sp.</span></button>`).join("")}</div></section>` : ""}
+    <section class="card tree" id="tree">${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
+      : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
+    <p class="muted" style="font-size:12px;text-align:center">Sightings from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a>.
+      Species art is adapted from iNaturalist photos licensed CC0 or CC BY (credit on each card). Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY).</p>`;
+  const treeEl = $("#tree");
+  const fill = det => { const b = det.querySelector(":scope > .bk"); const info = nodes.get(det.dataset.id);
+    if (info && b && !b.childElementCount) { b.innerHTML = inner(info.node, info.depth+1); watchArt(b); } };
+  treeEl.addEventListener("toggle", e => { if (e.target.open && e.target.dataset.id) fill(e.target); }, true);
+  watchArt(view);
+  $("#t-grade").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; location.hash = "#/tree/" + encodeURIComponent(u.login) + (b.dataset.rg === "1" ? "?rg=1" : ""); };
+  $("#t-share").onclick = () => copy(shareUrl, "Tree link copied");
+  view.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
+    const info = nodes.get(b.dataset.go); if (!info) return; let det = null;
+    for (const id of info.path) { det = treeEl.querySelector(`details[data-id="${id}"]`); if (!det) return; det.open = true; fill(det); }
+    det.scrollIntoView({behavior:"smooth", block:"start"}); det.querySelector("summary").focus({preventScroll:true});
+  });
+}
+
 // ---------- Router ----------
 async function route(){
   renderNav();
@@ -635,6 +881,7 @@ async function route(){
     else if (parts[0]==="me") await viewMe(params);
     else if (parts[0]==="explore") await viewExplore();
     else if (parts[0]==="new") viewNew();
+    else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
     else if (parts[0]==="l" && parts[1]) await viewLeague(parts[1].toLowerCase());
     else viewHome();
