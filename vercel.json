@@ -1,5 +1,8 @@
 {
   "rewrites": [
     { "source": "/l/:code", "destination": "/api/league?code=:code" }
+  ],
+  "crons": [
+    { "path": "/api/keepalive", "schedule": "17 14 * * *" }
   ]
 }

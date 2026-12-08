@@ -27,7 +27,7 @@ let session = null, profile = null;
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toast.h); toast.h=setTimeout(()=>t.hidden=true,2400); }
 function errMsg(e){ return (e && (e.message || e.error_description)) || String(e); }
 async function copy(text, label){
-  if (navigator.share && /Mobi|iPhone|Android/i.test(navigator.userAgent)) { try { await navigator.share({title:"Field Day", text:"Join my Field Day league", url:text}); return; } catch(e){ if (e.name==="AbortError") return; } }
+  if (navigator.share && /Mobi|iPhone|Android/i.test(navigator.userAgent)) { try { await navigator.share({title:"kwero", text:"Join my kwero league", url:text}); return; } catch(e){ if (e.name==="AbortError") return; } }
   try { await navigator.clipboard.writeText(text); toast(label || "Copied"); } catch(e){ window.prompt("Copy this link:", text); }
 }
 
@@ -111,7 +111,7 @@ function score(fmt, players){
 
 // ---------- Views ----------
 function viewSetup(){
-  view.innerHTML = `<div class="card"><h2>Almost there</h2><p>Field Day isn't connected to its database yet. Add the Supabase project URL and publishable key to <code>config.js</code>.</p></div>`;
+  view.innerHTML = `<div class="card"><h2>Almost there</h2><p>kwero isn't connected to its database yet. Add the Supabase project URL and publishable key to <code>config.js</code>.</p></div>`;
 }
 
 function viewHome(){
@@ -119,14 +119,14 @@ function viewHome(){
   <section class="hero">
     <div class="eyebrow">Friendly competition, outdoors</div>
     <h1>Make nature a game with your friends.</h1>
-    <p>Field Day turns your iNaturalist sightings into leagues. Pick what counts (all birds, just warblers, fish, mushrooms, anything) and a date range, invite your group chat, and watch the leaderboard update as everyone gets outside.</p>
+    <p>kwero (from Latin <i>quaero</i>, “I seek”) turns your iNaturalist sightings into leagues. Pick what counts (all birds, just warblers, fish, mushrooms, anything) and a date range, invite your group chat, and watch the leaderboard update as everyone gets outside.</p>
     <div class="row-wrap"><a class="btn primary" href="${session ? "#/new" : "#/login?next=new"}">Start a league</a><a class="btn" href="#/explore">Browse public leagues</a></div>
   </section>
   <section class="card">
     <h2>How it works</h2>
     <ol class="steps">
       <li><b>Log sightings in iNaturalist</b> like you normally would: snap a photo, upload it.</li>
-      <li><b>Link your iNaturalist username</b> to your Field Day account. No extra logging.</li>
+      <li><b>Link your iNaturalist username</b> to your kwero account. No extra logging.</li>
       <li><b>Create or join a league.</b> Public leagues are open to anyone; private ones join by invite link, with an optional password.</li>
       <li><b>Compete.</b> Standings come straight from iNaturalist, so new finds show up within minutes.</li>
     </ol>
@@ -332,14 +332,14 @@ function patchMap(el, patch, onPick){
   el.hidden = false;
   const map = LF.map(el, {scrollWheelZoom:false});
   LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:18, attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
-  const style = {color:"#1f5b3a", weight:2, fillColor:"#2f8a57", fillOpacity:.15};
+  const style = {color:"#b4472f", weight:2, fillColor:"#b4472f", fillOpacity:.12};
   let circle = null, dot = null;
   const set = p => {
     if (circle) { circle.remove(); dot.remove(); }
     if (!p) { map.setView([42.3, -71.8], 8); return; }
     map.setView([p.lat, p.lng], 12);
     circle = LF.circle([p.lat, p.lng], {...style, radius:p.radius_km*1000}).addTo(map);
-    dot = LF.circleMarker([p.lat, p.lng], {radius:5, color:"#1f5b3a", fillColor:"#1f5b3a", fillOpacity:1}).addTo(map);
+    dot = LF.circleMarker([p.lat, p.lng], {radius:5, color:"#b4472f", fillColor:"#b4472f", fillOpacity:1}).addTo(map);
     map.fitBounds(circle.getBounds(), {padding:[12,12]});
   };
   set(patch);

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>kwero logo (Branching k, Kestrel rust)</title>
+  <rect width="512" height="512" rx="116" fill="#B4472F"/>
+  <svg x="51" y="51" width="410" height="410" viewBox="6 0 100 100">
+          <path d="M34 9 V84" stroke="#F4EDDC" stroke-width="15" stroke-linecap="round" fill="none"></path>
+          <path d="M48.9 56 L70.9 33" stroke="#F4EDDC" stroke-width="15" stroke-linecap="round" fill="none"></path>
+          <path d="M35 41.6 L76 84" stroke="#F4EDDC" stroke-width="15" stroke-linecap="round" fill="none"></path>
+          <path d="M75.6 28.2 Q77.8 26.7 80.1 26.4" stroke="#A9C98A" stroke-width="2" stroke-linecap="round" fill="none"></path>
+          <g transform="translate(79.7 26.6) rotate(-18) scale(0.86)">
+            <path d="M0 0 C5 -7 13 -8.5 23 0 C13 8.5 5 7 0 0 Z" fill="#A9C98A"></path>
+            <path d="M1.5 0 Q11 -0.8 20 0" stroke="#5E7F45" stroke-width="1.2" stroke-linecap="round" fill="none"></path>
+          </g>
+          <g fill="#B4472F">
+            <path d="M30.6 13 C32.4 18 33.2 24 32.6 30 C32.2 34 33 38 31.4 43 C29.8 38.5 28.8 34.5 29 30 C29.2 24 28.8 18.5 30.6 13 Z"></path>
+            <path d="M32 33.5 C33.4 31 34.6 29 36.2 27.2 C35.6 29.6 34.4 32.2 32.4 35.4 Z"></path>
+            <path d="M38.6 68 C39.8 72 39.6 77 40 82 C40.2 84 39.6 86 38.6 87.4 C37.2 83 36.2 79 36.6 75 C36.8 72 37.4 70 38.6 68 Z"></path>
+            <g transform="translate(6.9 -3)">
+            <path d="M42.4 56.2 C45.5 54.4 48.4 50.8 51 48.9 C53.6 47 56.4 44.4 59.8 41.8 C57.8 45.4 55.4 48.2 52.8 50.6 C49.8 53.4 46.6 56 42.4 56.2 Z"></path>
+            <path d="M49.6 50.8 C48.8 49.4 48.2 48.2 47.4 46.8 C48.8 47.4 50.2 48.6 51.4 50 Z"></path>
+            <path d="M55.4 46.8 C56.6 47.6 57.8 48.4 59.2 48.8 C57.6 49.4 56.2 49 54.6 48 Z"></path>
+            </g>
+            <path d="M55.8 61 C59.2 62.2 61.8 65.4 64 68.2 C65.4 70 66.8 71.6 68.2 73.8 C65.6 73 63.4 71.2 61.6 69 C59.6 66.6 57.6 64 55.8 61 Z"></path>
+            <path d="M61.8 66.6 C61 67.8 60.2 69 59 70.2 C59.4 68.6 60.2 67.2 61 65.6 Z"></path>
+          </g>
+        </svg>
+</svg>
