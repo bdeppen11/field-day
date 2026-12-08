@@ -925,6 +925,33 @@ function watchArt(root){
   root.querySelectorAll("[data-sil]:not([data-w])").forEach(el => { el.dataset.w = 1; artObserver.observe(el); });
 }
 
+// The player's own observation photos: one per species (research grade first, then most-faved).
+async function playerPhotos(login, research, ids, onProgress){
+  const key = "fd.myph.v1:" + login.toLowerCase() + (research ? ":rg" : ""), hit = store.get(key);
+  if (hit && Date.now() - hit.t < 6*36e5) return hit.m;
+  const want = new Set(ids.map(String)), m = {}; let page = 1, total = Infinity;
+  while ((page-1)*200 < total && page <= 10) {
+    const q = new URLSearchParams({user_login:login, photos:"true", per_page:"200", page:String(page), order_by:"votes",
+      fields:"id,quality_grade,taxon.id,taxon.ancestor_ids,photos.url,photos.attribution"});
+    if (research) q.set("quality_grade", "research");
+    const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers:{Accept:"application/json"}});
+    if (!r.ok) break;
+    const j = await r.json(); total = j.total_results || 0;
+    for (const o of j.results || []) {
+      const ph = (o.photos || [])[0]; if (!ph || !ph.url) continue;
+      for (const a of (o.taxon?.ancestor_ids || [o.taxon?.id])) {
+        const k = String(a); if (!want.has(k)) continue;
+        if (!m[k] || (o.quality_grade === "research" && m[k].q !== "research"))
+          m[k] = {u: ph.url.replace("/square.", "/medium."), o: o.id, q: o.quality_grade, by: String(ph.attribution || "").replace(/^\(c\)\s*/i, "").split(",")[0]};
+      }
+    }
+    onProgress && onProgress(Object.keys(m).length);
+    page++; if ((page-1)*200 < total) await sleep(1000);
+  }
+  store.set(key, {t: Date.now(), m});
+  return m;
+}
+
 async function viewTree(login, params){
   if (!login) {
     if (!requireAuth("tree")) return;
@@ -940,6 +967,8 @@ async function viewTree(login, params){
     data = await lifeList(login, research, (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Reading sightings from iNaturalist… ${n} of ${total} species`; });
     if (!data) { view.innerHTML = `<div class="card"><h2>No iNaturalist user named @${esc(login)}</h2><p class="muted" style="margin:0">Check the username on their iNaturalist profile.</p></div>`; return; }
     var details = await taxonDetails(data.species.map(s => s.id), (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Placing species on the tree… ${n} of ${total}`; });
+    var photos = {};
+    try { photos = await playerPhotos(login, research, data.species.map(s => s.id), n => { const st = $("#t-status"); if (st) st.textContent = `Gathering photos… ${n} species`; }); } catch(e) {}
   } catch(e) {
     view.innerHTML = `<div class="card"><h2>Couldn't reach iNaturalist</h2><p class="err">${esc(errMsg(e))}</p><div><button class="btn" type="button" onclick="location.reload()">Try again</button></div></div>`; return;
   }
@@ -953,10 +982,17 @@ async function viewTree(login, params){
     return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}"></span>
       <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
       <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
+  const artMode = store.get("fd.treeArt") === "art" ? "art" : "photo";
+  const artHTML = s => { const p = photos[s.id];
+    return artMode === "photo" && p
+      ? `<a class="art photo" href="https://www.inaturalist.org/observations/${p.o}" target="_blank" rel="noopener" title="See this observation on iNaturalist"><img alt="" loading="lazy" src="${esc(p.u)}"></a>`
+      : `<div class="art" data-sil="${esc(s.sil.join("|"))}" data-tx="${s.id}" data-cp="${esc(s.cp.join("|"))}" data-plant="${s.plant ? 1 : 0}" data-animal="${s.animal ? 1 : 0}"></div>`; };
+  const creditHTML = s => { const p = photos[s.id];
+    return `<small class="credit">${artMode === "photo" && p ? "Photo by " + esc(p.by || "@" + u.login) : ""}</small>`; };
   const leafHTML = list => list.length ? `<div class="leaves">${list.sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci)).map(s => `<figure class="leaf">
-      <div class="art" data-sil="${esc(s.sil.join("|"))}" data-tx="${s.id}" data-cp="${esc(s.cp.join("|"))}" data-plant="${s.plant ? 1 : 0}" data-animal="${s.animal ? 1 : 0}"></div>
+      ${artHTML(s)}
       <a href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">${esc(cap(s.common || s.sci))}</a><i>${esc(s.sci)} · ${s.n} obs</i>
-      <small class="credit"></small>
+      ${creditHTML(s)}
     </figure>`).join("")}</div>` : "";
   const inner = (n, depth) => branchHTML(n, depth) + leafHTML(n.sp);
   const shareUrl = location.origin + "/#/tree/" + encodeURIComponent(u.login);
@@ -967,6 +1003,7 @@ async function viewTree(login, params){
         <div><h1>${mine ? "Your tree" : "@" + esc(u.login) + "'s tree"}</h1><p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
+        <div class="tabs" id="t-art"><button class="tab" type="button" data-art="photo" aria-pressed="${artMode === "photo"}">${mine ? "Your photos" : "Their photos"}</button><button class="tab" type="button" data-art="art" aria-pressed="${artMode === "art"}">Field art</button></div>
         <button class="btn small" id="t-share" type="button">Share tree</button>
       </div>
     </section>
@@ -979,7 +1016,7 @@ async function viewTree(login, params){
     <section class="card tree" id="tree">${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a>.
-      Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY; artist credit on each card), colored from each species' iNaturalist photos. Where a species has no silhouette yet, the closest relative stands in.</p>`;
+      Photos are the player's own iNaturalist observations (tap one to open it). Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY; artist credit on each card), colored from each species' iNaturalist photos. Where a species has no silhouette yet, the closest relative stands in.</p>`;
   const treeEl = $("#tree");
   const fill = det => { const b = det.querySelector(":scope > .bk"); const info = nodes.get(det.dataset.id);
     if (info && b && !b.childElementCount) { b.innerHTML = inner(info.node, info.depth+1); watchArt(b); } };
@@ -987,6 +1024,7 @@ async function viewTree(login, params){
   watchArt(view);
   $("#t-grade").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; location.hash = "#/tree/" + encodeURIComponent(u.login) + (b.dataset.rg === "1" ? "?rg=1" : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied");
+  $("#t-art").onclick = e => { const b = e.target.closest(".tab"); if (!b || b.dataset.art === artMode) return; store.set("fd.treeArt", b.dataset.art); viewTree(login, params); };
   view.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
     const info = nodes.get(b.dataset.go); if (!info) return; let det = null;
     for (const id of info.path) { det = treeEl.querySelector(`details[data-id="${id}"]`); if (!det) return; det.open = true; fill(det); }
