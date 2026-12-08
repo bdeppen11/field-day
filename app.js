@@ -649,7 +649,7 @@ async function lifeList(login, research, onProgress){
 }
 
 // Ancestors + one open-licensed photo per species; cached in this browser for a week.
-const TX_KEY = "fd.taxa.v2";
+const TX_KEY = "fd.taxa.v3";
 async function taxonDetails(ids, onProgress){
   const all = store.get(TX_KEY) || {}, now = Date.now();
   const need = [...new Set(ids)].filter(id => id && (!all[id] || now - all[id].t > 7*864e5));
@@ -659,7 +659,7 @@ async function taxonDetails(ids, onProgress){
       const photos = (t.taxon_photos||[]).map(x => x.photo).filter(Boolean);
       const ph = photos.find(p => OPEN_LIC[p.license_code]);
       // A few small open-data photos, used only to sample the species' colors (nothing from them is shown).
-      const cp = photos.map(p => p.square_url || p.url).filter(u => /inaturalist-open-data/.test(u || "")).slice(0, 5);
+      const cp = photos.map(p => String(p.square_url || p.url || "").replace("/square.", "/small.")).filter(u => /inaturalist-open-data/.test(u)).slice(0, 5);
       all[t.id] = { t: now,
         anc: (t.ancestors||[]).filter(a => TREE_RANKS.includes(a.rank)).map(a => ({id:a.id, rank:a.rank, name:a.name, common:a.preferred_common_name || ""})),
         photo: ph ? { url: ph.medium_url || String(ph.url||"").replace("/square.", "/medium."),
@@ -737,6 +737,121 @@ function paintSil(el, img, col){
 }
 const PLAIN = {top:"#857866", mid:"#6b5f50", bot:"#4a4038"};
 
+// ---- Feature coloring: put the photo's color patches on the matching parts of the silhouette ----
+// 1) find the animal in each photo (pixels that differ from the photo's border colors),
+// 2) line it up with the silhouette (pick the photo + flip whose outline overlaps best),
+// 3) copy a coarse grid of its colors onto the silhouette, simplified to 5 flat colors.
+const silSrc = u => "/api/sil?u=" + encodeURIComponent(u);
+const FN = 32, FG = 12, ART_KEY = "fd.art.v2", artMem = store.get(ART_KEY) || {};
+function pixelsOf(img, W){
+  const k = Math.min(W / (img.naturalWidth || W), W / (img.naturalHeight || W));
+  const w = Math.max(1, Math.round((img.naturalWidth || W) * k)), h = Math.max(1, Math.round((img.naturalHeight || W) * k));
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const x = c.getContext("2d", {willReadFrequently:true}); x.drawImage(img, 0, 0, w, h);
+  return {w, h, d: x.getImageData(0, 0, w, h).data};
+}
+function normMask(w, h, on){
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on[y*w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, m = new Uint8Array(FN*FN);
+  for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) m[j*FN + i] = on[(y0 + Math.floor((j + .5)*bh/FN))*w + x0 + Math.floor((i + .5)*bw/FN)];
+  return {m, x0, y0, bw, bh};
+}
+function silMask(img){ const {w, h, d} = pixelsOf(img, 96), on = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) on[i] = d[i*4 + 3] > 100 ? 1 : 0; return {...normMask(w, h, on), w, h}; }
+function kmeans(pts, k, iters = 8){
+  const srt = pts.slice().sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+  let C = Array.from({length:k}, (_, i) => srt[Math.floor((i + .5) * srt.length / k)].slice(0, 3));
+  let lab = new Int32Array(pts.length);
+  for (let it = 0; it < iters; it++) {
+    const acc = C.map(() => [0, 0, 0, 0]);
+    pts.forEach((p, n) => { let bi = 0, bd = Infinity;
+      C.forEach((c, j) => { const dd = (p[0]-c[0])**2 + (p[1]-c[1])**2 + (p[2]-c[2])**2; if (dd < bd) { bd = dd; bi = j; } });
+      lab[n] = bi; const a = acc[bi]; a[0] += p[0]; a[1] += p[1]; a[2] += p[2]; a[3]++; });
+    C = acc.map((a, j) => a[3] ? [a[0]/a[3], a[1]/a[3], a[2]/a[3]] : C[j]);
+  }
+  return {C, lab};
+}
+async function photoSubject(url){
+  const im = await loadImg(url, true), {w, h, d} = pixelsOf(im, 96), px = i => [d[i*4], d[i*4+1], d[i*4+2]];
+  const border = [];
+  for (let x = 0; x < w; x++) for (const y of [0, 1, h-2, h-1]) border.push(px(y*w + x));
+  for (let y = 0; y < h; y++) for (const x of [0, 1, w-2, w-1]) border.push(px(y*w + x));
+  const bg = kmeans(border, 3).C, on = new Uint8Array(w*h);
+  for (let i = 0; i < w*h; i++) { const p = px(i); let md = Infinity; for (const c of bg) md = Math.min(md, Math.hypot(p[0]-c[0], p[1]-c[1], p[2]-c[2])); on[i] = md > 48 ? 1 : 0; }
+  // keep the largest connected blob (the animal), drop specks
+  const comp = new Int32Array(w*h).fill(-1); let best = -1, bestN = 0;
+  for (let s0 = 0; s0 < w*h; s0++) { if (!on[s0] || comp[s0] >= 0) continue;
+    const st = [s0]; comp[s0] = s0; let n = 0;
+    while (st.length) { const i = st.pop(); n++; const x = i % w, y = (i / w) | 0;
+      for (const j of [x > 0 ? i-1 : -1, x < w-1 ? i+1 : -1, y > 0 ? i-w : -1, y < h-1 ? i+w : -1]) if (j >= 0 && on[j] && comp[j] < 0) { comp[j] = s0; st.push(j); } }
+    if (n > bestN) { bestN = n; best = s0; } }
+  if (bestN < w*h*.06 || bestN > w*h*.8) return null;
+  for (let i = 0; i < w*h; i++) on[i] = comp[i] === best ? 1 : 0;
+  const nm = normMask(w, h, on); if (!nm) return null;
+  const sum = Array.from({length:FG*FG}, () => [0, 0, 0, 0]);
+  for (let y = nm.y0; y < nm.y0 + nm.bh; y++) for (let x = nm.x0; x < nm.x0 + nm.bw; x++) { const i = y*w + x; if (!on[i]) continue;
+    const g = Math.min(FG-1, Math.floor((y - nm.y0)/nm.bh*FG))*FG + Math.min(FG-1, Math.floor((x - nm.x0)/nm.bw*FG)), a = sum[g];
+    a[0] += d[i*4]; a[1] += d[i*4+1]; a[2] += d[i*4+2]; a[3]++; }
+  let grid = sum.map(a => a[3] ? [a[0]/a[3], a[1]/a[3], a[2]/a[3]] : null);
+  for (let pass = 0; pass < FG && grid.some(c => !c); pass++) grid = grid.map((c, g) => { if (c) return c;
+    const x = g % FG, y = (g / FG) | 0, nb = [[x-1,y],[x+1,y],[x,y-1],[x,y+1]].filter(([a, b]) => a >= 0 && b >= 0 && a < FG && b < FG).map(([a, b]) => grid[b*FG + a]).filter(Boolean);
+    return nb.length ? [0, 1, 2].map(ch => nb.reduce((t, q) => t + q[ch], 0) / nb.length) : null; });
+  return {m: nm.m, grid};
+}
+function overlap(a, b, flip){ let I = 0, U = 0;
+  for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) { const p = a[j*FN + i], q = b[j*FN + (flip ? FN-1-i : i)]; if (p && q) I++; if (p || q) U++; }
+  return U ? I/U : 0; }
+async function featureMap(img, urls){
+  const sil = silMask(img); if (!sil.m) return null;
+  let best = null;
+  for (const u of urls) { try { const ph = await photoSubject(u); if (!ph) continue;
+      for (const f of [0, 1]) { const o = overlap(sil.m, ph.m, f); if (!best || o > best.o) best = {o, f, grid: ph.grid}; } } catch(e) {} }
+  if (!best || best.o < .42) return null;                    // outline doesn't match the photo well enough: fall back to plain colors
+  const {C, lab} = kmeans(best.grid, 5);
+  const tame = c => { const [h, s, l] = hsl(c); return [h, Math.min(.9, s*1.2), Math.min(.9, Math.max(.1, l))]; };
+  const rgb = ([h, s, l]) => { const a = s*Math.min(l, 1-l), f = n => { const k = (n + h/30) % 12; return Math.round(255*(l - a*Math.max(-1, Math.min(k-3, 9-k, 1)))); }; return [f(0), f(8), f(4)]; };
+  return {p: C.map(c => rgb(tame(c))), g: Array.from(lab).join(""), f: best.f, o: +best.o.toFixed(2)};
+}
+function paintFeatures(el, img, a){
+  const dpr = Math.min(2, window.devicePixelRatio || 1), S = Math.max(64, Math.round((el.clientWidth || 140) * dpr));
+  const iw = img.naturalWidth || 100, ih = img.naturalHeight || 100, k = Math.min(S/iw, S/ih) * .92;
+  const w = iw*k, h = ih*k, ox = (S-w)/2, oy = (S-h)/2, sil = silMask(img);
+  // the silhouette's own bounding box inside the drawn image (SVGs can have padding)
+  const bx = ox + sil.x0/sil.w*w, by = oy + sil.y0/sil.h*h, bw = sil.bw/sil.w*w, bh = sil.bh/sil.h*h;
+  const c1 = document.createElement("canvas"); c1.width = c1.height = S; const x = c1.getContext("2d");
+  const W = Math.ceil(bw) + 2, H = Math.ceil(bh) + 2, id = x.createImageData(W, H), g = a.g, P = a.p;
+  for (let py = 0; py < H; py++) for (let qx = 0; qx < W; qx++) {
+    let u = (qx - 1 + .5)/bw, v = (py - 1 + .5)/bh; if (a.f) u = 1 - u;
+    const gx = Math.min(FG-1, Math.max(0, u*FG - .5)), gy = Math.min(FG-1, Math.max(0, v*FG - .5));
+    const x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(FG-1, x0+1), y1 = Math.min(FG-1, y0+1), fx = gx - x0, fy = gy - y0;
+    const wt = [0, 0, 0, 0, 0];   // smooth boundaries between the flat color patches
+    wt[g[y0*FG + x0]] += (1-fx)*(1-fy); wt[g[y0*FG + x1]] += fx*(1-fy); wt[g[y1*FG + x0]] += (1-fx)*fy; wt[g[y1*FG + x1]] += fx*fy;
+    let bi = 0; for (let n = 1; n < 5; n++) if (wt[n] > wt[bi]) bi = n;
+    const o = (py*W + qx)*4, c = P[bi]; id.data[o] = c[0]; id.data[o+1] = c[1]; id.data[o+2] = c[2]; id.data[o+3] = 255;
+  }
+  x.putImageData(id, Math.floor(bx) - 1, Math.floor(by) - 1);
+  x.globalCompositeOperation = "destination-in"; x.drawImage(img, ox, oy, w, h);
+  x.globalCompositeOperation = "source-atop";
+  const r = x.createRadialGradient(bx + bw*.3, by + bh*.22, 0, bx + bw*.3, by + bh*.22, Math.max(bw, bh)*.75);
+  r.addColorStop(0, "rgba(255,255,255,.14)"); r.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = r; x.fillRect(0, 0, S, S);
+  const c = document.createElement("canvas"); c.width = c.height = S; c.className = "ink"; const y = c.getContext("2d");
+  y.shadowColor = "rgba(30,22,14,.35)"; y.shadowBlur = 3*dpr; y.shadowOffsetY = 1.5*dpr; y.drawImage(c1, 0, 0);
+  el.innerHTML = ""; el.appendChild(c);
+}
+async function paintSpecies(el, svg, id, urls, plant, animal){
+  const img = await loadImg(silSrc(svg), false);
+  let a = artMem[id];
+  if (!a || a.sv !== svg) {
+    a = {sv: svg};
+    // Feature coloring is for animals: plant and fungus photos rarely match the silhouette's shape.
+    if (animal) try { const fm = await featureMap(img, urls); if (fm) Object.assign(a, fm); } catch(e) {}
+    if (!a.g) a.col = await speciesColors(id, urls, plant) || PLAIN;
+    artMem[id] = a; store.set(ART_KEY, artMem);
+  }
+  if (a.g) paintFeatures(el, img, a); else paintSil(el, img, a.col);
+}
+
 function buildTree(species, details){
   const root = {id:"life", rank:"life", name:"Life", common:"All life", kids:new Map(), sp:[], count:0};
   for (const s of species) {
@@ -747,7 +862,7 @@ function buildTree(species, details){
       k.count++; node = k;
     }
     const anc = (d?.anc || []).map(a => a.name);
-    node.sp.push({...s, cp:d?.cp || [], plant:anc.includes("Plantae"), sil:[s.sci, String(s.sci||"").split(" ")[0], ...anc.slice().reverse()].filter((v, i, a) => v && a.indexOf(v) === i)});
+    node.sp.push({...s, cp:d?.cp || [], plant:anc.includes("Plantae"), animal:anc.includes("Animalia"), sil:[s.sci, String(s.sci||"").split(" ")[0], ...anc.slice().reverse()].filter((v, i, a) => v && a.indexOf(v) === i)});
   }
   return root;
 }
@@ -794,8 +909,7 @@ async function loadSil(el){
   if (!v) { el.classList.add("none"); return; }
   if (el.classList.contains("art")) {
     try {
-      const [img, col] = await Promise.all([loadImg(v.svg, false), speciesColors(el.dataset.tx, (el.dataset.cp || "").split("|").filter(Boolean), el.dataset.plant === "1")]);
-      paintSil(el, img, col || PLAIN);
+      await paintSpecies(el, v.svg, el.dataset.tx, (el.dataset.cp || "").split("|").filter(Boolean), el.dataset.plant === "1", el.dataset.animal === "1");
     } catch(e) { el.innerHTML = `<img class="ink plain" alt="" src="${esc(v.svg)}">`; }
   } else el.innerHTML = `<img class="ink plain" alt="" src="${esc(v.svg)}">`;
   el.title = `Silhouette: ${v.by || "PhyloPic contributor"} (${v.lic}) via PhyloPic`;
@@ -840,7 +954,7 @@ async function viewTree(login, params){
       <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
       <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
   const leafHTML = list => list.length ? `<div class="leaves">${list.sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci)).map(s => `<figure class="leaf">
-      <div class="art" data-sil="${esc(s.sil.join("|"))}" data-tx="${s.id}" data-cp="${esc(s.cp.join("|"))}" data-plant="${s.plant ? 1 : 0}"></div>
+      <div class="art" data-sil="${esc(s.sil.join("|"))}" data-tx="${s.id}" data-cp="${esc(s.cp.join("|"))}" data-plant="${s.plant ? 1 : 0}" data-animal="${s.animal ? 1 : 0}"></div>
       <a href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">${esc(cap(s.common || s.sci))}</a><i>${esc(s.sci)} · ${s.n} obs</i>
       <small class="credit"></small>
     </figure>`).join("")}</div>` : "";
@@ -865,7 +979,7 @@ async function viewTree(login, params){
     <section class="card tree" id="tree">${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a>.
-      Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY; artist credit on each card), colored with each species' own colors sampled from iNaturalist photos. Where a species has no silhouette yet, the closest relative stands in.</p>`;
+      Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY; artist credit on each card), colored from each species' iNaturalist photos. Where a species has no silhouette yet, the closest relative stands in.</p>`;
   const treeEl = $("#tree");
   const fill = det => { const b = det.querySelector(":scope > .bk"); const info = nodes.get(det.dataset.id);
     if (info && b && !b.childElementCount) { b.innerHTML = inner(info.node, info.depth+1); watchArt(b); } };
