@@ -950,6 +950,132 @@ function watchArt(root){
   root.querySelectorAll("[data-sil]:not([data-w])").forEach(el => { el.dataset.w = 1; artObserver.observe(el); });
 }
 
+// ---- Illustrated tree: trunk = all life, limbs = kingdoms, branches thin out to families, species are leaves ----
+// Layout: a radial dendrogram turned upward into an oval crown. Each tip (a group holding species) gets a slice of the crown
+// sized by how many species it has; a group's angle is the weighted average of its descendants. Branch width ∝ √species.
+const SVGNS = "http://www.w3.org/2000/svg";
+function treeViz(host, tree, opt){
+  const W = 1000, H = 740, cx = 500, cy = 440, R = 310, SPAN = 142 * Math.PI/180, XS = 1.33;
+  const depthOf = n => n === tree ? 0 : TREE_RANKS.indexOf(n.rank) + 1;
+  const kidsOf = n => [...n.kids.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const centered = arr => { const out = []; arr.forEach((x, i) => i % 2 ? out.push(x) : out.unshift(x)); return out; };  // biggest limb in the middle
+  // 1) slots along the crown, left to right
+  const slots = [];
+  (function walk(n){
+    const ks = n === tree ? centered(kidsOf(n)) : kidsOf(n), mid = Math.floor(ks.length / 2);
+    const own = () => { if (n !== tree && n.sp.length) slots.push({n, w: Math.sqrt(n.sp.length) + .7}); };
+    if (!ks.length) own();
+    ks.forEach((k, i) => { if (i === mid) own(); walk(k); });
+  })(tree);
+  if (!slots.length) { host.innerHTML = `<div class="empty">No species placed on the tree yet.</div>`; return null; }
+  const total = slots.reduce((t, s) => t + s.w, 0); let cum = 0;
+  const jig = id => { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000 - .5; };  // stable per-group wobble
+  slots.forEach(s => { s.th = -SPAN/2 + SPAN * (cum + s.w/2) / total; s.span = SPAN * s.w / total; cum += s.w; s.n._slot = s; s.dr = jig(s.n.id) * R * .2; });
+  const rOf = d => d === 0 ? 0 : R * Math.pow(d / 5, .8);
+  const P = (th, r) => [cx + XS * r * Math.sin(th), cy - r * Math.cos(th)];
+  const angOf = n => { if (n._th != null) return n._th; let t = 0, w = 0;
+    if (n._slot) { t += n._slot.th * n.sp.length; w += n.sp.length; }
+    for (const k of n.kids.values()) { t += angOf(k) * k.count; w += k.count; }
+    return (n._th = w ? t / w : 0); };
+  angOf(tree);
+  // 2) leaf size from the crowding at the crown edge
+  const rl = R + 16, minSpan = Math.min(...slots.map(s => s.span / Math.max(1, Math.ceil(Math.sqrt(s.n.sp.length)))));
+  const L = Math.max(28, Math.min(44, minSpan * rl * 1.8));
+  const bark = "var(--bark)", parts = [], labels = [], leafEls = [], foliage = [], boxes = new Map();
+  const grow = (id, x, y) => { const b = boxes.get(id) || [Infinity, Infinity, -Infinity, -Infinity];
+    boxes.set(id, [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]); };
+  const lineage = [];
+  // trunk, roots and ground
+  const tw = 16 + 10 * Math.min(1, Math.sqrt(tree.count / 200));
+  parts.push(`<ellipse cx="${cx}" cy="${H-46}" rx="250" ry="22" fill="var(--ground)"/>`);
+  parts.push(`<path d="M${cx-tw*1.9} ${H-44} C${cx-tw*1.1} ${H-70} ${cx-tw} ${H-120} ${cx-tw*.9} ${H-190} L${cx-tw*.72} ${cy-2} L${cx+tw*.72} ${cy-2} L${cx+tw*.9} ${H-190} C${cx+tw} ${H-120} ${cx+tw*1.1} ${H-70} ${cx+tw*1.9} ${H-44} Z" fill="${bark}"/>`);
+  // 3) branches
+  const bw = n => 1.4 + 2 * tw * .62 * Math.sqrt(n.count / tree.count);
+  (function walk(n, path){
+    const d = depthOf(n), th = n._th, r = rOf(d), [x, y] = P(th, r);
+    path = n === tree ? [] : [...path, n.id];
+    path.forEach(id => grow(id, x, y));
+    for (const k of n.kids.values()) {
+      const dk = depthOf(k), rk = rOf(dk), tk = k._th, [x2, y2] = P(tk, rk);
+      const [c1x, c1y] = P(th === 0 && n === tree ? tk : th, r + (rk - r) * .55), [c2x, c2y] = P(tk, r + (rk - r) * .45);
+      parts.push(`<path class="br-path" data-node="${k.id}" d="M${x.toFixed(1)} ${y.toFixed(1)} C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" stroke="${bark}" stroke-width="${bw(k).toFixed(1)}" fill="none" stroke-linecap="round"/>`);
+      walk(k, path);
+    }
+    // labels for named levels
+    if (n !== tree && d <= 5) {
+      const lvl = d <= 1 ? 1 : d <= 3 ? 2 : 3, side = th < -.05 ? "end" : th > .05 ? "start" : "middle";
+      labels.push(`<text class="tv-label l${lvl}" data-node="${n.id}" x="${(x + (side === "end" ? -6 : side === "start" ? 6 : 0)).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="${side}">${esc(cap(n.common || n.name))}</text>`);
+    }
+    // 4) this group's own species: stems out to leaves at the crown edge
+    if (n._slot) {
+      const s = n._slot, sp = n.sp.slice().sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci));
+      const perRow = Math.max(1, Math.min(sp.length, Math.floor(s.span * rl / (L * .62)) || 1)), rows = Math.ceil(sp.length / perRow);
+      // groups that hold species above family level get their own branch out to the crown
+      const rt = Math.max(r, rOf(5)), [tx, ty] = P(s.th, rt);
+      if (rt > r + 1) { const [d1x, d1y] = P(th, r + (rt - r) * .55), [d2x, d2y] = P(s.th, r + (rt - r) * .45);
+        parts.push(`<path class="br-path" data-node="${n.id}" d="M${x.toFixed(1)} ${y.toFixed(1)} C${d1x.toFixed(1)} ${d1y.toFixed(1)} ${d2x.toFixed(1)} ${d2y.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}" stroke="${bark}" stroke-width="${bw({count: sp.length}).toFixed(1)}" fill="none" stroke-linecap="round"/>`); }
+      // a soft foliage cloud behind each cluster of leaves
+      const rlS = rl + s.dr, [fx, fy] = P(s.th, rlS + (rows - 1) * L * .39 + L * .35);
+      foliage.push(`<circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="${(Math.max(L * 1.35, s.span * rlS * .8) + rows * L * .3).toFixed(1)}"/>`);
+      sp.forEach((spc, i) => {
+        const row = Math.floor(i / perRow), inRow = Math.min(perRow, sp.length - row * perRow), j = i % perRow;
+        const lr = rlS + row * L * .78, a = s.th + (inRow > 1 ? (j - (inRow - 1)/2) * Math.min(s.span / inRow, L * .62 / lr) : 0);
+        const [bx, by] = P(a, lr), deg = Math.atan2(bx - cx, cy - by) * 180 / Math.PI;
+        parts.push(`<path d="M${tx.toFixed(1)} ${ty.toFixed(1)} Q${P(a, (rt + lr)/2).map(v => v.toFixed(1)).join(" ")} ${bx.toFixed(1)} ${by.toFixed(1)}" stroke="${bark}" stroke-width="1.1" fill="none"/>`);
+        leafEls.push({spc, bx, by, deg});
+        [...path].forEach(id => grow(id, bx + XS * L * Math.sin(a), by - L * Math.cos(a)));
+      });
+    }
+  })(tree, []);
+  // leaves (drawn last so they sit on top of branches)
+  const leafPath = `M0 0 C${(L*.46).toFixed(1)} ${(-L*.22).toFixed(1)} ${(L*.42).toFixed(1)} ${(-L*.78).toFixed(1)} 0 ${-L} C${(-L*.42).toFixed(1)} ${(-L*.78).toFixed(1)} ${(-L*.46).toFixed(1)} ${(-L*.22).toFixed(1)} 0 0Z`;
+  const leaves = leafEls.map(({spc, bx, by, deg}, i) => {
+    const ph = opt.photoOf(spc), fill = opt.colorOf(spc);
+    const img = ph ? `<image href="${esc(ph)}" x="${(-L*.5).toFixed(1)}" y="${(-L).toFixed(1)}" width="${L.toFixed(1)}" height="${L.toFixed(1)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#tv-leaf)"/>` : "";
+    return `<g class="tv-leaf" data-i="${i}" transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${deg.toFixed(1)})"><title>${esc(cap(spc.common || spc.sci))}</title>
+      <path d="${leafPath}" fill="${fill}"/>${img}<path d="${leafPath}" fill="none" stroke="var(--leaf-edge)" stroke-width=".8"/>${ph ? "" : `<path d="M0 -1 L0 ${(-L*.9).toFixed(1)}" stroke="rgba(255,255,255,.45)" stroke-width=".8"/>`}</g>`;
+  }).join("");
+  host.innerHTML = `<svg class="tv-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your tree of life">
+    <defs><clipPath id="tv-leaf"><path d="${leafPath}"/></clipPath></defs>
+    <g class="tv-foliage">${foliage.join("")}</g><g class="tv-branches">${parts.join("")}</g><g class="tv-leaves">${leaves}</g><g class="tv-labels">${labels.join("")}</g></svg>`;
+  const svg = host.querySelector("svg");
+  // 5) zoom & pan by animating the viewBox
+  let vb = [0, 0, W, H], anim = 0;
+  const setVB = b => { vb = b; svg.setAttribute("viewBox", b.map(v => v.toFixed(1)).join(" "));
+    const z = W / b[2]; svg.style.setProperty("--zs", (1 / Math.max(1, z * .85)).toFixed(3)); svg.dataset.z = z > 2.4 ? 3 : z > 1.35 ? 2 : 1; };
+  const fit = b => { const ar = W / H; let [x0, y0, x1, y1] = b; const pad = Math.max(40, (x1 - x0) * .12);
+    x0 -= pad; y0 -= pad; x1 += pad; y1 += pad; let w = x1 - x0, h = y1 - y0;
+    if (w / h < ar) { const nw = h * ar; x0 -= (nw - w)/2; w = nw; } else { const nh = w / ar; y0 -= (nh - h)/2; h = nh; }
+    w = Math.max(w, W / 8); h = w / ar; return [x0, y0, w, h]; };
+  const animateTo = t => { cancelAnimationFrame(anim); const from = vb.slice(), t0 = performance.now();
+    const step = now => { const k = Math.min(1, (now - t0) / 450), e = k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2)/2;
+      setVB(from.map((v, i) => v + (t[i] - v) * e)); if (k < 1) anim = requestAnimationFrame(step); };
+    anim = requestAnimationFrame(step); };
+  const zoomTo = id => { const b = boxes.get(Number(id)) || boxes.get(String(id)); if (b) animateTo(fit(b)); };
+  const zoomBy = (f, px, py) => { const [x, y, w, h] = vb, nw = Math.min(W * 1.2, Math.max(W / 10, w / f)), nh = nw * H / W;
+    const ux = px == null ? .5 : px, uy = py == null ? .5 : py; animateTo([x + (w - nw) * ux, y + (h - nh) * uy, nw, nh]); };
+  setVB(vb);
+  // pointer: drag to pan, pinch / wheel to zoom, tap to zoom into a branch or open a leaf
+  const pts = new Map(); let moved = 0, pinch0 = null, downEl = null;
+  const toUnits = (dx, dy) => [dx * vb[2] / svg.clientWidth, dy * vb[3] / svg.clientHeight];
+  svg.addEventListener("pointerdown", e => { pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; downEl = e.target; svg.setPointerCapture(e.pointerId);
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = {d: Math.hypot(a[0]-b[0], a[1]-b[1]), vb: vb.slice()}; } });
+  svg.addEventListener("pointermove", e => { const p = pts.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved > 6) { const [ux, uy] = toUnits(dx, dy); cancelAnimationFrame(anim); setVB([vb[0] - ux, vb[1] - uy, vb[2], vb[3]]); } }
+    else if (pts.size === 2 && pinch0) { moved = 99; const [a, b] = [...pts.values()], d = Math.hypot(a[0]-b[0], a[1]-b[1]), f = d / pinch0.d;
+      const [x, y, w, h] = pinch0.vb, nw = Math.min(W * 1.2, Math.max(W / 10, w / f)), nh = nw * H / W; setVB([x + (w - nw)/2, y + (h - nh)/2, nw, nh]); } });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null; };
+  svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+  svg.addEventListener("wheel", e => { e.preventDefault(); const r = svg.getBoundingClientRect();
+    zoomBy(e.deltaY < 0 ? 1.35 : 1/1.35, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }, {passive:false});
+  svg.addEventListener("click", e => { if (moved > 6) return;
+    const t = downEl && downEl.closest ? downEl : e.target;   // pointer capture retargets the click to the svg
+    const leaf = t.closest(".tv-leaf"); if (leaf) { opt.onLeaf(leafEls[+leaf.dataset.i].spc); return; }
+    const nodeEl = t.closest("[data-node]"); if (nodeEl) zoomTo(nodeEl.dataset.node); });
+  return {zoomTo, reset: () => animateTo([0, 0, W, H]), zoomBy: f => zoomBy(f)};
+}
+
 // The player's own observation photos: one per species (research grade first, then most-faved).
 async function playerPhotos(login, research, ids, onProgress){
   const key = "fd.myph.v1:" + login.toLowerCase() + (research ? ":rg" : ""), hit = store.get(key);
@@ -1008,7 +1134,7 @@ async function viewTree(login, params){
     return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}" data-node="${k.id}"></span>
       <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
       <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
-  const artMode = store.get("fd.treeArt") === "art" ? "art" : "photo";
+  const artMode = store.get("fd.treeArt") === "art" ? "art" : "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
   const artHTML = s => { const p = photos[s.id];
     return artMode === "photo" && p
       ? `<a class="art photo" href="https://www.inaturalist.org/observations/${p.o}" target="_blank" rel="noopener" title="See this observation on iNaturalist"><img alt="" loading="lazy" src="${esc(p.u)}"></a>`
@@ -1030,6 +1156,7 @@ async function viewTree(login, params){
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
         <div class="tabs" id="t-art"><button class="tab" type="button" data-art="photo" aria-pressed="${artMode === "photo"}">${mine ? "Your photos" : "Their photos"}</button><button class="tab" type="button" data-art="art" aria-pressed="${artMode === "art"}">Field art</button></div>
+        <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
         <button class="btn small" id="t-share" type="button">Share tree</button>
       </div>
     </section>
@@ -1039,7 +1166,11 @@ async function viewTree(login, params){
     </section>
     ${classes.length ? `<section class="card" style="gap:10px"><h2 style="font-size:18px">Branches unlocked</h2>
       <div class="badges">${classes.map(c => `<button class="badge" type="button" data-go="${c.id}"><span class="sil" data-sil="${esc(c.name)}" data-node="${c.id}"></span><b>${esc(cap(c.common || c.name))}</b><span class="muted">${c.count} sp.</span></button>`).join("")}</div></section>` : ""}
-    <section class="card tree" id="tree">${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
+    ${tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
+      <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
+        <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole tree</button></span></div>
+      <div id="tv"></div><div id="tv-pop"></div></section>` : ""}
+    <section class="card tree" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a>.
       Photos are the player's own iNaturalist observations (tap one to open it). Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY; artist credit on each card), colored from each species' iNaturalist photos. Where a species has no silhouette yet, the closest relative stands in.</p>`;
@@ -1051,7 +1182,26 @@ async function viewTree(login, params){
   $("#t-grade").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; location.hash = "#/tree/" + encodeURIComponent(u.login) + (b.dataset.rg === "1" ? "?rg=1" : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied");
   $("#t-art").onclick = e => { const b = e.target.closest(".tab"); if (!b || b.dataset.art === artMode) return; store.set("fd.treeArt", b.dataset.art); viewTree(login, params); };
+  // illustrated tree
+  const leafColor = s => { const r = artDB.get(String(s.id));
+    if (r && r.mode === "feat" && Array.isArray(r.palette)) { const c = r.palette[Number(String(r.grid || "0")[66] || 0)] || r.palette[0]; return `rgb(${c.join(",")})`; }
+    if (r && r.mode === "flat" && r.col) return r.col.mid; return s.plant ? "#6f9a4a" : "#8a7458"; };
+  const viz = $("#tv") ? treeViz($("#tv"), tree, {
+    photoOf: s => artMode === "photo" && photos[s.id] ? photos[s.id].u.replace("/medium.", "/small.") : null,
+    colorOf: leafColor,
+    onLeaf: s => { const p = photos[s.id];
+      $("#tv-pop").innerHTML = `<div class="tv-pop">${p ? `<a href="https://www.inaturalist.org/observations/${p.o}" target="_blank" rel="noopener"><img alt="" src="${esc(p.u)}"></a>` : `<div class="tv-swatch" style="background:${leafColor(s)}"></div>`}
+        <div><b>${esc(cap(s.common || s.sci))}</b><i>${esc(s.sci)} · ${s.n} obs</i>
+        <a href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About this species</a></div>
+        <button class="btn small" type="button" aria-label="Close">×</button></div>`;
+      $("#tv-pop button").onclick = () => $("#tv-pop").innerHTML = ""; }
+  }) : null;
+  if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
+  $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
+    $("#t-view").querySelectorAll(".tab").forEach(t => t.setAttribute("aria-pressed", t === b));
+    if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "tree" && !!$("#tv-card"); };
   view.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
+    if (viz && !$("#tv-card").hidden) { viz.zoomTo(b.dataset.go); $("#tv-card").scrollIntoView({behavior:"smooth", block:"start"}); return; }
     const info = nodes.get(b.dataset.go); if (!info) return; let det = null;
     for (const id of info.path) { det = treeEl.querySelector(`details[data-id="${id}"]`); if (!det) return; det.open = true; fill(det); }
     det.scrollIntoView({behavior:"smooth", block:"start"}); det.querySelector("summary").focus({preventScroll:true});
