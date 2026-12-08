@@ -670,6 +670,23 @@ async function taxonDetails(ids, onProgress){
   return all;
 }
 
+// One field-guide color per group, so a page of silhouettes reads like a color-coded plate.
+const TINTS = [["Aves","#b4472f"],["Mammalia","#8a5a3b"],["Reptilia","#6f7d2e"],["Amphibia","#3f8a5a"],
+  ["Actinopterygii","#2f6f86"],["Elasmobranchii","#2f6f86"],["Insecta","#c0861a"],["Arachnida","#7a4a72"],
+  ["Mollusca","#6a5ca0"],["Plantae","#4f7a34"],["Fungi","#a0623a"],["Animalia","#7d6650"],["Chromista","#4f7d8a"],["Protozoa","#4f7d8a"]];
+function tintFor(names){ for (const [g, c] of TINTS) if (names.includes(g)) return c; return "#6b5f50"; }
+// Recolor a black PhyloPic silhouette with an SVG filter (their image host doesn't allow CSS masks).
+function tintFilter(hex){
+  const id = "t-" + String(hex || "").replace(/[^0-9a-f]/gi, "");
+  if (!document.getElementById(id)) {
+    let defs = document.getElementById("tint-defs");
+    if (!defs) { defs = document.createElementNS("http://www.w3.org/2000/svg", "svg"); defs.id = "tint-defs";
+      defs.setAttribute("aria-hidden", "true"); defs.style.cssText = "position:absolute;width:0;height:0"; document.body.appendChild(defs); }
+    defs.insertAdjacentHTML("beforeend", `<filter id="${id}" color-interpolation-filters="sRGB"><feFlood flood-color="#${id.slice(2)}"/><feComposite in2="SourceAlpha" operator="in"/></filter>`);
+  }
+  return id;
+}
+
 function buildTree(species, details){
   const root = {id:"life", rank:"life", name:"Life", common:"All life", kids:new Map(), sp:[], count:0};
   for (const s of species) {
@@ -679,7 +696,8 @@ function buildTree(species, details){
       if (!k) { k = {...a, kids:new Map(), sp:[], count:0}; node.kids.set(a.id, k); }
       k.count++; node = k;
     }
-    node.sp.push({...s, photo:d?.photo || null, sil:(d?.anc || []).map(a => a.name).reverse()});
+    const anc = (d?.anc || []).map(a => a.name);
+    node.sp.push({...s, tint:tintFor(anc), sil:[s.sci, String(s.sci||"").split(" ")[0], ...anc.slice().reverse()].filter((v, i, a) => v && a.indexOf(v) === i)});
   }
   return root;
 }
@@ -720,82 +738,22 @@ function phylopic(name){
 }
 async function firstSilhouette(names){ for (const n of names) { const v = await phylopic(n); if (v && v.svg) return v; } return null; }
 
-// Turn a photo into an illustration: painterly smoothing (Kuwahara), fewer colors, ink outlines, warm paper tint.
-const artCache = new Map();
-function illustrate(img, S = 256){
-  const c = document.createElement("canvas"); c.width = c.height = S;
-  const x = c.getContext("2d", {willReadFrequently:true});
-  const s = Math.min(img.naturalWidth, img.naturalHeight);
-  x.drawImage(img, (img.naturalWidth-s)/2, (img.naturalHeight-s)/2, s, s, 0, 0, S, S);
-  const p = x.getImageData(0, 0, S, S).data, W = S+1, r = 3;
-  const I = [new Float64Array(W*W), new Float64Array(W*W), new Float64Array(W*W)], Ls = new Float64Array(W*W), L2 = new Float64Array(W*W);
-  for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) {
-    const i = (y*S+xx)*4, k = (y+1)*W+xx+1, L = 0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
-    for (let ch = 0; ch < 3; ch++) I[ch][k] = p[i+ch] + I[ch][k-1] + I[ch][k-W] - I[ch][k-W-1];
-    Ls[k] = L + Ls[k-1] + Ls[k-W] - Ls[k-W-1];
-    L2[k] = L*L + L2[k-1] + L2[k-W] - L2[k-W-1];
-  }
-  const box = (A, x1, y1, x2, y2) => A[(y2+1)*W+x2+1] - A[y1*W+x2+1] - A[(y2+1)*W+x1] + A[y1*W+x1];
-  const out = new Uint8ClampedArray(S*S*4);
-  for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) {
-    let best = Infinity, bx = 0, by = 0, bx2 = 0, by2 = 0;
-    for (const [dx, dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
-      const x1 = Math.max(0, Math.min(xx, xx+dx*r)), x2 = Math.min(S-1, Math.max(xx, xx+dx*r));
-      const y1 = Math.max(0, Math.min(y, y+dy*r)), y2 = Math.min(S-1, Math.max(y, y+dy*r));
-      const n = (x2-x1+1)*(y2-y1+1), m = box(Ls,x1,y1,x2,y2)/n, v = box(L2,x1,y1,x2,y2)/n - m*m;
-      if (v < best) { best = v; bx = x1; by = y1; bx2 = x2; by2 = y2; }
-    }
-    const n = (bx2-bx+1)*(by2-by+1), o = (y*S+xx)*4;
-    for (let ch = 0; ch < 3; ch++) out[o+ch] = box(I[ch],bx,by,bx2,by2)/n;
-    out[o+3] = 255;
-  }
-  const q = v => Math.round(v/255*8)/8*255;
-  for (let i = 0; i < out.length; i += 4) {
-    const l = (out[i]+out[i+1]+out[i+2])/3;
-    for (let ch = 0; ch < 3; ch++) out[i+ch] = q(l + (out[i+ch]-l)*1.3);
-  }
-  const g = new Float32Array(S*S); for (let i = 0; i < S*S; i++) g[i] = 0.299*out[i*4]+0.587*out[i*4+1]+0.114*out[i*4+2];
-  const ink = new Float32Array(S*S);
-  for (let y = 1; y < S-1; y++) for (let xx = 1; xx < S-1; xx++) {
-    const k = y*S+xx;
-    const gx = -g[k-S-1]-2*g[k-1]-g[k+S-1]+g[k-S+1]+2*g[k+1]+g[k+S+1];
-    const gy = -g[k-S-1]-2*g[k-S]-g[k-S+1]+g[k+S-1]+2*g[k+S]+g[k+S+1];
-    ink[k] = Math.min(1, Math.max(0, (Math.hypot(gx, gy) - 70) / 120));
-  }
-  for (let k = 0; k < S*S; k++) { const o = k*4, e = ink[k];
-    out[o]   = (out[o]*(1-e)   + 34*e)*0.94 + 245*0.06;
-    out[o+1] = (out[o+1]*(1-e) + 30*e)*0.94 + 236*0.06;
-    out[o+2] = (out[o+2]*(1-e) + 26*e)*0.94 + 214*0.06; }
-  x.putImageData(new ImageData(out, S, S), 0, 0);
-  return c.toDataURL("image/jpeg", 0.86);
-}
-function loadArt(el){
-  const url = el.dataset.src;
-  if (artCache.has(url)) { el.innerHTML = `<img class="pic" alt="" src="${artCache.get(url)}">`; return; }
-  el.classList.add("loading");
-  const im = new Image(); im.crossOrigin = "anonymous";
-  im.onload = () => setTimeout(() => {
-    try { const u = illustrate(im); artCache.set(url, u); el.innerHTML = `<img class="pic" alt="" src="${u}">`; }
-    catch(e) { el.innerHTML = `<img class="pic toon" alt="" src="${esc(url)}">`; }
-    el.classList.remove("loading");
-  }, 0);
-  im.onerror = () => { el.classList.remove("loading"); el.innerHTML = `<img class="pic toon" alt="" src="${esc(url)}">`; };
-  im.src = url;
-}
 async function loadSil(el){
   const names = (el.dataset.sil || "").split("|").filter(Boolean);
   const v = await firstSilhouette(names);
   if (!v) { el.classList.add("none"); return; }
-  el.innerHTML = `<img alt="" src="${esc(v.svg)}">`;
-  el.title = `Silhouette: ${v.by} (${v.lic}) via PhyloPic`;
+  el.innerHTML = `<img class="ink" alt="" src="${esc(v.svg)}" style="filter:url(#${tintFilter(el.dataset.tint)}) var(--tintf)">`;
+  el.title = `Silhouette: ${v.by || "PhyloPic contributor"} (${v.lic}) via PhyloPic`;
+  const cr = el.parentElement && el.parentElement.querySelector(":scope > .credit");
+  if (cr && v.by) cr.innerHTML = `Silhouette by <a href="${esc(v.page)}" target="_blank" rel="noopener">${esc(v.by)}</a>, ${v.lic}`;
 }
 let artObserver = null;
 function watchArt(root){
   if (!artObserver) artObserver = new IntersectionObserver(entries => entries.forEach(en => {
     if (!en.isIntersecting) return; const el = en.target; artObserver.unobserve(el);
-    if (el.dataset.src) loadArt(el); else if (el.dataset.sil) loadSil(el);
+    if (el.dataset.sil) loadSil(el);
   }), {rootMargin:"300px"});
-  root.querySelectorAll("[data-src]:not([data-w]),[data-sil]:not([data-w])").forEach(el => { el.dataset.w = 1; artObserver.observe(el); });
+  root.querySelectorAll("[data-sil]:not([data-w])").forEach(el => { el.dataset.w = 1; artObserver.observe(el); });
 }
 
 async function viewTree(login, params){
@@ -820,16 +778,17 @@ async function viewTree(login, params){
   const nodes = new Map(), counts = {kingdom:0, phylum:0, class:0, order:0, family:0}, classes = [];
   (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
   classes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const tintOf = k => { const info = nodes.get(String(k.id)); return tintFor(info ? info.path.map(id => nodes.get(String(id))?.node.name) : [k.name]); };
   const small = tree.count <= 30;
   const branchHTML = (n, depth) => [...n.kids.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).map((k, _, sibs) => {
     const open = depth < 2 || small || (depth > 2 && (sibs.length === 1 || k.count <= 2));  // skip clicking through tiny branches
-    return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}"></span>
+    return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}" data-tint="${tintOf(k)}"></span>
       <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
       <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
   const leafHTML = list => list.length ? `<div class="leaves">${list.sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci)).map(s => `<figure class="leaf">
-      ${s.photo ? `<div class="art" data-src="${esc(s.photo.url)}"></div>` : `<div class="art sil-art" data-sil="${esc(s.sil.join("|"))}"></div>`}
+      <div class="art" data-sil="${esc(s.sil.join("|"))}" data-tint="${s.tint}"></div>
       <a href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">${esc(cap(s.common || s.sci))}</a><i>${esc(s.sci)} · ${s.n} obs</i>
-      ${s.photo ? `<small class="credit">Art from <a href="${esc(s.photo.src)}" target="_blank" rel="noopener">photo</a> by ${esc(s.photo.by)}, ${s.photo.lic}, adapted</small>` : ""}
+      <small class="credit"></small>
     </figure>`).join("")}</div>` : "";
   const inner = (n, depth) => branchHTML(n, depth) + leafHTML(n.sp);
   const shareUrl = location.origin + "/#/tree/" + encodeURIComponent(u.login);
@@ -848,11 +807,11 @@ async function viewTree(login, params){
       ${TREE_RANKS.map(r => `<div class="stat"><b>${counts[r]}</b><span>${RANK_LABEL[r]}</span></div>`).join("")}
     </section>
     ${classes.length ? `<section class="card" style="gap:10px"><h2 style="font-size:18px">Branches unlocked</h2>
-      <div class="badges">${classes.map(c => `<button class="badge" type="button" data-go="${c.id}"><span class="sil" data-sil="${esc(c.name)}"></span><b>${esc(cap(c.common || c.name))}</b><span class="muted">${c.count} sp.</span></button>`).join("")}</div></section>` : ""}
+      <div class="badges">${classes.map(c => `<button class="badge" type="button" data-go="${c.id}"><span class="sil" data-sil="${esc(c.name)}" data-tint="${tintOf(c)}"></span><b>${esc(cap(c.common || c.name))}</b><span class="muted">${c.count} sp.</span></button>`).join("")}</div></section>` : ""}
     <section class="card tree" id="tree">${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a>.
-      Species art is adapted from iNaturalist photos licensed CC0 or CC BY (credit on each card). Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY).</p>`;
+      Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY; artist credit on each card). Where a species has no silhouette yet, the closest relative stands in.</p>`;
   const treeEl = $("#tree");
   const fill = det => { const b = det.querySelector(":scope > .bk"); const info = nodes.get(det.dataset.id);
     if (info && b && !b.childElementCount) { b.innerHTML = inner(info.node, info.depth+1); watchArt(b); } };
