@@ -4,7 +4,7 @@ import { leaguePreview, standings, FORMATS, UNITS, whatCounts, dateText } from "
 
 export const config = { runtime: "edge" };
 
-const C = { bg: "#0f1712", card: "#17221b", ink: "#e4ede6", muted: "#9aab9f", line: "#2b3a30", forest: "#6fc293", gold: "#f2c94c" };
+const C = { bg: "#2a2620", card: "#35302a", ink: "#f4eddc", muted: "#c9bfae", line: "#4a4238", forest: "#e07a60", gold: "#e0a82e" };
 const h = (type, style, children) => ({ type, props: { style: { display: "flex", ...style }, children } });
 
 export default async function handler(req) {
@@ -13,7 +13,7 @@ export default async function handler(req) {
   let L = null, rows = [];
   try { L = await leaguePreview(origin, code); if (L) rows = await standings(L); } catch (e) { L = null; }
 
-  const title = L ? L.name : "Field Day";
+  const title = L ? L.name : "kwero";
   const sub = L ? `${FORMATS[L.format] || ""} · ${whatCounts(L)} · ${dateText(L)}` : "Friendly species-spotting leagues with your friends";
   const max = Math.max(1, ...rows.map(r => r.score));
   const top = rows.slice(0, 3);
@@ -36,7 +36,7 @@ export default async function handler(req) {
     : [h("div", { fontSize: 32, color: C.muted, padding: "20px 0" }, L ? "No sightings yet. Time to get outside." : "Make nature a game with your friends.")];
 
   const el = h("div", { width: "100%", height: "100%", background: C.bg, padding: "44px 60px", flexDirection: "column", gap: 16, fontFamily: "sans-serif" }, [
-    h("div", { fontSize: 24, color: C.forest, fontWeight: 700, letterSpacing: 3, flexShrink: 0 }, "FIELD DAY"),
+    h("div", { fontSize: 34, color: C.forest, fontWeight: 800, letterSpacing: -1, flexShrink: 0 }, "kwero"),
     h("div", { fontSize: 56, color: C.ink, fontWeight: 700, lineHeight: 1.2, flexShrink: 0 }, title.slice(0, 40)),
     h("div", { fontSize: 26, color: C.muted, flexShrink: 0 }, sub.slice(0, 90)),
     h("div", { flexDirection: "column", gap: 10, marginTop: 6, flexShrink: 0 }, board),

@@ -15,7 +15,7 @@ export default async function handler(req) {
   let tags = "";
   if (L) {
     const n = (L.members || []).length;
-    const title = `${L.name} · Field Day`;
+    const title = `${L.name} · kwero`;
     const desc = `${FORMATS[L.format] || ""} · ${whatCounts(L)} · ${dateText(L)} · ${n} player${n === 1 ? "" : "s"}. Tap to see the standings and join.`;
     const bucket = Math.floor(Date.now() / 900000); // new image URL every 15 min
     const img = `${origin}/api/og?code=${encodeURIComponent(code)}&t=${bucket}`;
@@ -34,7 +34,7 @@ export default async function handler(req) {
   const out = html
     .replace(/<meta property="og:(title|description)"[^>]*>\n?/g, "")
     .replace("</head>", tags + "\n</head>")
-    .replace(/<title>[^<]*<\/title>/, L ? `<title>${esc(L.name)} · Field Day</title>` : "$&");
+    .replace(/<title>[^<]*<\/title>/, L ? `<title>${esc(L.name)} · kwero</title>` : "$&");
   return new Response(out, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=0, s-maxage=300" }
   });
