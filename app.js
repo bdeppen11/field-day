@@ -742,7 +742,7 @@ const PLAIN = {top:"#857866", mid:"#6b5f50", bot:"#4a4038"};
 // 2) line it up with the silhouette (pick the photo + flip whose outline overlaps best),
 // 3) copy a coarse grid of its colors onto the silhouette, simplified to 5 flat colors.
 const silSrc = u => "/api/sil?u=" + encodeURIComponent(u);
-const FN = 32, FG = 12, ART_KEY = "fd.art.v2", artMem = store.get(ART_KEY) || {};
+const FN = 32, FG = 12;
 function pixelsOf(img, W){
   const k = Math.min(W / (img.naturalWidth || W), W / (img.naturalHeight || W));
   const w = Math.max(1, Math.round((img.naturalWidth || W) * k)), h = Math.max(1, Math.round((img.naturalHeight || W) * k));
@@ -839,15 +839,37 @@ function paintFeatures(el, img, a){
   y.shadowColor = "rgba(30,22,14,.35)"; y.shadowBlur = 3*dpr; y.shadowOffsetY = 1.5*dpr; y.drawImage(c1, 0, 0);
   el.innerHTML = ""; el.appendChild(c);
 }
-async function paintSpecies(el, svg, id, urls, plant, animal){
-  const img = await loadImg(silSrc(svg), false);
-  let a = artMem[id];
-  if (!a || a.sv !== svg) {
-    a = {sv: svg};
+// ---- Shared art table (Supabase species_art): each species is painted once, by whoever sees it first ----
+// A row stores the recipe, not an image: silhouette URL + credit, and either 5 colors + a 12x12 color layout ("feat")
+// or one shaded color ("flat"). Branch icons store just the silhouette ("ink"); "none" = PhyloPic has nothing.
+const ART_VERSION = 1, artDB = new Map();
+async function loadArtRows(ids){
+  if (!sb) return;
+  const need = [...new Set(ids.map(String))].filter(id => !artDB.has(id));
+  for (let i = 0; i < need.length; i += 250) {
+    try { const { data } = await sb.from("species_art").select("*").in("taxon_id", need.slice(i, i + 250));
+      (data || []).forEach(r => artDB.set(String(r.taxon_id), r)); } catch(e) {}
+  }
+}
+function saveArt(row){
+  if (!sb || !row.taxon_id) return;
+  const r = {...row, version: ART_VERSION}; artDB.set(String(row.taxon_id), r);
+  sb.rpc("save_species_art", {p: r}).then(() => {}, () => {});
+}
+const silOf = r => r && r.sil_url ? {svg: r.sil_url, by: r.sil_by, lic: r.sil_lic, page: r.sil_page} : null;
+const silRow = v => v ? {sil_url: v.svg, sil_by: v.by || "", sil_lic: v.lic || "", sil_page: v.page || ""} : {};
+
+async function paintSpecies(el, v, id, urls, plant, animal){
+  const img = await loadImg(silSrc(v.svg), false), row = artDB.get(String(id));
+  let a = null;
+  if (row && row.sil_url === v.svg && (row.mode === "feat" || row.mode === "flat")) a = row.mode === "feat" ? {p: row.palette, g: row.grid, f: row.flip ? 1 : 0} : {col: row.col};
+  if (!a) {
+    a = {};
     // Feature coloring is for animals: plant and fungus photos rarely match the silhouette's shape.
     if (animal) try { const fm = await featureMap(img, urls); if (fm) Object.assign(a, fm); } catch(e) {}
     if (!a.g) a.col = await speciesColors(id, urls, plant) || PLAIN;
-    artMem[id] = a; store.set(ART_KEY, artMem);
+    saveArt(a.g ? {taxon_id: +id, mode: "feat", ...silRow(v), palette: a.p, grid: a.g, flip: !!a.f, overlap: a.o}
+                : {taxon_id: +id, mode: "flat", ...silRow(v), col: a.col});
   }
   if (a.g) paintFeatures(el, img, a); else paintSil(el, img, a.col);
 }
@@ -904,12 +926,15 @@ function phylopic(name){
 async function firstSilhouette(names){ for (const n of names) { const v = await phylopic(n); if (v && v.svg) return v; } return null; }
 
 async function loadSil(el){
-  const names = (el.dataset.sil || "").split("|").filter(Boolean);
-  const v = await firstSilhouette(names);
-  if (!v) { el.classList.add("none"); return; }
+  const names = (el.dataset.sil || "").split("|").filter(Boolean), tx = el.dataset.tx || el.dataset.node;
+  const row = tx ? artDB.get(String(tx)) : null, fresh = row && row.version >= ART_VERSION;
+  if (fresh && row.mode === "none") { el.classList.add("none"); return; }
+  const v = (fresh && silOf(row)) || await firstSilhouette(names);
+  if (!v) { el.classList.add("none"); if (tx) saveArt({taxon_id: +tx, mode: "none"}); return; }
+  if (el.dataset.node && !fresh) saveArt({taxon_id: +tx, mode: "ink", ...silRow(v)});
   if (el.classList.contains("art")) {
     try {
-      await paintSpecies(el, v.svg, el.dataset.tx, (el.dataset.cp || "").split("|").filter(Boolean), el.dataset.plant === "1", el.dataset.animal === "1");
+      await paintSpecies(el, v, el.dataset.tx, (el.dataset.cp || "").split("|").filter(Boolean), el.dataset.plant === "1", el.dataset.animal === "1");
     } catch(e) { el.innerHTML = `<img class="ink plain" alt="" src="${esc(v.svg)}">`; }
   } else el.innerHTML = `<img class="ink plain" alt="" src="${esc(v.svg)}">`;
   el.title = `Silhouette: ${v.by || "PhyloPic contributor"} (${v.lic}) via PhyloPic`;
@@ -976,10 +1001,11 @@ async function viewTree(login, params){
   const nodes = new Map(), counts = {kingdom:0, phylum:0, class:0, order:0, family:0}, classes = [];
   (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
   classes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  await loadArtRows([...data.species.map(s => s.id), ...nodes.keys()]);
   const small = tree.count <= 30;
   const branchHTML = (n, depth) => [...n.kids.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).map((k, _, sibs) => {
     const open = depth < 2 || small || (depth > 2 && (sibs.length === 1 || k.count <= 2));  // skip clicking through tiny branches
-    return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}"></span>
+    return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}" data-node="${k.id}"></span>
       <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
       <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
   const artMode = store.get("fd.treeArt") === "art" ? "art" : "photo";
@@ -1012,7 +1038,7 @@ async function viewTree(login, params){
       ${TREE_RANKS.map(r => `<div class="stat"><b>${counts[r]}</b><span>${RANK_LABEL[r]}</span></div>`).join("")}
     </section>
     ${classes.length ? `<section class="card" style="gap:10px"><h2 style="font-size:18px">Branches unlocked</h2>
-      <div class="badges">${classes.map(c => `<button class="badge" type="button" data-go="${c.id}"><span class="sil" data-sil="${esc(c.name)}"></span><b>${esc(cap(c.common || c.name))}</b><span class="muted">${c.count} sp.</span></button>`).join("")}</div></section>` : ""}
+      <div class="badges">${classes.map(c => `<button class="badge" type="button" data-go="${c.id}"><span class="sil" data-sil="${esc(c.name)}" data-node="${c.id}"></span><b>${esc(cap(c.common || c.name))}</b><span class="muted">${c.count} sp.</span></button>`).join("")}</div></section>` : ""}
     <section class="card tree" id="tree">${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a>.
