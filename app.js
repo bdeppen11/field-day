@@ -950,96 +950,297 @@ function watchArt(root){
   root.querySelectorAll("[data-sil]:not([data-w])").forEach(el => { el.dataset.w = 1; artObserver.observe(el); });
 }
 
-// ---- Illustrated tree: trunk = all life, limbs = kingdoms, branches thin out to families, species are leaves ----
-// Layout: a radial dendrogram turned upward into an oval crown. Each tip (a group holding species) gets a slice of the crown
-// sized by how many species it has; a group's angle is the weighted average of its descendants. Branch width ∝ √species.
-const SVGNS = "http://www.w3.org/2000/svg";
-function treeViz(host, tree, opt){
-  const W = 1000, H = 740, cx = 500, cy = 440, R = 310, SPAN = 142 * Math.PI/180, XS = 1.33;
-  const depthOf = n => n === tree ? 0 : TREE_RANKS.indexOf(n.rank) + 1;
-  const kidsOf = n => [...n.kids.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  const centered = arr => { const out = []; arr.forEach((x, i) => i % 2 ? out.push(x) : out.unshift(x)); return out; };  // biggest limb in the middle
-  // 1) slots along the crown, left to right
-  const slots = [];
-  (function walk(n){
-    const ks = n === tree ? centered(kidsOf(n)) : kidsOf(n), mid = Math.floor(ks.length / 2);
-    const own = () => { if (n !== tree && n.sp.length) slots.push({n, w: Math.sqrt(n.sp.length) + .7}); };
-    if (!ks.length) own();
-    ks.forEach((k, i) => { if (i === mid) own(); walk(k); });
+// ---- Illustrated tree: a pen-and-ink tree in Kestrel rust, shaped by when groups actually split ----
+// PHYLO is a hand-made outline of the big splits on the tree of life with rough ages (millions of years ago).
+// Names match iNaturalist taxa (kingdom / phylum / class); unnamed clades only exist to get the branching order right.
+// Format: [name, splitAge, label, children]  — a leaf is [name] (or [name, crownAge]).
+const PHYLO_TEXT = `
+Life 4000 All life
+  Bacteria 1500
+  Archaea 1500
+  Viruses 0
+  Eukaryota 1800 Complex life
+    Protozoa 900
+    Diaphoretickes 1700 Plants, algae & kin
+      Chromista 900
+      Plantae 1500 Plants
+        Rhodophyta 600
+        Viridiplantae 1000 Green plants
+          Chlorophyta 600
+          Charophyta 500
+          Embryophyta 470 Land plants
+            Bryophyta 300
+            Marchantiophyta 300
+            Anthocerotophyta 200
+            Tracheophyta 430 Vascular plants
+              Lycopodiopsida 300
+              Euphyllophyta 400 Ferns & seed plants
+                Polypodiopsida 300
+                Spermatophyta 330 Seed plants
+                  Pinopsida 250
+                  Cycadopsida 200
+                  Ginkgoopsida 100
+                  Gnetopsida 150
+                  Angiospermae 180 Flowering plants
+                    Magnoliopsida 140
+                    Liliopsida 130
+    Opisthokonta 1300 Animals & fungi
+      Fungi 1000 Fungi
+        Chytridiomycota 600
+        Mucoromycota 500
+        Zoopagomycota 500
+        Dikarya 600 Mushrooms, molds & lichens
+          Ascomycota 450
+          Basidiomycota 450
+      Animalia 750 Animals
+        Porifera 500
+        Ctenophora 400
+        Cnidaria 600
+        Bilateria 600 Bilateral animals
+          Protostomia 580 Insects, snails, worms & kin
+            Ecdysozoa 560 Molting animals
+              Nematoda 400
+              Tardigrada 300
+              Arthropoda 530 Arthropods
+                Chelicerata 520 Spiders & kin
+                  Arachnida 450
+                  Merostomata 300
+                  Pycnogonida 300
+                Mandibulata 510 Insects, crustaceans & centipedes
+                  Chilopoda 400
+                  Diplopoda 400
+                  Pancrustacea 500 Insects & crustaceans
+                    Malacostraca 450
+                    Branchiopoda 400
+                    Hexanauplia 400
+                    Ostracoda 400
+                    Hexapoda 440 Six-legged animals
+                      Collembola 300
+                      Insecta 400
+            Spiralia 550 Molluscs, worms & kin
+              Mollusca 530
+              Annelida 500
+              Platyhelminthes 450
+              Bryozoa 450
+              Brachiopoda 450
+              Rotifera 400
+          Deuterostomia 580 Starfish & chordates
+            Echinodermata 500
+            Chordata 530 Chordates
+              Ascidiacea 400
+              Myxini 300
+              Petromyzonti 300
+              Gnathostomata 460 Jawed vertebrates
+                Elasmobranchii 300
+                Holocephali 300
+                Osteichthyes 430 Bony vertebrates
+                  Actinopterygii 350
+                  Sarcopterygii 410 Lobe-fins & land animals
+                    Actinistia 300
+                    Dipnoi 300
+                    Tetrapoda 350 Four-limbed animals
+                      Amphibia 300
+                      Amniota 320 Amniotes
+                        Mammalia 180
+                        Sauropsida 280 Reptiles & birds
+                          Reptilia 250
+                          Aves 100
+`;
+// One line per group: "Name age Label". Indent 2 spaces per level. A group with children: age = when it split up (Mya);
+// a group with no children (an iNaturalist kingdom / phylum / class): age = when that group itself started diversifying.
+const PHYLO = (() => {
+  const top = [0, 0, null, []], stack = [[-1, top]];
+  for (const line of PHYLO_TEXT.split("\n")) {
+    if (!line.trim()) continue;
+    const ind = line.search(/\S/), [name, age, ...lab] = line.trim().split(/\s+/);
+    const node = [name, +age, lab.join(" ") || null, null];
+    while (stack[stack.length - 1][0] >= ind) stack.pop();
+    const parent = stack[stack.length - 1][1]; (parent[3] = parent[3] || []).push(node);
+    stack.push([ind, node]);
+  }
+  return top[3][0];
+})();
+const RANK_AGE = {kingdom: .9, phylum: .8, class: .7, order: .55, family: .35};   // unlisted groups: split a bit after their parent
+const RANK_CAP = {order: 150, family: 70};
+
+// Turn the player's rank-based tree into a dated tree that follows PHYLO.
+function datedTree(tree){
+  const dmap = new Map(), byName = new Map();
+  (function w(n){ for (const k of n.kids.values()) { if (k.rank === "kingdom" || k.rank === "phylum" || k.rank === "class") byName.set(k.name, k); w(k); } })(tree);
+  const build = (spec, parentAge) => {
+    const [name, age = 0, label, kids] = spec, u = byName.get(name);
+    const d = {key: u ? u.id : "bb:" + name, u, name, label: u ? cap(u.common || u.name) : (label || name), rank: u ? u.rank : "clade",
+               age: kids ? age : Math.min(age || parentAge * .6, parentAge * .9), kids: [], sp: []};
+    if (u) dmap.set(u.id, d);
+    if (kids) for (const ks of kids) d.kids.push(build(ks, age));
+    return d;
+  };
+  const root = build(PHYLO, 4200);
+  const hang = (u, parentAge) => {
+    const age = Math.min(parentAge * (RANK_AGE[u.rank] || .5), RANK_CAP[u.rank] || Infinity);
+    const d = {key: u.id, u, name: u.name, label: cap(u.common || u.name), rank: u.rank, age, kids: [], sp: u.sp.slice()};
+    for (const k of u.kids.values()) if (!dmap.has(k.id)) d.kids.push(hang(k, age));
+    return d;
+  };
+  // attach each placed group's own species, and hang its unlisted subgroups below it
+  (function w(u){
+    const d = u === tree ? root : dmap.get(u.id);
+    if (d) { if (u !== tree) d.sp.push(...u.sp); for (const k of u.kids.values()) if (!dmap.has(k.id)) d.kids.push(hang(k, d.age)); }
+    for (const k of u.kids.values()) w(k);
   })(tree);
-  if (!slots.length) { host.innerHTML = `<div class="empty">No species placed on the tree yet.</div>`; return null; }
-  const total = slots.reduce((t, s) => t + s.w, 0); let cum = 0;
-  const jig = id => { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000 - .5; };  // stable per-group wobble
-  slots.forEach(s => { s.th = -SPAN/2 + SPAN * (cum + s.w/2) / total; s.span = SPAN * s.w / total; cum += s.w; s.n._slot = s; s.dr = jig(s.n.id) * R * .2; });
-  const rOf = d => d === 0 ? 0 : R * Math.pow(d / 5, .8);
+  // count, prune empty clades, skip clades with a single child (the branch simply runs through)
+  const prune = d => { d.kids = d.kids.map(prune).filter(Boolean); d.count = d.sp.length + d.kids.reduce((t, k) => t + k.count, 0);
+    if (!d.count) return null;
+    if (!d.sp.length && d.kids.length === 1 && d !== root) { const c = d.kids[0];
+      if (d.u || d.keepName) { c.label = d.label; c.rank = d.rank; c.keepName = true; }   // keep the broader name: "Ferns", not "Chain Fern Family"
+      c.alias = [...(c.alias || []), d.key];
+      return c; }
+    return d; };
+  let r = prune(root);
+  while (r && !r.sp.length && r.kids.length === 1) r = r.kids[0];   // start the crown at the first real split
+  // fork many-way splits into pairs (by size), stepping the ages down between the parent and its children
+  const binarize = d => {
+    d.kids.forEach(binarize);
+    if (d.kids.length <= 2) return;
+    const ks = d.kids.slice().sort((a, b) => b.count - a.count), A = d.age;
+    const group = (list, lvl) => {
+      if (list.length === 1) return list[0];
+      const half = list.reduce((t, k) => t + k.count, 0) / 2; let acc = 0, cut = 1;
+      for (let i = 0; i < list.length - 1; i++) { acc += list[i].count; if (acc >= half) { cut = i + 1; break; } cut = i + 1; }
+      const youngest = Math.max(...list.map(k => k.age));
+      const n = {key: d.key + "~" + lvl + "~" + list.length, syn: d.key, label: "", rank: "fork",
+                 age: lvl === 0 ? A : A - (A - youngest) * Math.min(.75, .28 * lvl), sp: [], kids: []};
+      n.kids = [group(list.slice(0, cut), lvl + 1), group(list.slice(cut), lvl + 1)];
+      n.count = n.kids.reduce((t, k) => t + k.count, 0);
+      return n;
+    };
+    const g = group(ks, 0); d.kids = g.kids;
+  };
+  if (r) binarize(r);
+  return r;
+}
+
+function treeViz(host, tree, opt){
+  const root = datedTree(tree);
+  if (!root) { host.innerHTML = `<div class="empty">No species placed on the tree yet.</div>`; return null; }
+  const W = 1000, H = 880, cx = 500, cy = 515, R = 372, SPAN = 196 * Math.PI/180, XS = 1.16;
+  const total = root.count, maxAge = root.age || 1;
+  const jig = id => { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000 - .5; };
+  const kidsOf = d => d.kids.slice().sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  const centered = arr => { const out = []; arr.forEach((x, i) => i % 2 ? out.push(x) : out.unshift(x)); return out; };
+  // 1) each group that holds species gets a slice of the crown, left to right
+  const slots = [];
+  // smaller branches grow toward the outside of the crown, so their twigs don't cross the big limbs
+  (function walk(d, side){
+    let ks = d === root ? centered(kidsOf(d)) : kidsOf(d);
+    if (d !== root && side < 0) ks = ks.reverse();
+    const mid = Math.floor(ks.length / 2), own = () => { if (d.sp.length) slots.push({d, w: Math.sqrt(d.sp.length) + .6}); };
+    if (!ks.length) own();
+    ks.forEach((k, i) => { if (i === mid) own(); walk(k, d === root ? (ks.length < 2 ? 0 : i < (ks.length - 1) / 2 ? -1 : i > (ks.length - 1) / 2 ? 1 : 0) : side); });
+  })(root, 0);
+  const sum = slots.reduce((t, s) => t + s.w, 0); let acc = 0;
+  slots.forEach(s => { s.th = -SPAN/2 + SPAN * (acc + s.w/2) / sum; s.span = SPAN * s.w / sum; acc += s.w; s.d._slot = s; });
+  const angOf = d => { if (d._th != null) return d._th; let t = 0, w = 0;
+    if (d._slot) { t += d._slot.th * d.sp.length; w += d.sp.length; }
+    for (const k of d.kids) { t += angOf(k) * k.count; w += k.count; }
+    return (d._th = w ? t / w : 0); };
+  angOf(root);
+  // 2) height on the tree comes from age (old splits low, recent ones high); small limbs don't reach as far
+  (function reach(d, f){ d._f = f; const big = Math.max(1, ...d.kids.map(k => k.count));
+    for (const k of d.kids) reach(k, f * (.48 + .52 * Math.sqrt(k.count / big))); })(root, 1);
+  const rAge = a => R * (1 - Math.pow(Math.min(1, a / maxAge), .45));
+  const rOf = d => d === root ? 0 : Math.max(18, rAge(d.age) * d._f);
   const P = (th, r) => [cx + XS * r * Math.sin(th), cy - r * Math.cos(th)];
-  const angOf = n => { if (n._th != null) return n._th; let t = 0, w = 0;
-    if (n._slot) { t += n._slot.th * n.sp.length; w += n.sp.length; }
-    for (const k of n.kids.values()) { t += angOf(k) * k.count; w += k.count; }
-    return (n._th = w ? t / w : 0); };
-  angOf(tree);
-  // 2) leaf size from the crowding at the crown edge
-  const rl = R + 16, minSpan = Math.min(...slots.map(s => s.span / Math.max(1, Math.ceil(Math.sqrt(s.n.sp.length)))));
-  const L = Math.max(28, Math.min(44, minSpan * rl * 1.8));
-  const bark = "var(--bark)", parts = [], labels = [], leafEls = [], foliage = [], boxes = new Map();
-  const grow = (id, x, y) => { const b = boxes.get(id) || [Infinity, Infinity, -Infinity, -Infinity];
-    boxes.set(id, [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]); };
-  const lineage = [];
-  // trunk, roots and ground
-  const tw = 16 + 10 * Math.min(1, Math.sqrt(tree.count / 200));
-  parts.push(`<ellipse cx="${cx}" cy="${H-46}" rx="250" ry="22" fill="var(--ground)"/>`);
-  parts.push(`<path d="M${cx-tw*1.9} ${H-44} C${cx-tw*1.1} ${H-70} ${cx-tw} ${H-120} ${cx-tw*.9} ${H-190} L${cx-tw*.72} ${cy-2} L${cx+tw*.72} ${cy-2} L${cx+tw*.9} ${H-190} C${cx+tw} ${H-120} ${cx+tw*1.1} ${H-70} ${cx+tw*1.9} ${H-44} Z" fill="${bark}"/>`);
-  // 3) branches
-  const bw = n => 1.4 + 2 * tw * .62 * Math.sqrt(n.count / tree.count);
-  (function walk(n, path){
-    const d = depthOf(n), th = n._th, r = rOf(d), [x, y] = P(th, r);
-    path = n === tree ? [] : [...path, n.id];
-    path.forEach(id => grow(id, x, y));
-    for (const k of n.kids.values()) {
-      const dk = depthOf(k), rk = rOf(dk), tk = k._th, [x2, y2] = P(tk, rk);
-      const [c1x, c1y] = P(th === 0 && n === tree ? tk : th, r + (rk - r) * .55), [c2x, c2y] = P(tk, r + (rk - r) * .45);
-      parts.push(`<path class="br-path" data-node="${k.id}" d="M${x.toFixed(1)} ${y.toFixed(1)} C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" stroke="${bark}" stroke-width="${bw(k).toFixed(1)}" fill="none" stroke-linecap="round"/>`);
-      walk(k, path);
+  // leaf size from how crowded the crown edge is
+  const minSpan = Math.min(...slots.map(s => s.span / Math.max(1, Math.ceil(Math.sqrt(s.d.sp.length)))));
+  const L = Math.max(24, Math.min(40, minSpan * R * 1.5));
+  const tw = 18 + 12 * Math.min(1, Math.sqrt(total / 150));            // trunk half-width
+  const wOf = d => 1.2 + tw * 1.25 * Math.sqrt(d.count / total);          // branch width at its base
+  const ink = [], hi = [], labels = [], leafEls = [], boxes = new Map(), f1 = v => v.toFixed(1);
+  const grow = (keys, x, y) => keys.forEach(id => { const b = boxes.get(String(id)) || [Infinity, Infinity, -Infinity, -Infinity];
+    boxes.set(String(id), [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]); });
+  // a tapered, slightly wobbly stroke drawn as a filled shape (pen-and-ink look)
+  const bez = (a, b, c, d, t) => { const u = 1 - t; return [0, 1].map(i => u*u*u*a[i] + 3*u*u*t*b[i] + 3*u*t*t*c[i] + t*t*t*d[i]); };
+  const limb = (p0, c1, c2, p3, w0, w1, key, cls = "br-path") => {
+    const N = 16, Lft = [], Rgt = [], mids = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, p = bez(p0, c1, c2, p3, t), a = bez(p0, c1, c2, p3, Math.max(0, t - .02)), b = bez(p0, c1, c2, p3, Math.min(1, t + .02));
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+      const w = (w0 + (w1 - w0) * Math.pow(t, .8)) / 2 * (1 + .06 * Math.sin(t * 9 + w0));   // taper + a little hand wobble
+      Lft.push([p[0] + nx * w, p[1] + ny * w]); Rgt.push([p[0] - nx * w, p[1] - ny * w]); mids.push({p, nx, ny, w});
     }
-    // labels for named levels
-    if (n !== tree && d <= 5) {
-      const lvl = d <= 1 ? 1 : d <= 3 ? 2 : 3, side = th < -.05 ? "end" : th > .05 ? "start" : "middle";
-      labels.push(`<text class="tv-label l${lvl}" data-node="${n.id}" x="${(x + (side === "end" ? -6 : side === "start" ? 6 : 0)).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="${side}">${esc(cap(n.common || n.name))}</text>`);
+    const pts = [...Lft, ...Rgt.reverse()];
+    ink.push(`<path class="${cls}"${key ? ` data-node="${esc(String(key))}"` : ""} d="M${pts.map(q => f1(q[0]) + " " + f1(q[1])).join("L")}Z"/>`);
+    // bark: thin paper-colored lines running along thick limbs
+    if (w0 > 7) for (const off of [-.32, .12, .42]) {
+      const s = Math.round(N * (.08 + Math.abs(jig(key + off)) * .3)), e = Math.round(N * (.55 + Math.abs(jig(off + key)) * .4));
+      hi.push(`<path d="M${mids.slice(s, e).map(m => f1(m.p[0] + m.nx * m.w * off) + " " + f1(m.p[1] + m.ny * m.w * off)).join("L")}"/>`);
     }
-    // 4) this group's own species: stems out to leaves at the crown edge
-    if (n._slot) {
-      const s = n._slot, sp = n.sp.slice().sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci));
-      const perRow = Math.max(1, Math.min(sp.length, Math.floor(s.span * rl / (L * .62)) || 1)), rows = Math.ceil(sp.length / perRow);
-      // groups that hold species above family level get their own branch out to the crown
-      const rt = Math.max(r, rOf(5)), [tx, ty] = P(s.th, rt);
-      if (rt > r + 1) { const [d1x, d1y] = P(th, r + (rt - r) * .55), [d2x, d2y] = P(s.th, r + (rt - r) * .45);
-        parts.push(`<path class="br-path" data-node="${n.id}" d="M${x.toFixed(1)} ${y.toFixed(1)} C${d1x.toFixed(1)} ${d1y.toFixed(1)} ${d2x.toFixed(1)} ${d2y.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}" stroke="${bark}" stroke-width="${bw({count: sp.length}).toFixed(1)}" fill="none" stroke-linecap="round"/>`); }
-      // a soft foliage cloud behind each cluster of leaves
-      const rlS = rl + s.dr, [fx, fy] = P(s.th, rlS + (rows - 1) * L * .39 + L * .35);
-      foliage.push(`<circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="${(Math.max(L * 1.35, s.span * rlS * .8) + rows * L * .3).toFixed(1)}"/>`);
+  };
+  // 3) trunk with bark lines, flared roots, and the ground
+  const base = [cx, H - 70], top = [cx, cy];
+  ink.push(`<ellipse cx="${cx}" cy="${H - 58}" rx="300" ry="16" class="tv-ground"/>`);
+  for (const [dx, dy, w, s] of [[-190, 18, .55, 1], [-120, 34, .45, 2], [-60, 40, .32, 3], [60, 42, .32, 4], [130, 30, .45, 5], [200, 14, .55, 6], [-15, 46, .25, 7]]) {
+    const e = [cx + dx, H - 58 + dy * .5];
+    limb([cx + dx * .05, H - 90], [cx + dx * .25, H - 70], [cx + dx * .7, H - 60 + dy * .2], e, tw * w * 2, 1.2, null, "tv-root");
+    const t = [e[0] + (dx > 0 ? 18 : -18), e[1] + 10 + jig(s) * 8];
+    limb([cx + dx * .75, H - 60 + dy * .3], [cx + dx * .85, H - 56], [t[0] - (dx > 0 ? 6 : -6), t[1] - 2], t, 2.4, .8, null, "tv-root");
+  }
+  limb(base, [cx - tw * .25, H - 230], [cx + tw * .2, cy + 140], [cx, cy + 6], tw * 2.25, wOf(root) * 1.05, null, "tv-trunk");
+  for (const k of [-.55, -.2, .15, .5]) {
+    const x0 = cx + k * tw * 1.8, x1 = cx + k * tw * 1.1;
+    hi.push(`<path d="M${f1(x0)} ${H - 95} C${f1(x0 + jig(k) * 10)} ${H - 220} ${f1(x1 - jig(k + 1) * 10)} ${cy + 170} ${f1(x1)} ${cy + 40}"/>`);
+  }
+  // 4) branches, from the first split outward
+  (function walk(d, path, depth){
+    const th = d._th, r = rOf(d), [x, y] = d === root ? top : P(th, r);
+    path = [...path, d.syn || d.key, ...(d.alias || [])];
+    grow(path, x, y);
+    for (const k of d.kids) {
+      const rk = rOf(k), tk = k._th, [x2, y2] = P(tk, rk), sp = rk - r, wob = jig(k.key) * sp * .25;
+      const c1 = d === root ? [x + (x2 - x) * .15, y - (r + sp) * .35] : P(th + wob / Math.max(60, r + sp), r + sp * .5);
+      const c2 = P(tk - wob / Math.max(60, rk), r + sp * .55);
+      limb([x, y], c1, c2, [x2, y2], Math.min(wOf(d), wOf(k) * 1.25), wOf(k) * .82, k.syn || k.key);
+      walk(k, path, depth + (k.syn ? 0 : 1));
+    }
+    if (d !== root && !d.syn && (d.kids.length || d._slot)) {
+      const lvl = depth === 1 || d.rank === "kingdom" ? 1 : d.rank === "order" || d.rank === "family" ? 3 : 2, side = th < -.08 ? "end" : th > .08 ? "start" : "middle";
+      labels.push(`<text class="tv-label l${lvl}" data-node="${esc(String(d.key))}" x="${f1(x + (side === "end" ? -7 : side === "start" ? 7 : 0))}" y="${f1(y - 7)}" text-anchor="${side}">${esc(d.label)}</text>`);
+    }
+    // this group's own species: a twig out to a little cluster of leaves, with a few bare forks for texture
+    if (d._slot) {
+      const s = d._slot, sp = d.sp.slice().sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci));
+      const rt = Math.max(r + 14, (R + 8) * d._f), perRow = Math.max(1, Math.min(sp.length, Math.floor(s.span * rt / (L * .6)) || 1));
+      const rk = Math.max(r + 6, rt - L * .6), [tx, ty] = P(s.th, rk);
+      if (rk > r + 2) limb([x, y], P(th, r + (rk - r) * .5), P(s.th, r + (rk - r) * .5), [tx, ty], Math.max(2.4, wOf(d) * .85), 1.4, d.key);
       sp.forEach((spc, i) => {
         const row = Math.floor(i / perRow), inRow = Math.min(perRow, sp.length - row * perRow), j = i % perRow;
-        const lr = rlS + row * L * .78, a = s.th + (inRow > 1 ? (j - (inRow - 1)/2) * Math.min(s.span / inRow, L * .62 / lr) : 0);
-        const [bx, by] = P(a, lr), deg = Math.atan2(bx - cx, cy - by) * 180 / Math.PI;
-        parts.push(`<path d="M${tx.toFixed(1)} ${ty.toFixed(1)} Q${P(a, (rt + lr)/2).map(v => v.toFixed(1)).join(" ")} ${bx.toFixed(1)} ${by.toFixed(1)}" stroke="${bark}" stroke-width="1.1" fill="none"/>`);
+        const lr = rt + row * L * .8, a = s.th + (inRow > 1 ? (j - (inRow - 1) / 2) * Math.min(s.span / inRow, L * .62 / lr) : 0);
+        const [bx, by] = P(a, lr), deg = Math.atan2((bx - cx) / XS, cy - by) * 180 / Math.PI;
+        limb([tx, ty], P(s.th + (a - s.th) * .3, (rk + lr) / 2), P(a, (rk + lr) / 2 + 4), [bx, by], 1.6, .7, null, "tv-twig");
+        if (jig(spc.id) > .05) {   // a bare side twig
+          const sa = a + (jig(spc.id + "a") > 0 ? 1 : -1) * (.05 + Math.abs(jig(spc.id + "b")) * .07), [ex, ey] = P(sa, lr - L * .15);
+          const [mx, my] = P(s.th + (a - s.th) * .5, (rk + lr) / 2);
+          limb([mx, my], P(sa, (rk + lr) / 2 + 6), P(sa, lr - L * .4), [ex, ey], 1, .4, null, "tv-twig");
+        }
         leafEls.push({spc, bx, by, deg});
-        [...path].forEach(id => grow(id, bx + XS * L * Math.sin(a), by - L * Math.cos(a)));
+        grow(path, bx + XS * L * Math.sin(a), by - L * Math.cos(a));
       });
     }
-  })(tree, []);
-  // leaves (drawn last so they sit on top of branches)
-  const leafPath = `M0 0 C${(L*.46).toFixed(1)} ${(-L*.22).toFixed(1)} ${(L*.42).toFixed(1)} ${(-L*.78).toFixed(1)} 0 ${-L} C${(-L*.42).toFixed(1)} ${(-L*.78).toFixed(1)} ${(-L*.46).toFixed(1)} ${(-L*.22).toFixed(1)} 0 0Z`;
+  })(root, [], 0);
+  // 5) leaves at the twig tips: the player's photo (or the species' sketch color), outlined in ink
+  const leafPath = `M0 0 C${f1(L*.46)} ${f1(-L*.22)} ${f1(L*.42)} ${f1(-L*.78)} 0 ${-L} C${f1(-L*.42)} ${f1(-L*.78)} ${f1(-L*.46)} ${f1(-L*.22)} 0 0Z`;
   const leaves = leafEls.map(({spc, bx, by, deg}, i) => {
     const ph = opt.photoOf(spc), fill = opt.colorOf(spc);
-    const img = ph ? `<image href="${esc(ph)}" x="${(-L*.5).toFixed(1)}" y="${(-L).toFixed(1)}" width="${L.toFixed(1)}" height="${L.toFixed(1)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#tv-leaf)"/>` : "";
-    return `<g class="tv-leaf" data-i="${i}" transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${deg.toFixed(1)})"><title>${esc(cap(spc.common || spc.sci))}</title>
-      <path d="${leafPath}" fill="${fill}"/>${img}<path d="${leafPath}" fill="none" stroke="var(--leaf-edge)" stroke-width=".8"/>${ph ? "" : `<path d="M0 -1 L0 ${(-L*.9).toFixed(1)}" stroke="rgba(255,255,255,.45)" stroke-width=".8"/>`}</g>`;
+    const img = ph ? `<image href="${esc(ph)}" x="${f1(-L*.5)}" y="${f1(-L)}" width="${f1(L)}" height="${f1(L)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#tv-leaf)"/>` : "";
+    return `<g class="tv-leaf" data-i="${i}" transform="translate(${f1(bx)} ${f1(by)}) rotate(${f1(deg)})"><title>${esc(cap(spc.common || spc.sci))}</title>
+      <path d="${leafPath}" fill="${fill}"/>${img}<path d="${leafPath}" class="tv-leaf-edge"/>${ph ? "" : `<path d="M0 -1 L0 ${f1(-L*.88)}" class="tv-vein"/>`}</g>`;
   }).join("");
-  host.innerHTML = `<svg class="tv-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your tree of life">
+  host.innerHTML = `<svg class="tv-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tree of life">
     <defs><clipPath id="tv-leaf"><path d="${leafPath}"/></clipPath></defs>
-    <g class="tv-foliage">${foliage.join("")}</g><g class="tv-branches">${parts.join("")}</g><g class="tv-leaves">${leaves}</g><g class="tv-labels">${labels.join("")}</g></svg>`;
+    <g class="tv-ink">${ink.join("")}</g><g class="tv-bark">${hi.join("")}</g><g class="tv-leaves">${leaves}</g><g class="tv-labels">${labels.join("")}</g></svg>`;
   const svg = host.querySelector("svg");
-  // 5) zoom & pan by animating the viewBox
+  // 6) zoom & pan by animating the viewBox
   let vb = [0, 0, W, H], anim = 0;
   const setVB = b => { vb = b; svg.setAttribute("viewBox", b.map(v => v.toFixed(1)).join(" "));
     const z = W / b[2]; svg.style.setProperty("--zs", (1 / Math.max(1, z * .85)).toFixed(3)); svg.dataset.z = z > 2.4 ? 3 : z > 1.35 ? 2 : 1; };
@@ -1051,7 +1252,7 @@ function treeViz(host, tree, opt){
     const step = now => { const k = Math.min(1, (now - t0) / 450), e = k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2)/2;
       setVB(from.map((v, i) => v + (t[i] - v) * e)); if (k < 1) anim = requestAnimationFrame(step); };
     anim = requestAnimationFrame(step); };
-  const zoomTo = id => { const b = boxes.get(Number(id)) || boxes.get(String(id)); if (b) animateTo(fit(b)); };
+  const zoomTo = id => { const b = boxes.get(String(id)); if (b) animateTo(fit(b)); };
   const zoomBy = (f, px, py) => { const [x, y, w, h] = vb, nw = Math.min(W * 1.2, Math.max(W / 10, w / f)), nh = nw * H / W;
     const ux = px == null ? .5 : px, uy = py == null ? .5 : py; animateTo([x + (w - nw) * ux, y + (h - nh) * uy, nw, nh]); };
   setVB(vb);
