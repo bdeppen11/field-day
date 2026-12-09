@@ -1121,40 +1121,58 @@ function datedTree(tree){
 
 // Draw the tree like a real one: each limb keeps growing through its biggest group, and smaller groups come off the side.
 // WHERE a group branches off its limb comes from evolution (older splits lower down); HOW LONG and HOW THICK a branch is
-// comes only from how many species (leaves) it carries. Line-art style: rust outlines, bark strokes, small leaves on stalks.
+// comes only from how many species (leaves) it carries. Line-art style: rust outlines, bark strokes, leaves set right on the branches.
 function treeViz(host, tree, opt){
   const root = datedTree(tree);
   if (!root) { host.innerHTML = `<div class="empty">No species placed on the tree yet.</div>`; return null; }
   const total = root.count, deg = Math.PI / 180, f1 = v => v.toFixed(1);
   const hash = id => { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return ((h >>> 0) % 10000) / 10000; };
-  const K = 50, LEAF = 15;                                                  // length unit and leaf size (layout units)
-  const lenOf = n => 20 + 40 * Math.sqrt(n);                              // branch length from its number of leaves
-  const wOf = n => 3.2 + 4.6 * Math.sqrt(n);                                // branch thickness from its number of leaves
-  const out = [], bark = [], twigs = [], labels = [], leafEls = [], boxes = new Map();
+  const LEAF = 19;                                                          // leaf length (layout units)
+  const lenOf = n => 24 + 46 * Math.sqrt(n);                                // branch length from its number of leaves
+  const wOf = n => 3 + 3.9 * Math.sqrt(n);                                  // branch thickness from its number of leaves
+  const strokes = [], leafEls = [], labels = [], bark = [], boxes = new Map();
   const grow = (keys, x, y) => keys.forEach(id => { const b = boxes.get(String(id)) || [Infinity, Infinity, -Infinity, -Infinity];
     boxes.set(String(id), [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]); });
   const dirV = th => [Math.sin(th), -Math.cos(th)];
-  // outline of a tapered stroke through points with widths
-  const ribbon = (pts, cls, key) => {
-    const L = [], R = [];
-    pts.forEach((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
-      L.push([p.x + nx * p.w / 2, p.y + ny * p.w / 2]); R.push([p.x - nx * p.w / 2, p.y - ny * p.w / 2]); });
-    const e = pts[pts.length - 1], d = `M${[...L, [e.x + (e.x - pts[pts.length - 2].x) * .3, e.y + (e.y - pts[pts.length - 2].y) * .3], ...R.reverse()].map(q => f1(q[0]) + " " + f1(q[1])).join("L")}Z`;
-    out.push({d, cls, key});
+  const chainKeys = (chain, upTo) => { const ks = []; for (const c of chain) { ks.push(c.node.syn || c.node.key, ...(c.node.alias || [])); if (c.node === upTo) break; } return ks; };
+  // leaves sit right on the branch (no stalk); the exact angle and size are settled later so they never cover a branch
+  const leafOn = (spc, stroke, i, side, off, path) => leafEls.push({spc, stroke, i, side, off, path, sc: .9 + hash(spc.id + "z") * .2});
+  const leavesAlong = (owner, stroke, path) => {
+    const sp = owner.sp.slice().sort((a, b) => hash(a.id) - hash(b.id)), n = sp.length, N = stroke.pts.length; if (!n) return;
+    const from = Math.floor(N * (n > 3 ? .4 : .55));
+    sp.forEach((spc, i) => {
+      const t = i === n - 1 ? N - 1 : from + (N - 1 - from) * ((i + .2 + hash(spc.id + "t") * .7) / n);
+      leafOn(spc, stroke, Math.min(N - 1, Math.max(1, Math.round(t))), i === n - 1 ? 0 : (i % 2 ? 1 : -1), i === n - 1 ? 0 : (40 + hash(spc.id + "a") * 30) * deg, path);
+    });
   };
-  const barkLines = (pts, seed) => {   // a few short strokes inside thicker limbs, like hand-drawn bark
-    for (let i = 2; i < pts.length - 3; i += 3) {
-      const p = pts[i], q = pts[i + 2]; if (p.w < 7) continue;
-      const h = hash(seed + ":" + i); if (h < .3) continue;
-      const off = (h - .65) * p.w * .9, dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
-      bark.push(`M${f1(p.x + nx * off)} ${f1(p.y + ny * off)}L${f1(p.x + dx * .8 + nx * off * .9)} ${f1(p.y + dy * .8 + ny * off * .9)}`);
+  const shown = new Set(), depthOf = new Map();
+  (function dw(n, dd){ depthOf.set(n, dd); for (const k of n.kids) dw(k, dd + (k.syn ? 0 : 1)); })(root, 0);
+  const labelAt = (n, p, th, depth) => {
+    if (!n || n.syn || shown.has(n.key) || !n.label || n === root) return;
+    shown.add(n.key);
+    const dd = depthOf.get(n) ?? depth, lvl = n.rank === "kingdom" || dd <= 1 ? 1 : n.rank === "order" || n.rank === "family" ? 3 : 2;
+    labels.push({n, p, th, lvl});
+  };
+  // 1) crown plan: every species gets a spot around a round crown, in tree order (each group's biggest subgroup in the middle,
+  //    the others alternating left and right). Each limb rises, then curves out toward its group's part of the crown.
+  const A = 95 * deg, sumPhi = new Map(); let li = 0;
+  const plan = d => {
+    const items = [...d.kids, ...(d.sp.length ? [{own: true, count: d.sp.length}] : [])].sort((a, b) => b.count - a.count);
+    const arr = []; items.forEach((it, i) => i % 2 ? arr.push(it) : arr.unshift(it));
+    let s = 0;
+    for (const it of arr) {
+      if (it.own) d.sp.forEach(spc => { const p = -A + 2 * A * (li++ + .5) / total; spc._phi = p; s += p; });
+      else s += plan(it);
     }
+    sumPhi.set(d, s); return s;
   };
-  // a limb ("axis") that starts at (x,y) heading th, and carries node d onward through its biggest child each time
-  const branchSide = new Map();
-  const growAxis = (d, x, y, th, startAge, path, depth) => {
-    // collect the chain of splits along this axis, and what comes off the side at each one
+  plan(root);
+  const RC = lenOf(total) * .5, CX = 0, CY = -lenOf(total) * .32, TURN = 2.2 * deg;   // the round crown the limbs aim for
+  const branches = [];
+  const newBranch = (stroke, parent, phi) => { const b = {stroke, parent, kids: [], leaves: [], phi}; stroke.br = b; if (parent) parent.kids.push(b); branches.push(b); return b; };
+  // a limb ("axis") that starts at (x,y) heading th, and carries node d onward through its biggest child each time.
+  // WHERE a group leaves the limb = when it split off (older = lower). Length and thickness = how many species it carries.
+  const growAxis = (d, x, y, th, startAge, path, depth, parentBr) => {
     const chain = []; let cur = d;
     while (true) {
       const kids = cur.kids.slice().sort((a, b) => b.count - a.count);
@@ -1162,120 +1180,159 @@ function treeViz(host, tree, opt){
       chain.push({node: cur, sides});
       if (!kids.length) break; cur = kids[0];
     }
-    const tip = cur, length = lenOf(d.count), steps = Math.max(8, Math.round(length / 9)), A0 = Math.max(startAge, 1);
-    // place each split along the limb by its age (old = near the base); the tip's leaves fill the last part
-    const posOf = age => Math.min(.8, Math.max(.06, 1 - Math.pow(Math.max(0, age) / A0, .55)));
+    // groups keep growing until they reach the crown's edge (so the crown comes out round); a single species is just a leaf on its parent
+    const reach = d.count >= 2, ph0 = sumPhi.get(d) / d.count, toEdge = Math.hypot(CX + RC * Math.sin(ph0) - x, CY - RC * Math.cos(ph0) - y);
+    const tip = cur, length = reach ? Math.max(lenOf(d.count) * .7, toEdge * 1.05) : lenOf(d.count), steps = Math.max(10, Math.round(length / 7)), A0 = Math.max(startAge, 1);
+    const edge = RC * (d.count >= 3 ? .86 + .14 * hash(d.key) : .72 + .12 * hash(d.key));   // pairs stop a bit inside the edge
+    const posOf = age => Math.min(.78, Math.max(.12, 1 - Math.pow(Math.max(0, age) / A0, .45)));
     const splits = chain.filter(c => c.sides.length).map(c => ({...c, s: posOf(c.node.age)}));
-    let px = x, py = y, dir = th, remaining = d.count, si = 0, side = th < -.05 ? -1 : th > .05 ? 1 : (hash(d.key) < .5 ? -1 : 1);
-    const pts = [{x, y, w: wOf(remaining)}], lpath = [...path, d.syn || d.key, ...(d.alias || [])];
-    grow(lpath, x, y);
-    for (let k = 1; k <= steps; k++) {
-      const s = k / steps, seg = length / steps;
-      dir += (-dir) * (Math.abs(dir) > 1 ? .05 : .025) + (hash(d.key + k) - .5) * .035;                  // gently bend upward, tiny wobble
+    let px = x, py = y, dir = th, remaining = d.count, sum = sumPhi.get(d), si = 0, bendLeft = 0, aim = sum / d.count;
+    const lpath = [...path, d.syn || d.key, ...(d.alias || [])];
+    const stroke = {pts: [{x, y, w: wOf(remaining)}], cls: "br-path", key: d.syn || d.key, path: lpath}; strokes.push(stroke);
+    const br = newBranch(stroke, parentBr, sum / d.count);
+    for (let k = 1; k <= steps * 2.5; k++) {
+      const s = Math.min(1, k / steps), seg = length / steps;
+      const ai = aim * (.55 + .45 * s), want = Math.atan2(CX + RC * Math.sin(ai) - px, -(CY - RC * Math.cos(ai) - py)), turn = Math.atan2(Math.sin(want - dir), Math.cos(want - dir));
+      dir += Math.max(-TURN, Math.min(TURN, turn * .35)) + (hash(d.key + k) - .5) * .015;   // curve gently toward its spot on the round crown
+      aim = sum / Math.max(1, remaining);
+      const b = bendLeft * .3; dir += b; bendLeft -= b;                                  // jags ease in over a few steps
       px += Math.sin(dir) * seg; py -= Math.cos(dir) * seg;
+      const pt = {x: px, y: py, w: 0}; stroke.pts.push(pt);
       while (si < splits.length && splits[si].s <= s) {
         const sp = splits[si++], pathHere = [...lpath, ...chainKeys(chain, sp.node)];
+        let alt = hash(sp.node.key) < .5 ? -1 : 1;
         for (const sd of sp.sides) {
-          side = -side;
-          const big = sd.count / Math.max(1, remaining), ang = (30 + 24 * (1 - Math.sqrt(big)) + (hash((sd.key || sd.owner.key) + "a") - .5) * 14) * deg;
+          const own = sd.tipOnly ? sd.owner.sp.reduce((t, q) => t + q._phi, 0) : sumPhi.get(sd), ph = own / sd.count;
+          const rest = (sum - own) / Math.max(1, remaining - sd.count), side = Math.abs(ph - rest) < 1e-6 ? (alt = -alt) : ph > rest ? 1 : -1;   // go to the side its spot is on
+          const big = sd.count / Math.max(1, remaining), ang = (32 + 22 * (1 - Math.sqrt(big)) + (hash((sd.key || sd.owner.key) + "a") - .5) * 12) * deg;
           const th2 = Math.max(-118 * deg, Math.min(118 * deg, dir + side * ang));
           const lone = sd.tipOnly ? sd.owner.sp.length === 1 && sd.owner.sp[0] : !sd.kids.length && sd.sp.length === 1 && sd.sp[0];
-          if (lone) addLeaf(lone, px, py, th2, sd.tipOnly ? pathHere : [...pathHere, sd.syn || sd.key, ...(sd.alias || [])]);   // one species: a leaf right on the limb
-          else if (sd.tipOnly) leafSpray(sd.owner, px, py, th2, pathHere, true);
-          else growAxis(sd, px, py, th2, sp.node.age, pathHere, depth + 1);
-          remaining -= sd.count;
-          dir -= side * (5 + hash(sp.node.key) * 6) * deg;                   // the limb jags away from each new branch
+          if (lone) leafOn(lone, stroke, stroke.pts.length - 1, side, ang, sd.tipOnly ? pathHere : [...pathHere, sd.syn || sd.key, ...(sd.alias || [])]);
+          else if (sd.tipOnly) twig(sd.owner, px, py, th2, pathHere, br);
+          else growAxis(sd, px, py, th2, sp.node.age, pathHere, depth + 1, br);
+          remaining -= sd.count; sum -= own;
+          bendLeft -= side * (4 + hash(sp.node.key) * 4) * deg;                        // the limb leans away from each new branch
         }
-        labelAt(sp.node, px, py, dir, depth);
+        labelAt(sp.node, pt, dir, depth);
       }
-      pts.push({x: px, y: py, w: Math.max(1.6, wOf(Math.max(1, remaining)) * (1 - .72 * Math.pow(s, 1.6)))});   // taper to a point
-      grow(lpath, px, py);
+      pt.w = Math.max(2.2, wOf(Math.max(1, remaining)) * (1 - .62 * Math.pow(s, 1.3)));   // taper to a slim, rounded tip
+      if (k >= steps && si >= splits.length && (!reach || Math.hypot(px - CX, py - CY) >= edge)) break;
     }
-    ribbon(pts, "br-path", d.syn || d.key); barkLines(pts, d.key);
-    if (!d.syn && d !== root) labelAt(d, x + Math.sin(th) * length * .22, y - Math.cos(th) * length * .22, th, depth, true);
-    // the tip group's own species: leaves scattered along the last part of the limb
-    leafSprayOnAxis(tip, pts, [...lpath, ...chainKeys(chain, tip)]);
+    if (!d.syn && d !== root) labelAt(d, stroke.pts[Math.round(stroke.pts.length * .22)], th, depth);
+    leavesAlong(tip, stroke, [...lpath, ...chainKeys(chain, tip)]);
   };
-  const chainKeys = (chain, upTo) => { const ks = []; for (const c of chain) { ks.push(c.node.syn || c.node.key, ...(c.node.alias || [])); if (c.node === upTo) break; } return ks; };
-  // leaves on short stalks, scattered (not in rows), slightly overlapping
-  const addLeaf = (spc, x, y, th, path) => {
-    const st = LEAF * (.45 + hash(spc.id + "s") * .5), [ux, uy] = dirV(th), bx = x + ux * st, by = y + uy * st;
-    twigs.push(`M${f1(x)} ${f1(y)}Q${f1(x + ux * st * .5 + uy * 2)} ${f1(y + uy * st * .5 - ux * 2)} ${f1(bx)} ${f1(by)}`);
-    leafEls.push({spc, bx, by, deg: th / deg, sc: .85 + hash(spc.id + "z") * .3});
-    grow(path, bx + ux * LEAF, by + uy * LEAF);
-  };
-  const leafSprayOnAxis = (tip, pts, path) => {
-    const sp = tip.sp.slice().sort((a, b) => hash(a.id) - hash(b.id)), n = sp.length; if (!n) return;
-    const from = Math.floor(pts.length * (n > 3 ? .45 : .62));
-    sp.forEach((spc, i) => {
-      const t = i === n - 1 ? pts.length - 1 : from + (pts.length - 1 - from) * ((i + .2 + hash(spc.id + "t") * .7) / n), j = Math.min(pts.length - 1, Math.max(1, Math.round(t)));
-      const p = pts[j], q = pts[j - 1], th = Math.atan2(p.x - q.x, -(p.y - q.y));
-      const sideSign = i % 2 ? 1 : -1, ang = i === n - 1 ? (hash(spc.id + "a") - .5) * 30 * deg : sideSign * (35 + hash(spc.id + "a") * 40) * deg;
-      addLeaf(spc, p.x, p.y, th + ang, path);
-    });
-  };
-  const leafSpray = (owner, x, y, th, path) => {   // a small twig carrying a group's own species
-    const n = owner.sp.length, len = lenOf(n) * .7, steps = 6, pts = [{x, y, w: wOf(n) * .8}];
+  const twig = (owner, x, y, th, path, parentBr) => {   // a short twig carrying a group's own species
+    const n = owner.sp.length, len = lenOf(n) * .7, steps = 8, stroke = {pts: [{x, y, w: wOf(n) * .8}], cls: "br-path", key: owner.key, path: [...path, owner.key]};
     let px = x, py = y, dir = th;
-    for (let k = 1; k <= steps; k++) { dir += (-dir) * .02; px += Math.sin(dir) * len / steps; py -= Math.cos(dir) * len / steps; pts.push({x: px, y: py, w: Math.max(1.6, wOf(n) * .8 * (1 - .7 * k / steps))}); }
-    ribbon(pts, "br-path", owner.key);
-    leafSprayOnAxis(owner, pts, [...path, owner.key]);
+    for (let k = 1; k <= steps; k++) { dir += (-dir) * .04; px += Math.sin(dir) * len / steps; py -= Math.cos(dir) * len / steps;
+      stroke.pts.push({x: px, y: py, w: Math.max(2.6, wOf(n) * .8 * (1 - .5 * k / steps))}); }
+    strokes.push(stroke); newBranch(stroke, parentBr, owner.sp.reduce((t, q) => t + q._phi, 0) / n); leavesAlong(owner, stroke, stroke.path);
   };
-  const shown = new Set(), depthOf = new Map();
-  (function dw(n, dd){ depthOf.set(n, dd); for (const k of n.kids) dw(k, dd + (k.syn ? 0 : 1)); })(root, 0);
-  const labelAt = (n, x, y, th, depth, start) => {
-    if (!n || n.syn || shown.has(n.key) || !n.label || n === root) return;
-    shown.add(n.key);
-    const dd = depthOf.get(n) ?? depth, lvl = n.rank === "kingdom" || dd <= 1 ? 1 : n.rank === "order" || n.rank === "family" ? 3 : 2;
-    labels.push({n, x, y, side: th < -.15 ? "end" : th > .15 ? "start" : "middle", lvl});
-  };
-  // 1) trunk: the first split sits at the top of the trunk; each of its groups becomes a main limb
-  const tw = wOf(total) * 1.15, trunkLen = lenOf(total) * .5;
-  const top = [0, 0], kids = root.kids.slice().sort((a, b) => b.count - a.count);
-  const spread = kids.length === 1 ? [0] : kids.map((k, i) => (i - (kids.length - 1) / 2) * (52 / Math.max(1, kids.length - 1)) * deg * 1.6);
-  if (root.sp.length) leafSpray(root, 0, 0, 0, [root.key]);
-  // order limbs so the biggest leans the least
-  const order = kids.map((k, i) => ({k, th: kids.length === 2 ? (i === 0 ? -22 : 34) * deg * (hash(root.key) < .5 ? 1 : -1) : spread[i]}));
-  order.forEach(({k, th}) => growAxis(k, top[0] + Math.sin(th) * tw * .55, top[1] + 10, th, root.age, [root.key, ...(root.alias || [])], 1));   // limbs leave the trunk side by side
-  // trunk with a flared base and root lobes, merged into the limbs by the outline trick below
-  const base = trunkLen, trunkPts = [];
-  for (let k = 0; k <= 12; k++) { const s = k / 12; trunkPts.push({x: Math.sin(s * 2.4 + hash(root.key) * 3) * tw * .06, y: base - s * (base + 6), w: tw * (1.6 - .4 * Math.pow(s, .6))}); }
-  ribbon(trunkPts.slice().reverse().reverse(), "tv-trunk", null);
-  for (const [dx, len, w] of [[-1, 1, .5], [1, .9, .45], [-.35, .55, .35], [.45, .6, .32]]) {
-    const pts = []; for (let k = 0; k <= 6; k++) { const s = k / 6; pts.push({x: dx * tw * (.35 + s * len * 1.1), y: base - 10 + s * s * 14, w: tw * w * (1 - s * .85)}); }
-    ribbon(pts, "tv-root", null);
+  // trunk: the first split sits at the top of the trunk; each of its groups becomes a main limb
+  const tw = wOf(total) * 1.1, base = lenOf(total) * .3, kids = root.kids.slice().sort((a, b) => b.count - a.count);
+  if (root.sp.length) twig(root, 0, 0, 0, [root.key], null);
+  kids.forEach(k => { const th = Math.max(-26 * deg, Math.min(26 * deg, sumPhi.get(k) / k.count * .3));
+    growAxis(k, Math.sin(th) * tw * .55, 10, th, root.age, [root.key, ...(root.alias || [])], 1, null); });
+  const trunk = {pts: [], cls: "tv-trunk", key: null, path: [], fixed: true};
+  for (let k = 0; k <= 12; k++) { const s = k / 12; trunk.pts.push({x: Math.sin(s * 2.4 + hash(root.key) * 3) * tw * .06, y: base - s * (base + 6), w: tw * (1.35 - .2 * Math.pow(s, .6))}); }
+  strokes.push(trunk);
+  for (const [dx, len, w] of [[-1, 1, .42], [1, .85, .38]]) {   // two gentle root flares
+    const pts = []; for (let k = 0; k <= 6; k++) { const s = k / 6; pts.push({x: dx * tw * (.3 + s * len * .75), y: base - 16 + s * 18, w: Math.max(2.4, tw * w * (1 - s * .85))}); }
+    strokes.push({pts, cls: "tv-root", key: null, path: [], fixed: true});
   }
+  // 3) settle each leaf: attached straight to the branch edge, turned and (if needed) shrunk until it covers no branch
+  const CELL = 24, gridOf = () => new Map(), gkey = (i, j) => i + "," + j;
+  const segGrid = gridOf(), leafGrid = gridOf();
+  const put = (g, x0, y0, x1, y1, item) => { for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) {
+    const k = gkey(i, j); if (!g.has(k)) g.set(k, []); g.get(k).push(item); } };
+  const near = (g, x, y, r) => { const out = new Set(); for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((y - r) / CELL); j <= Math.floor((y + r) / CELL); j++) (g.get(gkey(i, j)) || []).forEach(v => out.add(v)); return out; };
+  strokes.forEach(s => { for (let i = 1; i < s.pts.length; i++) { const a = s.pts[i - 1], b = s.pts[i], h = Math.max(a.w, b.w) / 2;
+    put(segGrid, Math.min(a.x, b.x) - h, Math.min(a.y, b.y) - h, Math.max(a.x, b.x) + h, Math.max(a.y, b.y) + h, {a, b, h: (a.w + b.w) / 4}); } });
+  const segDist = (x, y, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+    return Math.hypot(x - a.x - dx * t, y - a.y - dy * t); };
+  const TRY = [0, 12, -12, 24, -24, 36, -36, 50, -50, 65, -65, 80, -80].map(v => v * deg), SIZES = [1, .85, .72, .6];
+  leafEls.forEach(l => {
+    const P = l.stroke.pts, p = P[l.i], q = P[Math.max(0, l.i - 1)], r0 = P[Math.min(P.length - 1, l.i + 1)];
+    const tx = (l.i === P.length - 1 ? p.x - q.x : r0.x - q.x), ty = (l.i === P.length - 1 ? p.y - q.y : r0.y - q.y), tl = Math.hypot(tx, ty) || 1;
+    const t = Math.atan2(tx / tl, -ty / tl), nx = -ty / tl, ny = tx / tl;
+    const ax = l.side ? p.x + nx * l.side * p.w * .45 : p.x + tx / tl * p.w * .3, ay = l.side ? p.y + ny * l.side * p.w * .45 : p.y + ty / tl * p.w * .3;
+    const goal = t + l.side * l.off;
+    let best = null;
+    for (const sz of SIZES) { for (const dt of TRY) {
+      const th = goal + dt * (l.side || 1), [ux, uy] = dirV(th), L = LEAF * l.sc * sz, rr = L * .3;
+      // the leaf, as two circles along its midrib
+      const cs = [[ax + ux * L * .36, ay + uy * L * .36], [ax + ux * L * .7, ay + uy * L * .7]];
+      let hit = 0, crowd = 0;
+      for (const [x, y] of cs) {
+        for (const s of near(segGrid, x, y, rr + 30)) { const o = rr + s.h - segDist(x, y, s.a, s.b) - .5; if (o > 0) hit += o; }
+        for (const c of near(leafGrid, x, y, rr + 20)) { const o = rr + c.r - Math.hypot(x - c.x, y - c.y); if (o > 0) crowd += o; }
+      }
+      const cost = hit * 10 + crowd * 2.5 + Math.abs(dt) * 2 + (1 - sz) * 6;
+      if (!best || cost < best.cost) best = {cost, th, sz, cs, rr, hit};
+      if (!hit && crowd < .5) break;
+    } if (best && !best.hit && best.cost < 4) break; }
+    l.bx = ax; l.by = ay; l.th = best.th; l.sc *= best.sz;
+    best.cs.forEach(([x, y]) => put(leafGrid, x - best.rr, y - best.rr, x + best.rr, y + best.rr, {x, y, r: best.rr}));
+  });
+  // 4) zoom boxes, bark strokes, and fit the drawing into the view
+  strokes.forEach(s => s.pts.forEach(p => grow(s.path, p.x, p.y)));
+  leafEls.forEach(l => { const [ux, uy] = dirV(l.th); grow(l.path, l.bx, l.by); grow(l.path, l.bx + ux * LEAF * l.sc, l.by + uy * LEAF * l.sc); });
+  strokes.forEach((s, si) => { const pts = s.pts; if (s.cls === "tv-root") return;
+    if (s.cls === "tv-trunk") return;
+    for (let i = 2; i < pts.length - 3; i += 3) { const p = pts[i], q = pts[i + 2]; if (p.w < 7) continue;
+      const h = hash(si + ":" + i); if (h < .3) continue;
+      const off = (h - .65) * p.w * .9, dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+      bark.push(`M${f1(p.x + nx * off)} ${f1(p.y + ny * off)}Q${f1(p.x + dx * .4 + nx * off * 1.05)} ${f1(p.y + dy * .4 + ny * off * 1.05)} ${f1(p.x + dx * .8 + nx * off * .9)} ${f1(p.y + dy * .8 + ny * off * .9)}`); } });
   for (let i = 0; i < 9; i++) {   // long bark lines on the trunk
     const h = hash("trunk" + i), xo = (h - .5) * tw * 1.1, y0 = base - 12 - hash("a" + i) * base * .3, y1 = y0 - base * (.25 + hash("b" + i) * .35);
     bark.push(`M${f1(xo)} ${f1(y0)}C${f1(xo + 3)} ${f1(y0 - (y0 - y1) * .4)} ${f1(xo * .8 - 2)} ${f1(y1 + (y0 - y1) * .3)} ${f1(xo * .75)} ${f1(y1)}`);
   }
-  // 2) fit the drawing into the view
   let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
   for (const b of boxes.values()) { bx0 = Math.min(bx0, b[0]); by0 = Math.min(by0, b[1]); bx1 = Math.max(bx1, b[2]); by1 = Math.max(by1, b[3]); }
   bx0 = Math.min(bx0, -tw * 2.6) - 30; bx1 = Math.max(bx1, tw * 2.6) + 30; by0 -= 30; by1 = base + 24;
   const W = 1000, scale = W / (bx1 - bx0), H = Math.round((by1 - by0) * scale);
   const T = (x, y) => [(x - bx0) * scale, (y - by0) * scale], tr = `matrix(${f1(scale * 1000) / 1000} 0 0 ${f1(scale * 1000) / 1000} ${f1(-bx0 * scale)} ${f1(-by0 * scale)})`;
   for (const [k, b] of boxes) { const [a, c] = [T(b[0], b[1]), T(b[2], b[3])]; boxes.set(k, [a[0], a[1], c[0], c[1]]); }
-  // 3) draw: outline layer (thick rust) + fill layer (background) gives one clean merged outline; then bark, stalks, leaves, labels
-  const leafPath = `M0 0 C${f1(LEAF*.46)} ${f1(-LEAF*.22)} ${f1(LEAF*.42)} ${f1(-LEAF*.78)} 0 ${-LEAF} C${f1(-LEAF*.42)} ${f1(-LEAF*.78)} ${f1(-LEAF*.46)} ${f1(-LEAF*.22)} 0 0Z`;
-  const leaves = leafEls.map(({spc, bx, by, deg: dg, sc}, i) => {
+  // 5) draw: smooth outlines with rounded tips (thick rust under a background fill, so touching limbs merge cleanly)
+  const outline = (pts, flat) => {
+    const Lp = [], Rp = [];
+    pts.forEach((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+      Lp.push([p.x + nx * p.w / 2, p.y + ny * p.w / 2]); Rp.push([p.x - nx * p.w / 2, p.y - ny * p.w / 2]); });
+    const e = pts[pts.length - 1], q = pts[pts.length - 2], dx = e.x - q.x, dy = e.y - q.y, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, nx = -uy, ny = ux, r = e.w / 2, cap = [];
+    if (!flat) for (let k = 1; k < 8; k++) { const a = Math.PI * k / 8; cap.push([e.x + nx * r * Math.cos(a) + ux * r * Math.sin(a), e.y + ny * r * Math.cos(a) + uy * r * Math.sin(a)]); }
+    const ring = [...Lp, ...cap, ...Rp.reverse()];
+    let d = `M${f1(ring[0][0])} ${f1(ring[0][1])}`;
+    for (let i = 1; i < ring.length - 1; i++) d += `Q${f1(ring[i][0])} ${f1(ring[i][1])} ${f1((ring[i][0] + ring[i + 1][0]) / 2)} ${f1((ring[i][1] + ring[i + 1][1]) / 2)}`;
+    return d + `L${f1(ring[ring.length - 1][0])} ${f1(ring[ring.length - 1][1])}Z`;
+  };
+  const out = strokes.map(s => ({d: outline(s.pts, s.cls === "tv-trunk"), cls: s.cls, key: s.key}));
+  const leafPath = `M0 0 C${f1(LEAF*.5)} ${f1(-LEAF*.2)} ${f1(LEAF*.45)} ${f1(-LEAF*.8)} 0 ${-LEAF} C${f1(-LEAF*.45)} ${f1(-LEAF*.8)} ${f1(-LEAF*.5)} ${f1(-LEAF*.2)} 0 0Z`;
+  const leaves = leafEls.map(({spc, bx, by, th, sc}, i) => {
     const ph = opt.photoOf(spc), fill = opt.colorOf(spc);
     const img = ph ? `<image href="${esc(ph)}" x="${f1(-LEAF*.5)}" y="${f1(-LEAF)}" width="${f1(LEAF)}" height="${f1(LEAF)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#tv-leaf)"/>` : "";
-    return `<g class="tv-leaf" data-i="${i}" transform="translate(${f1(bx)} ${f1(by)}) rotate(${f1(dg)}) scale(${sc.toFixed(2)})"><title>${esc(cap(spc.common || spc.sci))}</title>
+    return `<g class="tv-leaf" data-i="${i}" transform="translate(${f1(bx)} ${f1(by)}) rotate(${f1(th / deg)}) scale(${sc.toFixed(2)})"><title>${esc(cap(spc.common || spc.sci))}</title>
       <path d="${leafPath}" fill="${fill}"/>${img}<path d="${leafPath}" class="tv-leaf-edge"/>${ph ? "" : `<path d="M0 -1 L0 ${f1(-LEAF*.85)}" class="tv-vein"/>`}</g>`;
   }).join("");
-  const sw = (5.5 / scale).toFixed(2);
+  // labels: biggest groups first; skip any that would sit on top of one already placed
+  const placed = [];
+  labels.slice().sort((a, b) => a.lvl - b.lvl || b.n.count - a.n.count).forEach(l => {
+    const [x, y] = T(l.p.x, l.p.y), side = l.th < -.15 ? "end" : l.th > .15 ? "start" : "middle", w = l.n.label.length * (l.lvl === 1 ? 8.5 : 6.5), h = l.lvl === 1 ? 18 : 14;
+    const x0 = side === "end" ? x - 8 - w : side === "start" ? x + 8 : x - w / 2, box = [x0, y - 6 - h, x0 + w, y - 2];
+    if (placed.some(q => q.box[0] < box[2] && box[0] < q.box[2] && q.box[1] < box[3] && box[1] < q.box[3])) return;
+    placed.push({...l, x, y, side, box});
+  });
+  const sw = (5 / scale).toFixed(2);
   host.innerHTML = `<svg class="tv-svg" viewBox="0 0 ${W} ${H}" style="aspect-ratio:${W}/${H}" role="img" aria-label="Tree of life">
     <defs><clipPath id="tv-leaf"><path d="${leafPath}"/></clipPath></defs>
     <g transform="${tr}">
       <g class="tv-out" style="stroke-width:${sw}">${out.map(o => `<path d="${o.d}"/>`).join("")}</g>
       <g class="tv-fill">${out.map(o => `<path class="${o.cls}"${o.key != null ? ` data-node="${esc(String(o.key))}"` : ""} d="${o.d}"/>`).join("")}</g>
       <path class="tv-barkline" style="stroke-width:${(2 / scale).toFixed(2)}" d="${bark.join("")}"/>
-      <path class="tv-stalk" style="stroke-width:${(1.8 / scale).toFixed(2)}" d="${twigs.join("")}"/>
       <g class="tv-leaves" style="--lw:${(1.5 / scale).toFixed(2)}">${leaves}</g>
     </g>
-    <g class="tv-labels">${labels.map(l => { const [x, y] = T(l.x, l.y);
-      return `<text class="tv-label l${l.lvl}" data-node="${esc(String(l.n.key))}" x="${f1(x + (l.side === "end" ? -8 : l.side === "start" ? 8 : 0))}" y="${f1(y - 6)}" text-anchor="${l.side}">${esc(l.n.label)}</text>`; }).join("")}</g></svg>`;
+    <g class="tv-labels">${placed.map(l => { const {x, y, side} = l;
+      return `<text class="tv-label l${l.lvl}" data-node="${esc(String(l.n.key))}" x="${f1(x + (side === "end" ? -8 : side === "start" ? 8 : 0))}" y="${f1(y - 6)}" text-anchor="${side}">${esc(l.n.label)}</text>`; }).join("")}</g></svg>`;
   const svg = host.querySelector("svg");
   // 4) zoom & pan by animating the viewBox
   let vb = [0, 0, W, H], anim = 0;
