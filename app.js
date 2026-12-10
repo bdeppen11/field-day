@@ -1467,7 +1467,7 @@ function treeViz(host, tree, opt){
   for (const b of boxes.values()) { bx0 = Math.min(bx0, b[0]); by0 = Math.min(by0, b[1]); bx1 = Math.max(bx1, b[2]); by1 = Math.max(by1, b[3]); }
   bx0 = Math.min(bx0, -Math.max(tw * 3.2, 70)) - 30; bx1 = Math.max(bx1, Math.max(tw * 3.2, 70)) + 30; by0 -= 30; by1 = base + 24;
   if (stage !== "tree") { const half = Math.max(-bx0, bx1, 190); bx0 = -half; bx1 = half; by0 = Math.min(by0, by1 - half * 1.5); }
-  else if (m < 1) { const f = .62 + .38 * m, h = by1 - by0, H2 = h / f, half = Math.max(-bx0, bx1) / f;   // a young tree leaves room to grow in its frame
+  else if (m < 1) { const f = .62 + .38 * m, h = by1 - by0, H2 = h / (.88 + .12 * m), half = Math.max(-bx0, bx1) / f;   // a young tree leaves room to grow in its frame
     by0 = by1 - H2; bx0 = Math.min(bx0, -half); bx1 = Math.max(bx1, half); }   // small plants: centered, with room to grow
   const W = 1000, scale = W / (bx1 - bx0), H = Math.round((by1 - by0) * scale);
   const T = (x, y) => [(x - bx0) * scale, (y - by0) * scale], tr = `matrix(${f1(scale * 1000) / 1000} 0 0 ${f1(scale * 1000) / 1000} ${f1(-bx0 * scale)} ${f1(-by0 * scale)})`;
