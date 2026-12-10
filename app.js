@@ -1129,7 +1129,7 @@ function treeViz(host, tree, opt){
   const hash = id => { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return ((h >>> 0) % 10000) / 10000; };
   // growth stage: a few species = a sprout, a few dozen = a sapling, more = a full tree. The view always fits the whole plant,
   // so as the tree grows its leaves get smaller relative to it, leaving room for thousands of species (zoom in to see them).
-  const N = root.count, stage = N < 8 ? "sprout" : N < 40 ? "sapling" : "tree", g = Math.min(1, Math.log10(Math.max(1, N)) / Math.log10(400));
+  const N = root.count, stage = N < 8 ? "sprout" : "tree", g = Math.min(1, Math.log10(Math.max(1, N)) / Math.log10(400));
   // how grown-up a full tree is: 0 = juvenile (40 species), ~.2 = young tree (~150), ~.5 = maturing (~1,000), 1 = old oak (20,000, about the biggest life list on iNaturalist)
   const m = stage === "tree" ? Math.min(1, Math.max(0, Math.log(N / 40) / Math.log(20000 / 40))) : 0; let TWtop = 0;
   let LEAF = 17 + 9 * (1 - g);                                              // leaf length (layout units)
@@ -1320,7 +1320,7 @@ function treeViz(host, tree, opt){
       spotOf.set(spc, {x: Cx + Rx * rho * Math.sin(phi), y: Cy - Ry * rho * Math.cos(phi), phi}); });
     // 3) each branch point sits between the trunk top and its leaves (old splits near the trunk, recent ones out in the crown),
     //    always further out than the fork it came from and never beyond its nearest leaf, so every branch keeps growing outward
-    const W0 = Rx * (.07 + .08 * m), wN = n => Math.max(1.2, W0 * Math.sqrt(n / N)), A0 = Math.max(1, root.age);
+    const W0 = Rx * (.07 + .08 * m) * Math.min(1, Math.sqrt(N / 40)), wN = n => Math.max(1.2, W0 * Math.sqrt(n / N)), A0 = Math.max(1, root.age);
     const posOf = new Map();
     (function place(d, tParent, rParent){
       let sa = 0, sr = 0, n = 0, rMin = Infinity;   // seen from the top of the trunk: the mean direction and distance of this group's leaves
@@ -1378,16 +1378,29 @@ function treeViz(host, tree, opt){
     // from a fork, everything it carries (subgroups and its own species) is reached by branching again and again: each new
     // branch heads for the middle of what it still carries and splits in two (by side), so a group fans out like real wood
     // instead of sending a bundle of long straight shoots to the crown
+    // moving a group closer: its leaves and (for a subgroup) its whole branch move together
+    const shiftItem = (it, dx, dy) => {
+      if (it.leaf) { const L = leafAt.get(it.leaf); leafAt.set(it.leaf, {...L, x: L.x + dx, y: L.y + dy}); it.pos = leafAt.get(it.leaf); return; }
+      (function shift(x){ const q = act.get(x); act.set(x, {...q, x: q.x + dx, y: q.y + dy, a: undefined, r: undefined});
+        x.sp.forEach(sp => { const L = leafAt.get(sp); leafAt.set(sp, {...L, x: L.x + dx, y: L.y + dy}); }); x.kids.forEach(shift); })(it.node);
+      it.pos = act.get(it.node);
+    };
+    const reachOf = n => Rx * (.045 + .035 * Math.sqrt(n));   // how far a small group may sit from the fork it hangs on
     const fork = (P, items, dirIn, here, key, depth) => {
       if (!items.length) return;
+      { // a small group (8 species or fewer) never hangs at the end of a long thin stalk: if it's far from this fork, it moves in
+        let cx = 0, cy = 0, n = 0; items.forEach(it => { cx += it.pos.x * it.count; cy += it.pos.y * it.count; n += it.count; }); cx /= n; cy /= n;
+        const D = Math.hypot(cx - P.x, cy - P.y), cap = reachOf(n);
+        if (n <= 8 && D > cap) { const dx = (cx - P.x) * (cap / D - 1), dy = (cy - P.y) * (cap / D - 1); items.forEach(it => shiftItem(it, dx, dy)); }
+      }
       if (items.length === 1) { const it = items[0];
         if (it.leaf) { let D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y);
-          const reach = Rx * (.09 + .06 * m);   // a lone leaf far from its fork moves in closer, rather than sitting at the end of a long bare shoot
+          const reach = Rx * .08;   // a lone leaf far from its fork moves in closer, rather than sitting at the end of a long bare shoot
           if (D > reach) { const S = {x: P.x + (it.pos.x - P.x) * reach / D, y: P.y + (it.pos.y - P.y) * reach / D}; leafAt.set(it.leaf, S); it.pos = S; D = reach; }
           if (D > TWIG * 1.6) { const f = (D - TWIG) / D, Q = {x: P.x + (it.pos.x - P.x) * f, y: P.y + (it.pos.y - P.y) * f}; twigTo(Q, it.leaf, curve(P, Q, dirIn, wN(1) * 1.3, wN(1), key, here), here, key); }
           else twigTo(P, it.leaf, dirIn, here, key);
           return; }
-        const k = it.node, w = wN(k.count), D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y), cap = Rx * (.08 + .06 * Math.sqrt(k.count) + .05 * m);
+        const k = it.node, w = wN(k.count), D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y), cap = Rx * (.07 + .05 * Math.sqrt(k.count));
         if (D > cap && k.count <= 8) {   // a small group far from its fork: bring its whole branch in closer instead of a long thin reach
           const dx = (it.pos.x - P.x) * (cap / D - 1), dy = (it.pos.y - P.y) * (cap / D - 1);
           (function shift(x){ const q = act.get(x); act.set(x, {...q, x: q.x + dx, y: q.y + dy, a: undefined, r: undefined});
@@ -1419,6 +1432,7 @@ function treeViz(host, tree, opt){
       fork(P, [...d.kids.map(k => ({node: k, pos: act.get(k), count: k.count})), ...d.sp.map(q => ({leaf: q, pos: leafAt.get(q), count: 1}))], dirIn, here, d.syn || d.key, depth);
     }
     limbs(root, [0, -1], [], 0);
+    { let cr = 1; leafEls.forEach(l => cr = Math.max(cr, Math.hypot(l.bx, l.by))); base = cr * (.48 - .16 * m); }   // trunk height from the crown as finally drawn
     // 5) turn each leaf toward open space (a bit of randomness too), so they don't all point straight out along their twigs
     { const cell = LEAF * 1.2, grid = new Map(), gk = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
       const add = (x, y, w) => { const k = gk(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, y, w]); };
