@@ -1371,8 +1371,23 @@ function treeViz(host, tree, opt){
         const out = curve(P0, Q, dirIn, d === root ? TW * .78 / rk * 1.28 : Math.min(wN(d.count), w * 1.15), w * .85, k.syn || k.key, [...here, k.syn || k.key]);
         limbs(k, out, here, depth + (k.syn ? 0 : 1)); });
       d.sp.forEach(spc => { const S = leafAt.get(spc), out = curve(P, S, dirIn, Math.min(wN(d.count), wN(1) * 1.1), Math.max(1.2, wN(1) * .7), d.syn || d.key, here);
-        leafEls.push({spc, path: here, done: true, bx: S.x, by: S.y, th: Math.atan2(out[0], -out[1]) + (hash(spc.id + "o") - .5) * 50 * deg, sc: .85 + hash(spc.id + "z") * .3}); });
+        leafEls.push({spc, path: here, done: true, bx: S.x, by: S.y, tw: Math.atan2(out[0], -out[1]), sc: .85 + hash(spc.id + "z") * .3}); });
     })(root, [0, -1], [], 0);
+    // 5) turn each leaf toward open space (a bit of randomness too), so they don't all point straight out along their twigs
+    { const cell = LEAF * 1.2, grid = new Map(), gk = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
+      const add = (x, y, w) => { const k = gk(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, y, w]); };
+      const crowd = (x, y, R) => { let c = 0; const i0 = Math.floor(x / cell), j0 = Math.floor(y / cell), n = Math.ceil(R / cell);
+        for (let i = i0 - n; i <= i0 + n; i++) for (let j = j0 - n; j <= j0 + n; j++) for (const [px, py, w] of grid.get(i + "," + j) || []) {
+          const d = Math.hypot(px - x, py - y); if (d < R) c += w * (1 - d / R); } return c; };
+      leafEls.forEach(l => add(l.bx, l.by, .6));                       // every leaf's base takes up a little room
+      strokes.forEach(st => { if (st.pts.length > 1) st.pts.forEach((p, i) => i % 2 || add(p.x, p.y, .5)); });   // and so do the branches
+      leafEls.slice().sort((a, b) => hash(a.spc.id + "q") - hash(b.spc.id + "q")).forEach(l => {
+        const L = LEAF * l.sc; let best = l.tw, bestC = Infinity;
+        for (let j = -7; j <= 7; j++) { const th = l.tw + j * 16 * deg, mx = l.bx + Math.sin(th) * L * .6, my = l.by - Math.cos(th) * L * .6;
+          const c = crowd(mx, my, L * 1.1) + Math.abs(j) * .05 + hash(l.spc.id + ":" + j) * .45;   // emptier is better; slight pull toward the twig's line; a little chance
+          if (c < bestC) { bestC = c; best = th; } }
+        l.th = best; add(l.bx + Math.sin(best) * L * .45, l.by - Math.cos(best) * L * .45, 1); add(l.bx + Math.sin(best) * L * .85, l.by - Math.cos(best) * L * .85, 1);
+      }); }
   } else if (stage === "sprout") {
 
     // a single young stem with its leaves alternating up it, in tree order
