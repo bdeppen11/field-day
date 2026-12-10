@@ -1490,29 +1490,38 @@ function treeViz(host, tree, opt){
   // 4) zoom boxes, bark strokes, and fit the drawing into the view
   strokes.forEach(s => s.pts.forEach(p => grow(s.path, p.x, p.y)));
   leafEls.forEach(l => { const [ux, uy] = dirV(l.th); grow(l.path, l.bx, l.by); grow(l.path, l.bx + ux * LEAF * l.sc, l.by + uy * LEAF * l.sc); });
-  strokes.forEach((s, si) => { const pts = s.pts; if (s.cls === "tv-root") return;
-    if (s.cls === "tv-trunk") return;
-    for (let i = 1; i < pts.length - 3; i += 2) { const p = pts[i], q = pts[i + 2]; if (p.w < 4.5) continue;
-      const h = hash(si + ":" + i); if (h < .12) continue;
-      const off = (h - .56) * p.w * .8, dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
-      bark.push(`M${f1(p.x + nx * off)} ${f1(p.y + ny * off)}Q${f1(p.x + dx * .4 + nx * off * 1.05)} ${f1(p.y + dy * .4 + ny * off * 1.05)} ${f1(p.x + dx * .8 + nx * off * .9)} ${f1(p.y + dy * .8 + ny * off * .9)}`); } });
+  // bark, the same style on the trunk and every branch: furrows that follow the wood's direction, spread across its width,
+  // broken into medium-length dashes (more furrows and longer dashes on thicker wood), plus the odd crack on big limbs
+  strokes.forEach((s, si) => { const pts = s.pts; if (s.cls === "tv-root" || pts.length < 2) return;
+    const avgW = pts.reduce((t, p) => t + p.w, 0) / pts.length; if (avgW < 4.5) return;
+    const segL = []; let total = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); segL.push(l); total += l; }
+    const at = d => { let i = 0; while (i < segL.length - 1 && d > segL[i]) { d -= segL[i]; i++; } const a = pts[i], b = pts[i + 1], t = Math.min(1, d / (segL[i] || 1)), l = segL[i] || 1;
+      return {x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, nx: -(b.y - a.y) / l, ny: (b.x - a.x) / l}; };
+    const lanes = Math.max(1, Math.min(9, Math.round(avgW / 11))), ds = Math.max(3, Math.min(14, avgW * .3));
+    for (let ln = 0; ln < lanes; ln++) {
+      const u = lanes === 1 ? (hash(si + "u") - .5) * .5 : -.72 + 1.44 * (ln + .5) / lanes + (hash(si + ":" + ln) - .5) * .1;
+      let d = ds * (.3 + hash(si + "s" + ln)), k = 0;
+      while (d < total - ds) {
+        const h = hash(si + ":" + ln + ":" + k++), len = ds * (2 + 3.5 * h), gap = ds * (.6 + 1.2 * hash(si + "g" + ln + ":" + k));
+        let path = "";
+        for (let e = d; e <= Math.min(total - ds * .5, d + len); e += ds * .5) { const p = at(e), off = u * p.w / 2 * .88 + Math.sin(e / ds * 1.3 + ln) * p.w * .015;
+          path += `${path ? "L" : "M"}${f1(p.x + p.nx * off)} ${f1(p.y + p.ny * off)}`; }
+        if (path.includes("L")) bark.push(path);
+        d += len + gap;
+      }
+    }
+    if (avgW > 18) for (let c = 0; c < Math.floor(total / (avgW * 2.2)); c++) {   // a few short cracks across big wood
+      const p = at(total * (.1 + .8 * hash(si + "c" + c))), off = (hash(si + "co" + c) - .5) * p.w * .6, w = p.w * .07, tx = p.ny, ty = -p.nx;
+      const x = p.x + p.nx * off, y = p.y + p.ny * off;
+      bark.push(`M${f1(x - p.nx * w)} ${f1(y - p.ny * w)}Q${f1(x + tx * w * .5)} ${f1(y + ty * w * .5)} ${f1(x + p.nx * w)} ${f1(y + p.ny * w)}`);
+    }
+  });
   { const G = Math.max(tw * 3.2, 70);   // the ground: a low mound of soil with a few tufts of grass
     bark.push(`M${f1(-G)} ${f1(base + 2)}Q${f1(-G * .4)} ${f1(base - 5)} 0 ${f1(base - 4)}Q${f1(G * .45)} ${f1(base - 5)} ${f1(G)} ${f1(base + 2)}`);
     for (let i = 0; i < 7; i++) { const x = (hash("g" + i) - .5) * G * 1.7; if (Math.abs(x) < tw * .9) continue; const h = 5 + hash("h" + i) * 7;
       bark.push(`M${f1(x - 3)} ${f1(base - 3)}l2 ${f1(-h)}M${f1(x)} ${f1(base - 3)}l0 ${f1(-h * 1.3)}M${f1(x + 3)} ${f1(base - 3)}l-1 ${f1(-h * .9)}`); } }
-  if (trunkAt) {   // trunk bark: long wavy furrows that follow the trunk's shape, broken in places, with a few cracks and a knot
-    const NF = Math.round(6 + 6 * m); for (let i = 0; i < NF; i++) { const u = -.78 + 1.56 * (i + .5) / NF + (hash("u" + i) - .5) * .08; let d = "", on = false;
-      for (let k = 0; k <= 24; k++) { const s = .03 + .9 * k / 24, p = trunkAt(s), x = p.x + u * p.w / 2 * (1 - .15 * Math.abs(u)) + Math.sin(s * 9 + i * 1.7) * p.w * .018, y = p.y;
-        const gap = hash("b" + i + ":" + Math.floor(k / 3)) < .22;
-        if (gap) { on = false; continue; } d += `${on ? "L" : "M"}${f1(x)} ${f1(y)}`; on = true; }
-      bark.push(d); }
-    for (let i = 0; i < 7; i++) { const s = .1 + .7 * hash("c" + i), p = trunkAt(s), x = p.x + (hash("cx" + i) - .5) * p.w * .7, w = p.w * .06;
-      bark.push(`M${f1(x - w)} ${f1(p.y)}q${f1(w)} ${f1(-w * .6)} ${f1(w * 2)} 0`); }
-    { const p = trunkAt(.45), x = p.x + p.w * .18, r = p.w * .06; bark.push(`M${f1(x - r)} ${f1(p.y)}a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(-r * 2)} 0`); }
-  }
-  if (stage === "sapling") for (let i = 0; i < 6; i++) {   // long bark lines on the trunk
-    const h = hash("trunk" + i), xo = (h - .5) * tw * 1.15, y0 = base - 12 - hash("a" + i) * base * .3, y1 = y0 - base * (.25 + hash("b" + i) * .35);
-    bark.push(`M${f1(xo)} ${f1(y0)}C${f1(xo + 3)} ${f1(y0 - (y0 - y1) * .4)} ${f1(xo * .8 - 2)} ${f1(y1 + (y0 - y1) * .3)} ${f1(xo * .75)} ${f1(y1)}`);
+  if (trunkAt) {   // a knot on the trunk
+    const p = trunkAt(.45), x = p.x + p.w * .18, r = p.w * .06; bark.push(`M${f1(x - r)} ${f1(p.y)}a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(-r * 2)} 0`);
   }
   let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
   for (const b of boxes.values()) { bx0 = Math.min(bx0, b[0]); by0 = Math.min(by0, b[1]); bx1 = Math.max(bx1, b[2]); by1 = Math.max(by1, b[3]); }
