@@ -1130,7 +1130,7 @@ function treeViz(host, tree, opt){
   // growth stage: a few species = a sprout, a few dozen = a sapling, more = a full tree. The view always fits the whole plant,
   // so as the tree grows its leaves get smaller relative to it, leaving room for thousands of species (zoom in to see them).
   const N = root.count, stage = N < 8 ? "sprout" : N < 40 ? "sapling" : "tree", g = Math.min(1, Math.log10(Math.max(1, N)) / Math.log10(400));
-  const LEAF = 17 + 9 * (1 - g);                                            // leaf length (layout units)
+  let LEAF = 17 + 9 * (1 - g);                                              // leaf length (layout units)
   const lenOf = n => 24 + 46 * Math.sqrt(n);                                // branch length from its number of leaves
   const wOf = n => 3 + 3.9 * Math.pow(n, .45);                                // branch thickness from its number of leaves
   const strokes = [], leafEls = [], labels = [], bark = [], boxes = new Map();
@@ -1281,9 +1281,73 @@ function treeViz(host, tree, opt){
     strokes.push(stroke); newBranch(stroke, parentBr, owner.sp.reduce((t, q) => t + q._phi, 0) / n); leavesAlong(owner, stroke, stroke.path);
   };
   // trunk: the first split sits at the top of the trunk; each of its groups becomes a main limb
-  const tw = stage === "sprout" ? 6 : wOf(total) * (stage === "sapling" ? .8 : 1.05);
-  const base = stage === "sprout" ? 60 + 26 * N : lenOf(total) * (stage === "sapling" ? .2 + .35 * (1 - g) : .2), kids = root.kids.slice().sort((a, b) => b.count - a.count);
-  if (stage === "sprout") {
+  const tw = stage === "sprout" ? 6 : stage === "tree" ? 520 * .19 : wOf(total) * .8;
+  const base = stage === "sprout" ? 60 + 26 * N : stage === "tree" ? 230 : lenOf(total) * (.2 + .35 * (1 - g)), kids = root.kids.slice().sort((a, b) => b.count - a.count);
+  if (stage === "tree") {
+    // A full tree is drawn like an old oak: a short trunk, limbs fanning out from its top, and a broad dome of leaves.
+    // Every group (kingdom ... family, genus) is its own branch, and every species its own little twig.
+    // 1) more branching: within a group, species of the same genus share a genus twig; big bunches are split into small sprays
+    const genusSplit = d => {
+      d.kids.forEach(genusSplit);
+      if (d.sp.length >= 2) {
+        const byG = new Map(); d.sp.forEach(s => { const gname = String(s.sci || "").split(" ")[0]; if (!byG.has(gname)) byG.set(gname, []); byG.get(gname).push(s); });
+        if (byG.size >= 2) { d.sp = [];
+          for (const [gname, list] of byG) { if (list.length === 1) { d.sp.push(list[0]); continue; }
+            d.kids.push({key: d.key + ":g:" + gname, label: gname, rank: "genus", age: d.age * .5, kids: [], sp: list, count: list.length}); } }
+      }
+      if (d.sp.length > 4 && (d.kids.length || d.sp.length > 4)) {   // spread a big bunch over little sprays of up to 3
+        const list = d.sp; d.sp = [];
+        for (let i = 0; i < list.length; i += 3) { const ch = list.slice(i, i + 3);
+          if (ch.length === 1) d.sp.push(ch[0]); else d.kids.push({key: d.key + ":s:" + i, label: "", syn: d.key, rank: "spray", age: d.age * .55, kids: [], sp: ch, count: ch.length}); }
+      }
+    };
+    genusSplit(root);
+    // 2) every species gets a spot in the dome, in tree order, with small gaps between groups so related leaves form clumps
+    const Rx = 520, Ry = 420, Cx = 0, Cy = -Ry * .92, AM = 114 * deg, rhoMin = N > 200 ? .42 : .58;
+    LEAF = Math.max(9, Math.min(44, Math.sqrt(AM * Rx * Ry * (1 - rhoMin * rhoMin) * 1.6 / N)));
+    let slot = 0; const order = [];
+    (function lay(d, depth){
+      const items = [...d.kids, ...d.sp.map(s => ({leaf: s, count: 1}))].sort((a, b) => b.count - a.count);
+      const arr = []; items.forEach((it, i) => i % 2 ? arr.push(it) : arr.unshift(it));
+      arr.forEach((it, i) => { if (i) slot += Math.max(0, 1.8 - .35 * depth) * (it.leaf && arr[i - 1].leaf ? .2 : 1);
+        if (it.leaf) order.push([it.leaf, slot++]); else lay(it, depth + 1); });
+    })(root, 0);
+    const spotOf = new Map(), span = Math.max(1, slot - 1);
+    order.forEach(([spc, s]) => { const phi = -AM + 2 * AM * (s / span), rho = rhoMin + (1 - rhoMin) * Math.pow(hash(spc.id + "r"), .6);
+      spotOf.set(spc, {x: Cx + Rx * rho * Math.sin(phi), y: Cy - Ry * rho * Math.cos(phi), phi}); });
+    // 3) each branch point sits between the trunk top and the middle of its leaves: old splits near the trunk, recent ones out in the crown
+    const W0 = Rx * .15, wN = n => Math.max(1.8, W0 * Math.sqrt(n / N)), A0 = Math.max(1, root.age);
+    const posOf = new Map();
+    (function place(d, tParent){
+      let sa = 0, sr = 0, n = 0;   // seen from the top of the trunk: the mean direction and distance of this group's leaves
+      (function acc(x){ x.sp.forEach(s => { const p = spotOf.get(s); sa += Math.atan2(p.x, -p.y); sr += Math.hypot(p.x, p.y); n++; }); x.kids.forEach(acc); })(d);
+      const t = d === root ? 0 : Math.min(.92, Math.max(tParent + .06, 1 - Math.pow(Math.max(0, d.age) / A0, .36))), a = sa / n, r = sr / n * t;
+      posOf.set(d, {x: r * Math.sin(a), y: -r * Math.cos(a), a, r, t, n});
+      d.kids.forEach(k => place(k, t));
+    })(root, 0);
+    // 4) branches: each one swings toward its own side right after the fork, then grows outward, so groups (which each own their
+    //    own slice of the crown) never cross each other
+    const curve = (P, Q, dirIn, w0, w1, key, path) => {
+      const aP = P.a ?? Math.atan2(P.x, -P.y), rP = P.r ?? Math.hypot(P.x, P.y), aQ = Math.atan2(Q.x, -Q.y), rQ = Math.hypot(Q.x, Q.y);
+      const L0 = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M0 = Math.max(5, Math.min(18, Math.round(L0 / 8))), pts = [];
+      for (let k = 0; k <= M0; k++) { const s = k / M0, a = aP + (aQ - aP) * (1 - Math.pow(1 - s, 2.4)), r = rP + (rQ - rP) * s;
+        pts.push(k === 0 ? {x: P.x, y: P.y, w: w0} : {x: r * Math.sin(a), y: -r * Math.cos(a), w: w0 + (w1 - w0) * s}); }
+      const e = pts[M0], f = pts[M0 - 1], el = Math.hypot(e.x - f.x, e.y - f.y) || 1;
+      strokes.push({pts, cls: "br-path", key, path});
+      return [(e.x - f.x) / el, (e.y - f.y) / el];
+    };
+    (function limbs(d, dirIn, path, depth){
+      const P = posOf.get(d), here = [...path, d.syn || d.key, ...(d.alias || [])];
+      grow(here, P.x, P.y);
+      if (d !== root && !d.syn && d.label && depth <= 3) labelAt(d, P, Math.atan2(P.x - Cx, 1), depth);
+      d.kids.forEach(k => { const Q = posOf.get(k), w = wN(k.count);
+        const out = curve(P, Q, dirIn, Math.min(wN(d.count), w * 1.15), w * .85, k.syn || k.key, [...here, k.syn || k.key]);
+        limbs(k, out, here, depth + (k.syn ? 0 : 1)); });
+      d.sp.forEach(spc => { const S = spotOf.get(spc), out = curve(P, S, dirIn, Math.min(wN(d.count), wN(1) * 1.1), Math.max(1.4, wN(1) * .7), d.syn || d.key, here);
+        leafEls.push({spc, path: here, done: true, bx: S.x, by: S.y, th: Math.atan2(out[0], -out[1]) + (hash(spc.id + "o") - .5) * 50 * deg, sc: .85 + hash(spc.id + "z") * .3}); });
+    })(root, [0, -1], [], 0);
+  } else if (stage === "sprout") {
+
     // a single young stem with its leaves alternating up it, in tree order
     const all = []; (function w(n){ all.push(...n.sp); n.kids.forEach(w); })(root); all.sort((a, b) => a._phi - b._phi);
     const stem = {pts: [], cls: "br-path", key: root.key, path: [root.key, ...(root.alias || [])]}, M = 18, lean = (hash(root.key) - .5) * 24;
@@ -1298,6 +1362,11 @@ function treeViz(host, tree, opt){
   const trunk = {pts: [], cls: "tv-trunk", key: null, path: [], fixed: true};
   for (let k = 0; k <= 12; k++) { const s = k / 12; trunk.pts.push({x: Math.sin(s * 2.4 + hash(root.key) * 3) * tw * .06, y: base - s * (base + 6), w: tw * (1.35 - .2 * Math.pow(s, .6))}); }
   strokes.push(trunk);
+  }
+  if (stage === "tree") {   // a short, stout trunk that flares at the base
+    const trunk = {pts: [], cls: "tv-trunk", key: null, path: [], fixed: true};
+    for (let k = 0; k <= 12; k++) { const s = k / 12; trunk.pts.push({x: Math.sin(s * 2.1 + hash(root.key) * 3) * tw * .08, y: base - s * (base + 8), w: tw * (1.7 - .7 * Math.pow(s, .5))}); }
+    strokes.unshift(trunk);
   }
   if (stage === "tree") for (const [dx, len, w] of [[-1, 1, .42], [1, .85, .38]]) {   // two gentle root flares
     const pts = []; for (let k = 0; k <= 6; k++) { const s = k / 6; pts.push({x: dx * tw * (.3 + s * len * .75), y: base - 16 + s * 18, w: Math.max(2.4, tw * w * (1 - s * .85))}); }
@@ -1314,7 +1383,7 @@ function treeViz(host, tree, opt){
   const segDist = (x, y, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
     return Math.hypot(x - a.x - dx * t, y - a.y - dy * t); };
   const TRY = [0, 12, -12, 24, -24, 36, -36, 50, -50, 65, -65, 80, -80].map(v => v * deg), SIZES = [1, .85, .72, .6, .5];
-  leafEls.forEach(l => {
+  leafEls.forEach(l => { if (l.done) return;
     const P = l.stroke.pts, p = P[l.i], q = P[Math.max(0, l.i - 1)], r0 = P[Math.min(P.length - 1, l.i + 1)];
     const tx = (l.i === P.length - 1 ? p.x - q.x : r0.x - q.x), ty = (l.i === P.length - 1 ? p.y - q.y : r0.y - q.y), tl = Math.hypot(tx, ty) || 1;
     const t = Math.atan2(tx / tl, -ty / tl), nx = -ty / tl, ny = tx / tl;
