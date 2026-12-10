@@ -1321,6 +1321,8 @@ function treeViz(host, tree, opt){
     // 3) each branch point sits between the trunk top and its leaves (old splits near the trunk, recent ones out in the crown),
     //    always further out than the fork it came from and never beyond its nearest leaf, so every branch keeps growing outward
     const W0 = Rx * (.07 + .08 * m) * Math.min(1, Math.sqrt(N / 40)), wN = n => Math.max(1.2, W0 * Math.sqrt(n / N)), A0 = Math.max(1, root.age);
+    const SMALL = 1 + .5 * Math.max(0, 1 - N / 60), reachOf = n => Rx * (.045 + .035 * Math.sqrt(n)) * SMALL;   // small trees may reach a little further per leaf
+    // how far a small group may sit from the fork it hangs on
     const posOf = new Map();
     (function place(d, tParent, rParent){
       let sa = 0, sr = 0, n = 0, rMin = Infinity;   // seen from the top of the trunk: the mean direction and distance of this group's leaves
@@ -1337,32 +1339,57 @@ function treeViz(host, tree, opt){
     base = crownR * (.48 - .16 * m);   // young trees stand taller on a slimmer trunk
     // 4) branches: each one swings toward its own side right after the fork, then grows outward, so groups (which each own their
     //    own slice of the crown) never cross each other
-    const curve = (P, Q, dirIn, w0, w1, key, path) => {
+    // every branch drawn so far, kept in a grid so new ones can check they won't run over it
+    const LG = 24, live = new Map(), lk = (i, j) => i + "," + j;
+    const addLive = st => { for (let i = 1; i < st.pts.length; i++) { const a = st.pts[i - 1], b = st.pts[i], r = Math.max(a.w, b.w) / 2 + 4;
+      for (let gi = Math.floor((Math.min(a.x, b.x) - r) / LG); gi <= Math.floor((Math.max(a.x, b.x) + r) / LG); gi++)
+        for (let gj = Math.floor((Math.min(a.y, b.y) - r) / LG); gj <= Math.floor((Math.max(a.y, b.y) + r) / LG); gj++) { const k = lk(gi, gj); if (!live.has(k)) live.set(k, []); live.get(k).push({st, a, b}); } } };
+    const segD = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };
+    const clashLive = (pts, P) => { for (let i = Math.ceil(pts.length * .3); i < pts.length; i++) { const p = pts[i];
+      for (const sg of live.get(lk(Math.floor(p.x / LG), Math.floor(p.y / LG))) || []) { if (sg.st.dead) continue;
+        const s0 = sg.st.pts[0], e0 = sg.st.pts[sg.st.pts.length - 1];
+        if (Math.hypot(s0.x - P.x, s0.y - P.y) < 1 || Math.hypot(e0.x - P.x, e0.y - P.y) < 1) continue;   // the branch it grows from, or a sibling from the same fork
+        if (segD(p, sg.a, sg.b) < (p.w + Math.max(sg.a.w, sg.b.w)) / 2 + 1.5) return true; } } return false; };
+    const curve = (P, Q, dirIn, w0, w1, key, path, dry) => {
+      let pts = [];
       if (P.free) {   // a main limb leaving the trunk: rise, then bend toward its part of the crown
-        const L = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M = Math.max(8, Math.min(20, Math.round(L / 8))), c = {x: P.x + (Q.x - P.x) * .15, y: Math.min(P.y, Q.y) + (P.y - Math.min(P.y, Q.y)) * .35 - L * .12}, pts = [];
+        const L = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M = Math.max(8, Math.min(20, Math.round(L / 8))), c = {x: P.x + (Q.x - P.x) * .15, y: Math.min(P.y, Q.y) + (P.y - Math.min(P.y, Q.y)) * .35 - L * .12};
         for (let k = 0; k <= M; k++) { const s = k / M, u = 1 - s; pts.push({x: u * u * P.x + 2 * u * s * c.x + s * s * Q.x, y: u * u * P.y + 2 * u * s * c.y + s * s * Q.y, w: w0 + (w1 - w0) * Math.pow(s, .7)}); }
-        strokes.push({pts, cls: "br-path", key, path}); const e = pts[M], f = pts[M - 1], el = Math.hypot(e.x - f.x, e.y - f.y) || 1; return [(e.x - f.x) / el, (e.y - f.y) / el];
-      }
-      if (w0 <= wN(4) * 1.3) {   // thin twigs: a simple gentle curve that carries on from the branch they leave, then bends to their leaves
-        const L = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M = Math.max(4, Math.min(12, Math.round(L / 7))), c = {x: P.x + dirIn[0] * L * .32, y: P.y + dirIn[1] * L * .32}, pts = [];
+      } else if (w0 <= wN(4) * 1.3) {   // thin twigs: a gentle curve that leaves mostly toward its own leaves (so siblings don't bundle)
+        const L = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M = Math.max(4, Math.min(12, Math.round(L / 7))), ux = (Q.x - P.x) / L, uy = (Q.y - P.y) / L, c = {x: P.x + (dirIn[0] * .3 + ux * .7) * L * .4, y: P.y + (dirIn[1] * .3 + uy * .7) * L * .4};
         for (let k = 0; k <= M; k++) { const s = k / M, u = 1 - s; pts.push({x: u * u * P.x + 2 * u * s * c.x + s * s * Q.x, y: u * u * P.y + 2 * u * s * c.y + s * s * Q.y, w: w0 + (w1 - w0) * s}); }
-        strokes.push({pts, cls: "br-path", key, path}); const e = pts[M], f = pts[M - 1], el = Math.hypot(e.x - f.x, e.y - f.y) || 1; return [(e.x - f.x) / el, (e.y - f.y) / el];
+      } else {
+        const aP = P.a ?? Math.atan2(P.x, -P.y), rP = P.r ?? Math.hypot(P.x, P.y), aQ = Math.atan2(Q.x, -Q.y), rQ = Math.hypot(Q.x, Q.y);
+        const L0 = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M0 = Math.max(5, Math.min(18, Math.round(L0 / 8)));
+        for (let k = 0; k <= M0; k++) { const s = k / M0, a = aP + (aQ - aP) * (1 - Math.pow(1 - s, 2.4)), r = rP + (rQ - rP) * s;
+          pts.push(k === 0 ? {x: P.x, y: P.y, w: w0} : {x: r * Math.sin(a), y: -r * Math.cos(a), w: w0 + (w1 - w0) * s}); }
       }
-      const aP = P.a ?? Math.atan2(P.x, -P.y), rP = P.r ?? Math.hypot(P.x, P.y), aQ = Math.atan2(Q.x, -Q.y), rQ = Math.hypot(Q.x, Q.y);
-      const L0 = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M0 = Math.max(5, Math.min(18, Math.round(L0 / 8))), pts = [];
-      for (let k = 0; k <= M0; k++) { const s = k / M0, a = aP + (aQ - aP) * (1 - Math.pow(1 - s, 2.4)), r = rP + (rQ - rP) * s;
-        pts.push(k === 0 ? {x: P.x, y: P.y, w: w0} : {x: r * Math.sin(a), y: -r * Math.cos(a), w: w0 + (w1 - w0) * s}); }
-      const e = pts[M0], f = pts[M0 - 1], el = Math.hypot(e.x - f.x, e.y - f.y) || 1;
-      strokes.push({pts, cls: "br-path", key, path});
+      if (dry) return pts;
+      const st = {pts, cls: "br-path", key, path}; strokes.push(st); addLive(st);
+      const e = pts[pts.length - 1], f = pts[pts.length - 2], el = Math.hypot(e.x - f.x, e.y - f.y) || 1;
       return [(e.x - f.x) / el, (e.y - f.y) / el];
     };
-    const TW = TWtop = Math.max(W0 * .95, crownR * (.065 + .075 * m));   // trunk width at the top
+    // if a planned branch would run over one already drawn, swing what it carries around the fork until it's clear
+    // (or, failing that, leave it as planned)
+    const settle = (P, items, plan) => { if (N > 3000 || !clashLive(plan(), P)) return;   // huge crowns: foliage hides the inner twigs, and the check gets slow
+      for (const grow of [1, 1.2, 1.45]) {   // first try swinging it aside; if that's not enough, let it grow further out as well
+        if (grow > 1) items.forEach(it => scaleItem(it, P, grow / (grow === 1.2 ? 1 : 1.2)));
+        for (const dd of grow === 1 ? [10, -10, 20, -20, 32, -32, 46, -46] : [0, 12, -12, 25, -25]) { items.forEach(it => rotateItem(it, P, dd * deg));
+          if (!clashLive(plan(), P)) return; items.forEach(it => rotateItem(it, P, -dd * deg)); } }
+      items.forEach(it => scaleItem(it, P, 1 / 1.45)); };
+    const scaleItem = (it, c, f) => { const sc = q => ({...q, x: c.x + (q.x - c.x) * f, y: c.y + (q.y - c.y) * f});
+      if (it.leaf) { leafAt.set(it.leaf, sc(leafAt.get(it.leaf))); it.pos = leafAt.get(it.leaf); return; }
+      (function go(x){ act.set(x, {...sc(act.get(x)), a: undefined, r: undefined}); x.sp.forEach(sp => leafAt.set(sp, sc(leafAt.get(sp)))); x.kids.forEach(go); })(it.node);
+      it.pos = act.get(it.node); };
+    const TW = TWtop = Math.max(W0 * .95, crownR * (.065 + .075 * m) * Math.min(1, Math.pow(N / 40, .6)));   // trunk width at the top
     const rootKids = d => d.kids.slice().sort((a, b) => Math.atan2(act.get(a).x, -act.get(a).y) - Math.atan2(act.get(b).x, -act.get(b).y));
     // a group's own species: instead of one long twig per leaf, the twigs branch again and again (each fork heading for the middle
     // of the leaves it still carries) until every leaf is about a twig's length away, like the fine branching at the end of a limb
     const TWIG = Rx * .055;
+    const twigs = [];
     const twigTo = (P, spc, dirIn, here, key) => { const S = leafAt.get(spc), out = curve(P, S, dirIn, wN(1) * 1.1, Math.max(1, wN(1) * .7), key, here);
-      leafEls.push({spc, path: here, done: true, bx: S.x, by: S.y, tw: Math.atan2(out[0], -out[1]), sc: .85 + hash(spc.id + "z") * .3}); };
+      const el = {spc, path: here, done: true, bx: S.x, by: S.y, tw: Math.atan2(out[0], -out[1]), sc: .85 + hash(spc.id + "z") * .3};
+      leafEls.push(el); twigs.push({st: strokes[strokes.length - 1], P: {x: P.x, y: P.y}, dirIn, el}); };
     const spray = (P, list, dirIn, here, key) => {
       if (!list.length) return;
       let cx = 0, cy = 0; list.forEach(q => { const S = leafAt.get(q); cx += S.x; cy += S.y; }); cx /= list.length; cy /= list.length;
@@ -1385,7 +1412,12 @@ function treeViz(host, tree, opt){
         x.sp.forEach(sp => { const L = leafAt.get(sp); leafAt.set(sp, {...L, x: L.x + dx, y: L.y + dy}); }); x.kids.forEach(shift); })(it.node);
       it.pos = act.get(it.node);
     };
-    const reachOf = n => Rx * (.045 + .035 * Math.sqrt(n));   // how far a small group may sit from the fork it hangs on
+    const rotateItem = (it, c, ang) => {   // swing a leaf, or a whole subgroup's branch, around a fork point
+      const co = Math.cos(ang), si = Math.sin(ang), rot = q => ({...q, x: c.x + (q.x - c.x) * co - (q.y - c.y) * si, y: c.y + (q.x - c.x) * si + (q.y - c.y) * co});
+      if (it.leaf) { leafAt.set(it.leaf, rot(leafAt.get(it.leaf))); it.pos = leafAt.get(it.leaf); return; }
+      (function turn(x){ act.set(x, {...rot(act.get(x)), a: undefined, r: undefined}); x.sp.forEach(sp => leafAt.set(sp, rot(leafAt.get(sp)))); x.kids.forEach(turn); })(it.node);
+      it.pos = act.get(it.node);
+    };
     const fork = (P, items, dirIn, here, key, depth) => {
       if (!items.length) return;
       { // a small group (8 species or fewer) never hangs at the end of a long thin stalk: if it's far from this fork, it moves in
@@ -1395,29 +1427,40 @@ function treeViz(host, tree, opt){
       }
       if (items.length === 1) { const it = items[0];
         if (it.leaf) { let D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y);
-          const reach = Rx * .08;   // a lone leaf far from its fork moves in closer, rather than sitting at the end of a long bare shoot
+          const reach = Rx * .08 * SMALL;   // a lone leaf far from its fork moves in closer, rather than sitting at the end of a long bare shoot
           if (D > reach) { const S = {x: P.x + (it.pos.x - P.x) * reach / D, y: P.y + (it.pos.y - P.y) * reach / D}; leafAt.set(it.leaf, S); it.pos = S; D = reach; }
+          settle(P, [it], () => curve(P, it.pos, dirIn, wN(1) * 1.1, wN(1) * .7, key, here, true)); D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y);
           if (D > TWIG * 1.6) { const f = (D - TWIG) / D, Q = {x: P.x + (it.pos.x - P.x) * f, y: P.y + (it.pos.y - P.y) * f}; twigTo(Q, it.leaf, curve(P, Q, dirIn, wN(1) * 1.3, wN(1), key, here), here, key); }
           else twigTo(P, it.leaf, dirIn, here, key);
           return; }
-        const k = it.node, w = wN(k.count), D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y), cap = Rx * (.07 + .05 * Math.sqrt(k.count));
+        const k = it.node, w = wN(k.count), D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y), cap = Rx * (.07 + .05 * Math.sqrt(k.count)) * SMALL;
         if (D > cap && k.count <= 8) {   // a small group far from its fork: bring its whole branch in closer instead of a long thin reach
           const dx = (it.pos.x - P.x) * (cap / D - 1), dy = (it.pos.y - P.y) * (cap / D - 1);
           (function shift(x){ const q = act.get(x); act.set(x, {...q, x: q.x + dx, y: q.y + dy, a: undefined, r: undefined});
             x.sp.forEach(sp => { const L = leafAt.get(sp); leafAt.set(sp, {...L, x: L.x + dx, y: L.y + dy}); }); x.kids.forEach(shift); })(k);
           it.pos = act.get(k); }
+        settle(P, [it], () => curve(P, it.pos, dirIn, Math.min(w * 1.25, wN(k.count + 1)), w * .9, k.syn || k.key, null, true));
         const out = curve(P, it.pos, dirIn, Math.min(w * 1.25, wN(k.count + 1)), w * .9, k.syn || k.key, [...here, k.syn || k.key]);
         return limbs(k, out, here, depth + (k.syn ? 0 : 1)); }
       let cx = 0, cy = 0, n = 0; items.forEach(it => { cx += it.pos.x * it.count; cy += it.pos.y * it.count; n += it.count; }); cx /= n; cy /= n;
       const D = Math.hypot(cx - P.x, cy - P.y), leavesOnly = items.every(it => it.leaf);
       if (D < TWIG * (leavesOnly ? 1.4 : .9) && items.length <= 3) { items.forEach(it => fork(P, [it], dirIn, here, key, depth)); return; }
-      let spread = 0; items.forEach(it => spread += Math.hypot(it.pos.x - cx, it.pos.y - cy) * it.count); spread /= n;
-      const f = Math.max(.2, (D - spread * .8 - TWIG * .6) / D), Q = {x: P.x + (cx - P.x) * f, y: P.y + (cy - P.y) * f};   // go out until the group's spread is about the remaining distance
-      const out = curve(P, Q, dirIn, Math.min(wN(n) * 1.1, wN(n + 2)), wN(n) * .92, key, here);
+      const target = () => { let x = 0, y = 0; items.forEach(it => { x += it.pos.x * it.count; y += it.pos.y * it.count; }); x /= n; y /= n;
+        let spread = 0; items.forEach(it => spread += Math.hypot(it.pos.x - x, it.pos.y - y) * it.count); spread /= n;
+        const DD = Math.hypot(x - P.x, y - P.y) || 1, f = Math.max(.2, (DD - spread * .8 - TWIG * .6) / DD);   // go out until the group's spread is about the remaining distance
+        return {x: P.x + (x - P.x) * f, y: P.y + (y - P.y) * f}; };
+      settle(P, items, () => curve(P, target(), dirIn, Math.min(wN(n) * 1.1, wN(n + 2)), wN(n) * .92, key, here, true));
+      const Q = target(), out = curve(P, Q, dirIn, Math.min(wN(n) * 1.1, wN(n + 2)), wN(n) * .92, key, here);
       const side = it => { const vx = it.pos.x - Q.x, vy = it.pos.y - Q.y; return Math.atan2(out[0] * vy - out[1] * vx, out[0] * vx + out[1] * vy); };
       const sorted = items.slice().sort((a, b) => side(a) - side(b));
       let acc = 0, cut = 1; for (let i = 0; i < sorted.length - 1; i++) { acc += sorted[i].count; cut = i + 1; if (acc >= n / 2) break; }   // split by weight
-      fork(Q, sorted.slice(0, cut), out, here, key, depth); fork(Q, sorted.slice(cut), out, here, key, depth);
+      // the two new branches must head apart: if they'd leave at nearly the same angle (and run side by side), swing each half outward
+      const A = sorted.slice(0, cut), B = sorted.slice(cut), cen = L => { let x = 0, y = 0, c = 0; L.forEach(it => { x += it.pos.x * it.count; y += it.pos.y * it.count; c += it.count; }); return {x: x / c, y: y / c}; };
+      const ca = cen(A), cb = cen(B), angA = Math.atan2(ca.x - Q.x, -(ca.y - Q.y)), angB = Math.atan2(cb.x - Q.x, -(cb.y - Q.y));
+      const gap = Math.atan2(Math.sin(angB - angA), Math.cos(angB - angA)), MIN = (26 + 10 * (1 - m)) * deg;
+      if (Math.abs(gap) < MIN) { const turn = (MIN - Math.abs(gap)) / 2 * (gap >= 0 ? 1 : -1);
+        A.forEach(it => rotateItem(it, Q, -turn)); B.forEach(it => rotateItem(it, Q, turn)); }
+      fork(Q, A, out, here, key, depth); fork(Q, B, out, here, key, depth);
     };
     function limbs(d, dirIn, path, depth){
       const P = act.get(d), here = [...path, d.syn || d.key, ...(d.alias || [])];
@@ -1432,6 +1475,32 @@ function treeViz(host, tree, opt){
       fork(P, [...d.kids.map(k => ({node: k, pos: act.get(k), count: k.count})), ...d.sp.map(q => ({leaf: q, pos: leafAt.get(q), count: 1}))], dirIn, here, d.syn || d.key, depth);
     }
     limbs(root, [0, -1], [], 0);
+    // last check: no twig may run over another branch. A twig that does is swung a little around its fork (and shortened if needed)
+    // until it's clear; its leaf goes with it
+    if (N <= 3000) { const GC = 24, grid = new Map(), gk = (i, j) => i + "," + j, br = strokes.filter(st => st.cls === "br-path");
+      const addSegs = st => { for (let i = 1; i < st.pts.length; i++) { const a = st.pts[i - 1], b = st.pts[i], r = Math.max(a.w, b.w) / 2 + 4;
+        for (let gi = Math.floor((Math.min(a.x, b.x) - r) / GC); gi <= Math.floor((Math.max(a.x, b.x) + r) / GC); gi++)
+          for (let gj = Math.floor((Math.min(a.y, b.y) - r) / GC); gj <= Math.floor((Math.max(a.y, b.y) + r) / GC); gj++) { const k = gk(gi, gj); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({st, a, b}); } } };
+      br.forEach(addSegs);
+      const sd = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };
+      const clash = (pts, self, P) => { for (let i = Math.ceil(pts.length * .35); i < pts.length; i++) { const p = pts[i];
+        for (const sg of grid.get(gk(Math.floor(p.x / GC), Math.floor(p.y / GC))) || []) { if (sg.st === self || sg.st.dead) continue;
+          const s0 = sg.st.pts[0], e0 = sg.st.pts[sg.st.pts.length - 1];
+          if (Math.hypot(s0.x - P.x, s0.y - P.y) < 1 || Math.hypot(e0.x - P.x, e0.y - P.y) < 1) continue;   // its own fork
+          if (sd(p, sg.a, sg.b) < (p.w + Math.max(sg.a.w, sg.b.w)) / 2 + 1.5) return true; } } return false; };
+      const soft = (P, Q, dirIn, w0, w1) => { const L = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M = Math.max(4, Math.min(12, Math.round(L / 7))), ux = (Q.x - P.x) / L, uy = (Q.y - P.y) / L;
+        const c = {x: P.x + (dirIn[0] * .3 + ux * .7) * L * .4, y: P.y + (dirIn[1] * .3 + uy * .7) * L * .4}, pts = [];
+        for (let k = 0; k <= M; k++) { const s = k / M, u = 1 - s; pts.push({x: u * u * P.x + 2 * u * s * c.x + s * s * Q.x, y: u * u * P.y + 2 * u * s * c.y + s * s * Q.y, w: w0 + (w1 - w0) * s}); } return pts; };
+      twigs.forEach(t => { if (!clash(t.st.pts, t.st, t.P)) return;
+        const S = {x: t.el.bx, y: t.el.by}, w0 = t.st.pts[0].w, w1 = t.st.pts[t.st.pts.length - 1].w;
+        for (const len of [1, .8, .62]) for (const dd of [12, -12, 24, -24, 36, -36, 50, -50, 65, -65]) {
+          const a = dd * deg, co = Math.cos(a), si = Math.sin(a), vx = (S.x - t.P.x) * len, vy = (S.y - t.P.y) * len;
+          const Q = {x: t.P.x + vx * co - vy * si, y: t.P.y + vx * si + vy * co}, pts = soft(t.P, Q, t.dirIn, w0, w1);
+          if (clash(pts, t.st, t.P)) continue;
+          const old = t.st; old.dead = true; const nst = {...old, pts, dead: false}; strokes[strokes.indexOf(old)] = nst; addSegs(nst);
+          const e = pts[pts.length - 1], f = pts[pts.length - 2]; t.el.bx = Q.x; t.el.by = Q.y; t.el.tw = Math.atan2(e.x - f.x, -(e.y - f.y)); leafAt.set(t.el.spc, Q);
+          return; }
+      }); }
     { let cr = 1; leafEls.forEach(l => cr = Math.max(cr, Math.hypot(l.bx, l.by))); base = cr * (.48 - .16 * m); }   // trunk height from the crown as finally drawn
     // 5) turn each leaf toward open space (a bit of randomness too), so they don't all point straight out along their twigs
     { const cell = LEAF * 1.2, grid = new Map(), gk = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
