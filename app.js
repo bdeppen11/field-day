@@ -1357,7 +1357,7 @@ function treeViz(host, tree, opt){
       strokes.push({pts, cls: "br-path", key, path});
       return [(e.x - f.x) / el, (e.y - f.y) / el];
     };
-    const TW = TWtop = Math.max(W0 * 1.15, crownR * (.08 + .09 * m));   // trunk width at the top
+    const TW = TWtop = Math.max(W0 * .95, crownR * (.065 + .075 * m));   // trunk width at the top
     const rootKids = d => d.kids.slice().sort((a, b) => Math.atan2(act.get(a).x, -act.get(a).y) - Math.atan2(act.get(b).x, -act.get(b).y));
     (function limbs(d, dirIn, path, depth){
       const P = act.get(d), here = [...path, d.syn || d.key, ...(d.alias || [])];
