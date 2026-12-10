@@ -636,7 +636,7 @@ async function lifeList(login, research, onProgress){
   const u = await findInatUser(login);
   if (!u) return null;
   const species = []; let page = 1, total = Infinity;
-  while ((page-1)*500 < total && page <= 10) {
+  while ((page-1)*500 < total && page <= 40) {
     const q = {user_id:u.id, per_page:500, page}; if (research) q.quality_grade = "research"; else q.verifiable = "true";
     const d = await inat("/observations/species_counts", q);
     total = d.total_results || 0;
@@ -1130,8 +1130,8 @@ function treeViz(host, tree, opt){
   // growth stage: a few species = a sprout, a few dozen = a sapling, more = a full tree. The view always fits the whole plant,
   // so as the tree grows its leaves get smaller relative to it, leaving room for thousands of species (zoom in to see them).
   const N = root.count, stage = N < 8 ? "sprout" : N < 40 ? "sapling" : "tree", g = Math.min(1, Math.log10(Math.max(1, N)) / Math.log10(400));
-  // how grown-up a full tree is: 0 = juvenile (40 species), ~.35 = young tree (~150), ~.7 = maturing (~600), 1 = old oak (1,500+)
-  const m = stage === "tree" ? Math.min(1, Math.max(0, Math.log(N / 40) / Math.log(1500 / 40))) : 0; let TWtop = 0;
+  // how grown-up a full tree is: 0 = juvenile (40 species), ~.2 = young tree (~150), ~.5 = maturing (~1,000), 1 = old oak (20,000, about the biggest life list on iNaturalist)
+  const m = stage === "tree" ? Math.min(1, Math.max(0, Math.log(N / 40) / Math.log(20000 / 40))) : 0; let TWtop = 0;
   let LEAF = 17 + 9 * (1 - g);                                              // leaf length (layout units)
   const lenOf = n => 24 + 46 * Math.sqrt(n);                                // branch length from its number of leaves
   const wOf = n => 3 + 3.9 * Math.pow(n, .45);                                // branch thickness from its number of leaves
@@ -1304,43 +1304,37 @@ function treeViz(host, tree, opt){
       }
     };
     genusSplit(root);
-    // 2) every species gets a spot in the dome, in tree order, with small gaps between groups so related leaves form clumps
-    const Rx = 400 + 120 * m, Ry = 420, Cx = 0, Cy = -Ry * .92, AM = (72 + 42 * m) * deg, rhoMin = N > 200 ? .42 : .58;   // young trees: narrower, more upright crowns
-    LEAF = Math.max(9, Math.min(44, Math.sqrt(AM * Rx * Ry * (1 - rhoMin * rhoMin) * 1.6 / N)));
+    // 2) every species gets a spot in the crown, in tree order. Groups sit side by side with only small gaps, and each little
+    //    group shares a depth in the crown (with some scatter), so foliage fills the whole crown evenly instead of forming clumps.
+    const Rx = 400 + 120 * m, Ry = 420, Cx = 0, Cy = -Ry * .88, AM = (88 + 36 * m) * deg, rhoMin = .25;   // young trees: narrower, more upright crowns
     let slot = 0; const order = [];
     (function lay(d, depth){
       const items = [...d.kids, ...d.sp.map(s => ({leaf: s, count: 1}))].sort((a, b) => b.count - a.count);
       const arr = []; items.forEach((it, i) => i % 2 ? arr.push(it) : arr.unshift(it));
-      arr.forEach((it, i) => { if (i) slot += Math.max(0, 1.8 - .35 * depth) * (it.leaf && arr[i - 1].leaf ? .2 : 1);
-        if (it.leaf) order.push([it.leaf, slot++]); else lay(it, depth + 1); });
+      arr.forEach((it, i) => { if (i) slot += Math.max(0, .5 - .12 * depth) * (it.leaf && arr[i - 1].leaf ? .2 : 1);
+        if (it.leaf) order.push([it.leaf, slot++, d]); else lay(it, depth + 1); });
     })(root, 0);
     const spotOf = new Map(), span = Math.max(1, slot - 1);
-    order.forEach(([spc, s]) => { const phi = -AM + 2 * AM * (s / span), rho = rhoMin + (1 - rhoMin) * Math.pow(hash(spc.id + "r"), .6);
+    order.forEach(([spc, s, owner]) => { const phi = -AM + 2 * AM * (s / span);
+      const u = Math.min(1, .55 * hash(owner.key + "d") + .45 * hash(spc.id + "r") + .1), rho = Math.sqrt(rhoMin * rhoMin + (1 - rhoMin * rhoMin) * u);   // spread evenly over the crown's area; a small group shares a depth
       spotOf.set(spc, {x: Cx + Rx * rho * Math.sin(phi), y: Cy - Ry * rho * Math.cos(phi), phi}); });
-    // 3) each branch point sits between the trunk top and the middle of its leaves: old splits near the trunk, recent ones out in the crown
-    const W0 = Rx * (.07 + .08 * m), wN = n => Math.max(1.8, W0 * Math.sqrt(n / N)), A0 = Math.max(1, root.age);
+    // 3) each branch point sits between the trunk top and its leaves (old splits near the trunk, recent ones out in the crown),
+    //    always further out than the fork it came from and never beyond its nearest leaf, so every branch keeps growing outward
+    const W0 = Rx * (.07 + .08 * m), wN = n => Math.max(1.2, W0 * Math.sqrt(n / N)), A0 = Math.max(1, root.age);
     const posOf = new Map();
-    (function place(d, tParent){
-      let sa = 0, sr = 0, n = 0;   // seen from the top of the trunk: the mean direction and distance of this group's leaves
-      (function acc(x){ x.sp.forEach(s => { const p = spotOf.get(s); sa += Math.atan2(p.x, -p.y); sr += Math.hypot(p.x, p.y); n++; }); x.kids.forEach(acc); })(d);
-      const t = d === root ? 0 : Math.min(.92, Math.max(tParent + .06, 1 - Math.pow(Math.max(0, d.age) / A0, .36))), a = sa / n, r = sr / n * t;
+    (function place(d, tParent, rParent){
+      let sa = 0, sr = 0, n = 0, rMin = Infinity;   // seen from the top of the trunk: the mean direction and distance of this group's leaves
+      (function acc(x){ x.sp.forEach(s => { const p = spotOf.get(s), r = Math.hypot(p.x, p.y); sa += Math.atan2(p.x, -p.y); sr += r; rMin = Math.min(rMin, r); n++; }); x.kids.forEach(acc); })(d);
+      const t = d === root ? 0 : Math.min(.92, Math.max(tParent + .06, 1 - Math.pow(Math.max(0, d.age) / A0, .36))), a = sa / n;
+      const r = d === root ? 0 : Math.max(rParent + Ry * .03, Math.min(sr / n * t, rMin * .9));
       posOf.set(d, {x: r * Math.sin(a), y: -r * Math.cos(a), a, r, t, n});
-      d.kids.forEach(k => place(k, t));
-    })(root, 0);
-    // 3b) keep branches short: each branch is at most a little longer than its share of species needs, and each species' twig
-    //     is about a leaf long. Directions stay the same, so the crown keeps its shape, just more compact and leafy.
-    const act = new Map([[root, {x: 0, y: 0}]]), leafAt = new Map();
-    const maxEdge = n => Rx * (.1 + .42 * Math.sqrt(n / N)), maxTwig = Rx * .055;   // long enough to spread out, short enough not to poke out
-    (function shrink(d){ const Pd = posOf.get(d), Pa = act.get(d);
-      d.kids.forEach(k => { const Qd = posOf.get(k), vx = Qd.x - Pd.x, vy = Qd.y - Pd.y, L = Math.hypot(vx, vy) || 1, m = Math.min(1, maxEdge(k.count) / L);
-        act.set(k, {x: Pa.x + vx * m, y: Pa.y + vy * m}); shrink(k); });
-      d.sp.forEach(spc => { const Sd = spotOf.get(spc), vx = Sd.x - Pd.x, vy = Sd.y - Pd.y, L = Math.hypot(vx, vy) || 1, m = Math.min(1, maxTwig * (.5 + .7 * hash(spc.id + "l")) / L);
-        leafAt.set(spc, {x: Pa.x + vx * m, y: Pa.y + vy * m}); });
-    })(root);
-    // the crown's real size now decides the leaf size (small, overlapping) and the trunk's height
+      d.kids.forEach(k => place(k, t, r));
+    })(root, 0, 0);
+    const act = posOf, leafAt = spotOf;
+    // the crown's size decides the leaf size (small and overlapping, smaller as the tree fills up) and the trunk's height
     let crownR = 1; leafAt.forEach(p => crownR = Math.max(crownR, Math.hypot(p.x, p.y)));
-    LEAF = Math.max(crownR * .022, Math.min(crownR * (.075 - .025 * m), Math.sqrt(Math.PI * crownR * crownR * .3 / N)));
-    base = crownR * (.6 - .22 * m);   // young trees stand taller on a slimmer trunk
+    LEAF = Math.max(crownR * .012, Math.min(crownR * (.07 - .03 * m), Math.sqrt(Math.PI * crownR * crownR * .35 / N)));
+    base = crownR * (.48 - .16 * m);   // young trees stand taller on a slimmer trunk
     // 4) branches: each one swings toward its own side right after the fork, then grows outward, so groups (which each own their
     //    own slice of the crown) never cross each other
     const curve = (P, Q, dirIn, w0, w1, key, path) => {
@@ -1359,20 +1353,61 @@ function treeViz(host, tree, opt){
     };
     const TW = TWtop = Math.max(W0 * .95, crownR * (.065 + .075 * m));   // trunk width at the top
     const rootKids = d => d.kids.slice().sort((a, b) => Math.atan2(act.get(a).x, -act.get(a).y) - Math.atan2(act.get(b).x, -act.get(b).y));
-    (function limbs(d, dirIn, path, depth){
+    // a group's own species: instead of one long twig per leaf, the twigs branch again and again (each fork heading for the middle
+    // of the leaves it still carries) until every leaf is about a twig's length away, like the fine branching at the end of a limb
+    const TWIG = Rx * .055;
+    const twigTo = (P, spc, dirIn, here, key) => { const S = leafAt.get(spc), out = curve(P, S, dirIn, wN(1) * 1.1, Math.max(1, wN(1) * .7), key, here);
+      leafEls.push({spc, path: here, done: true, bx: S.x, by: S.y, tw: Math.atan2(out[0], -out[1]), sc: .85 + hash(spc.id + "z") * .3}); };
+    const spray = (P, list, dirIn, here, key) => {
+      if (!list.length) return;
+      let cx = 0, cy = 0; list.forEach(q => { const S = leafAt.get(q); cx += S.x; cy += S.y; }); cx /= list.length; cy /= list.length;
+      const D = Math.hypot(cx - P.x, cy - P.y);
+      if (D < TWIG * 1.4 && (list.length <= 3 || D < TWIG * .5)) { list.forEach(q => twigTo(P, q, dirIn, here, key)); return; }
+      const f = Math.max(.25, (D - TWIG) / D), Q = {x: P.x + (cx - P.x) * f, y: P.y + (cy - P.y) * f};
+      const out = curve(P, Q, dirIn, Math.min(wN(list.length) * 1.1, wN(list.length + 2)), wN(list.length) * .9, key, here);
+      if (list.length === 1) { twigTo(Q, list[0], out, here, key); return; }
+      const side = q => { const S = leafAt.get(q), vx = S.x - Q.x, vy = S.y - Q.y; return Math.atan2(out[0] * vy - out[1] * vx, out[0] * vx + out[1] * vy); };
+      const sorted = list.slice().sort((a, b) => side(a) - side(b)), h = Math.ceil(sorted.length / 2);
+      spray(Q, sorted.slice(0, h), out, here, key); spray(Q, sorted.slice(h), out, here, key);
+    };
+    // from a fork, everything it carries (subgroups and its own species) is reached by branching again and again: each new
+    // branch heads for the middle of what it still carries and splits in two (by side), so a group fans out like real wood
+    // instead of sending a bundle of long straight shoots to the crown
+    const fork = (P, items, dirIn, here, key, depth) => {
+      if (!items.length) return;
+      if (items.length === 1) { const it = items[0];
+        if (it.leaf) { let D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y);
+          const reach = Rx * (.14 + .1 * m);   // a lone leaf far from its fork moves in closer, rather than sitting at the end of a long bare shoot
+          if (D > reach) { const S = {x: P.x + (it.pos.x - P.x) * reach / D, y: P.y + (it.pos.y - P.y) * reach / D}; leafAt.set(it.leaf, S); it.pos = S; D = reach; }
+          if (D > TWIG * 1.6) { const f = (D - TWIG) / D, Q = {x: P.x + (it.pos.x - P.x) * f, y: P.y + (it.pos.y - P.y) * f}; twigTo(Q, it.leaf, curve(P, Q, dirIn, wN(1) * 1.3, wN(1), key, here), here, key); }
+          else twigTo(P, it.leaf, dirIn, here, key);
+          return; }
+        const k = it.node, w = wN(k.count), out = curve(P, it.pos, dirIn, Math.min(w * 1.25, wN(k.count + 1)), w * .9, k.syn || k.key, [...here, k.syn || k.key]);
+        return limbs(k, out, here, depth + (k.syn ? 0 : 1)); }
+      let cx = 0, cy = 0, n = 0; items.forEach(it => { cx += it.pos.x * it.count; cy += it.pos.y * it.count; n += it.count; }); cx /= n; cy /= n;
+      const D = Math.hypot(cx - P.x, cy - P.y), leavesOnly = items.every(it => it.leaf);
+      if (D < TWIG * (leavesOnly ? 1.4 : .9) && items.length <= 3) { items.forEach(it => fork(P, [it], dirIn, here, key, depth)); return; }
+      let spread = 0; items.forEach(it => spread += Math.hypot(it.pos.x - cx, it.pos.y - cy) * it.count); spread /= n;
+      const f = Math.max(.2, (D - spread * .8 - TWIG * .6) / D), Q = {x: P.x + (cx - P.x) * f, y: P.y + (cy - P.y) * f};   // go out until the group's spread is about the remaining distance
+      const out = curve(P, Q, dirIn, Math.min(wN(n) * 1.1, wN(n + 2)), wN(n) * .92, key, here);
+      const side = it => { const vx = it.pos.x - Q.x, vy = it.pos.y - Q.y; return Math.atan2(out[0] * vy - out[1] * vx, out[0] * vx + out[1] * vy); };
+      const sorted = items.slice().sort((a, b) => side(a) - side(b));
+      let acc = 0, cut = 1; for (let i = 0; i < sorted.length - 1; i++) { acc += sorted[i].count; cut = i + 1; if (acc >= n / 2) break; }   // split by weight
+      fork(Q, sorted.slice(0, cut), out, here, key, depth); fork(Q, sorted.slice(cut), out, here, key, depth);
+    };
+    function limbs(d, dirIn, path, depth){
       const P = act.get(d), here = [...path, d.syn || d.key, ...(d.alias || [])];
       grow(here, P.x, P.y);
       if (d !== root && !d.syn && d.label && depth <= 3) labelAt(d, P, Math.atan2(P.x - Cx, 1), depth);
-      d.kids.forEach(k => { const Q = act.get(k), w = wN(k.count) * (d === root ? 1.25 : 1);
-        // main limbs grow out of the trunk itself: they start inside its top, side by side, as wide as their share of it
-        // main limbs grow out of the trunk itself: side by side across its top, together exactly as wide as it, so the outline runs straight up
-        const ri = d === root ? rootKids(d).indexOf(k) : 0, rk = d.kids.length;
-        const P0 = d === root ? {free: true, x: (-.5 + (ri + .5) / rk) * TW * .78, y: TW * .5} : P;
-        const out = curve(P0, Q, dirIn, d === root ? TW * .78 / rk * 1.28 : Math.min(wN(d.count), w * 1.15), w * .85, k.syn || k.key, [...here, k.syn || k.key]);
-        limbs(k, out, here, depth + (k.syn ? 0 : 1)); });
-      d.sp.forEach(spc => { const S = leafAt.get(spc), out = curve(P, S, dirIn, Math.min(wN(d.count), wN(1) * 1.1), Math.max(1.2, wN(1) * .7), d.syn || d.key, here);
-        leafEls.push({spc, path: here, done: true, bx: S.x, by: S.y, tw: Math.atan2(out[0], -out[1]), sc: .85 + hash(spc.id + "z") * .3}); });
-    })(root, [0, -1], [], 0);
+      if (d === root) {   // main limbs grow out of the trunk itself: side by side across its top, together exactly as wide as it
+        d.kids.forEach(k => { const Q = act.get(k), w = wN(k.count) * 1.25, ri = rootKids(d).indexOf(k), rk = d.kids.length;
+          const P0 = {free: true, x: (-.5 + (ri + .5) / rk) * TW * .78, y: TW * .5};
+          limbs(k, curve(P0, Q, dirIn, TW * .78 / rk * 1.28, w * .85, k.syn || k.key, [...here, k.syn || k.key]), here, depth + (k.syn ? 0 : 1)); });
+        spray(P, d.sp, dirIn, here, d.syn || d.key); return;
+      }
+      fork(P, [...d.kids.map(k => ({node: k, pos: act.get(k), count: k.count})), ...d.sp.map(q => ({leaf: q, pos: leafAt.get(q), count: 1}))], dirIn, here, d.syn || d.key, depth);
+    }
+    limbs(root, [0, -1], [], 0);
     // 5) turn each leaf toward open space (a bit of randomness too), so they don't all point straight out along their twigs
     { const cell = LEAF * 1.2, grid = new Map(), gk = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
       const add = (x, y, w) => { const k = gk(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, y, w]); };
@@ -1381,7 +1416,8 @@ function treeViz(host, tree, opt){
           const d = Math.hypot(px - x, py - y); if (d < R) c += w * (1 - d / R); } return c; };
       leafEls.forEach(l => add(l.bx, l.by, .6));                       // every leaf's base takes up a little room
       strokes.forEach(st => { if (st.pts.length > 1) st.pts.forEach((p, i) => i % 2 || add(p.x, p.y, .5)); });   // and so do the branches
-      leafEls.slice().sort((a, b) => hash(a.spc.id + "q") - hash(b.spc.id + "q")).forEach(l => {
+      if (N > 3000) leafEls.forEach(l => l.th = l.tw + (hash(l.spc.id + "o") - .5) * 150 * deg);   // thousands of tiny leaves: just scatter them (much faster)
+      else leafEls.slice().sort((a, b) => hash(a.spc.id + "q") - hash(b.spc.id + "q")).forEach(l => {
         const L = LEAF * l.sc; let best = l.tw, bestC = Infinity;
         for (let j = -7; j <= 7; j++) { const th = l.tw + j * 16 * deg, mx = l.bx + Math.sin(th) * L * .6, my = l.by - Math.cos(th) * L * .6;
           const c = crowd(mx, my, L * 1.1) + Math.abs(j) * .05 + hash(l.spc.id + ":" + j) * .45;   // emptier is better; slight pull toward the twig's line; a little chance
