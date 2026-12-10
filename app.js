@@ -1343,6 +1343,11 @@ function treeViz(host, tree, opt){
         for (let k = 0; k <= M; k++) { const s = k / M, u = 1 - s; pts.push({x: u * u * P.x + 2 * u * s * c.x + s * s * Q.x, y: u * u * P.y + 2 * u * s * c.y + s * s * Q.y, w: w0 + (w1 - w0) * Math.pow(s, .7)}); }
         strokes.push({pts, cls: "br-path", key, path}); const e = pts[M], f = pts[M - 1], el = Math.hypot(e.x - f.x, e.y - f.y) || 1; return [(e.x - f.x) / el, (e.y - f.y) / el];
       }
+      if (w0 <= wN(4) * 1.3) {   // thin twigs: a simple gentle curve that carries on from the branch they leave, then bends to their leaves
+        const L = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M = Math.max(4, Math.min(12, Math.round(L / 7))), c = {x: P.x + dirIn[0] * L * .32, y: P.y + dirIn[1] * L * .32}, pts = [];
+        for (let k = 0; k <= M; k++) { const s = k / M, u = 1 - s; pts.push({x: u * u * P.x + 2 * u * s * c.x + s * s * Q.x, y: u * u * P.y + 2 * u * s * c.y + s * s * Q.y, w: w0 + (w1 - w0) * s}); }
+        strokes.push({pts, cls: "br-path", key, path}); const e = pts[M], f = pts[M - 1], el = Math.hypot(e.x - f.x, e.y - f.y) || 1; return [(e.x - f.x) / el, (e.y - f.y) / el];
+      }
       const aP = P.a ?? Math.atan2(P.x, -P.y), rP = P.r ?? Math.hypot(P.x, P.y), aQ = Math.atan2(Q.x, -Q.y), rQ = Math.hypot(Q.x, Q.y);
       const L0 = Math.hypot(Q.x - P.x, Q.y - P.y) || 1, M0 = Math.max(5, Math.min(18, Math.round(L0 / 8))), pts = [];
       for (let k = 0; k <= M0; k++) { const s = k / M0, a = aP + (aQ - aP) * (1 - Math.pow(1 - s, 2.4)), r = rP + (rQ - rP) * s;
@@ -1377,12 +1382,18 @@ function treeViz(host, tree, opt){
       if (!items.length) return;
       if (items.length === 1) { const it = items[0];
         if (it.leaf) { let D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y);
-          const reach = Rx * (.14 + .1 * m);   // a lone leaf far from its fork moves in closer, rather than sitting at the end of a long bare shoot
+          const reach = Rx * (.09 + .06 * m);   // a lone leaf far from its fork moves in closer, rather than sitting at the end of a long bare shoot
           if (D > reach) { const S = {x: P.x + (it.pos.x - P.x) * reach / D, y: P.y + (it.pos.y - P.y) * reach / D}; leafAt.set(it.leaf, S); it.pos = S; D = reach; }
           if (D > TWIG * 1.6) { const f = (D - TWIG) / D, Q = {x: P.x + (it.pos.x - P.x) * f, y: P.y + (it.pos.y - P.y) * f}; twigTo(Q, it.leaf, curve(P, Q, dirIn, wN(1) * 1.3, wN(1), key, here), here, key); }
           else twigTo(P, it.leaf, dirIn, here, key);
           return; }
-        const k = it.node, w = wN(k.count), out = curve(P, it.pos, dirIn, Math.min(w * 1.25, wN(k.count + 1)), w * .9, k.syn || k.key, [...here, k.syn || k.key]);
+        const k = it.node, w = wN(k.count), D = Math.hypot(it.pos.x - P.x, it.pos.y - P.y), cap = Rx * (.08 + .06 * Math.sqrt(k.count) + .05 * m);
+        if (D > cap && k.count <= 8) {   // a small group far from its fork: bring its whole branch in closer instead of a long thin reach
+          const dx = (it.pos.x - P.x) * (cap / D - 1), dy = (it.pos.y - P.y) * (cap / D - 1);
+          (function shift(x){ const q = act.get(x); act.set(x, {...q, x: q.x + dx, y: q.y + dy, a: undefined, r: undefined});
+            x.sp.forEach(sp => { const L = leafAt.get(sp); leafAt.set(sp, {...L, x: L.x + dx, y: L.y + dy}); }); x.kids.forEach(shift); })(k);
+          it.pos = act.get(k); }
+        const out = curve(P, it.pos, dirIn, Math.min(w * 1.25, wN(k.count + 1)), w * .9, k.syn || k.key, [...here, k.syn || k.key]);
         return limbs(k, out, here, depth + (k.syn ? 0 : 1)); }
       let cx = 0, cy = 0, n = 0; items.forEach(it => { cx += it.pos.x * it.count; cy += it.pos.y * it.count; n += it.count; }); cx /= n; cy /= n;
       const D = Math.hypot(cx - P.x, cy - P.y), leavesOnly = items.every(it => it.leaf);
