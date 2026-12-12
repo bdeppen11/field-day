@@ -1335,18 +1335,18 @@ function treeViz(host, tree, opt){
       const u = Math.min(1, .5 * hash(owner.key + "d") + .5 * hash(spc.id + "r")), r = rOut(th) * Math.sqrt(SHELL * SHELL + (1 - SHELL * SHELL) * u);
       targets.push({spc, owner, line: lineOf.get(owner), x: r * Math.sin(th), y: -r * Math.cos(th)}); });
     let crownR = 1; targets.forEach(t => crownR = Math.max(crownR, Math.hypot(t.x, t.y)));
-    LEAF = Math.max(crownR * .012, Math.min(crownR * (.07 - .03 * m), Math.sqrt(Math.PI * crownR * crownR * (1 - SHELL * SHELL) * .55 / N)));
+    LEAF = Math.max(crownR * .007, Math.min(crownR * (.05 - .03 * m), Math.sqrt(Math.PI * crownR * crownR * (1 - SHELL * SHELL) * .3 / N)));   // small leaves: a grown tree's leaves are tiny next to the tree
     base = crownR * (.48 - .16 * m);   // young trees stand taller on a slimmer trunk
     const W0 = Rx * (.07 + .08 * m) * Math.min(1, Math.sqrt(N / 40));
     const TW = TWtop = Math.max(W0 * .95, crownR * (.065 + .075 * m) * Math.min(1, Math.pow(N / 40, .6)));   // trunk width at the top
     const wOfN = n => Math.max(.9, Math.min(TW * .85, W0 * Math.sqrt(n / N)));
     // 3) growth
     const D0 = Math.max(LEAF * .5, crownR / 55), L0 = crownR * .24, RATIO = .78, ALPHA = 18 * deg, UP = .1;
-    const chains = [], labelPos = new Map(), GC = D0 * 2.5, grid = new Map(), gk = (i, j) => i + "," + j;
+    const chains = [], labelPos = new Map(), GC = D0 * 1.1, grid = new Map(), gk = (i, j) => i + "," + j;
     const norm = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
     const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
     const angBetween = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])));
-    const addSeg = (ch, a, b) => { const r = Math.max(a.w, b.w) / 2 + D0;
+    const addSeg = (ch, a, b) => { const r = Math.max(a.w, b.w) / 2 + D0 * .6;
       for (let i = Math.floor((Math.min(a.x, b.x) - r) / GC); i <= Math.floor((Math.max(a.x, b.x) + r) / GC); i++)
         for (let j = Math.floor((Math.min(a.y, b.y) - r) / GC); j <= Math.floor((Math.max(a.y, b.y) + r) / GC); j++) { const k = gk(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ch, a, b}); } };
     const segD = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };
@@ -1372,8 +1372,10 @@ function treeViz(host, tree, opt){
         tip.T = [...kids][0]; tip.ch.T = tip.T; if (!labelPos.has(tip.T)) labelPos.set(tip.T, {x: tip.x, y: tip.y, dir: tip.dir}); } };
     const groupsOf = tip => { const i = lineOf.get(tip.T).length - 1, gs = new Map();
       tip.set.forEach(t => { const c = t.line[i + 1], k = c || "own:" + t.spc.id; if (!gs.has(k)) gs.set(k, []); gs.get(k).push(t); }); return [...gs.values()]; };
-    const step = (tip, dir, len) => { const w = wOfN(tip.set.length); dir = clampDir(tip.ch, dir);
-      let d = dir; for (const a of [0, 12, -12, 24, -24, 36, -36]) { const c = a ? clampDir(tip.ch, rot(dir, a * deg)) : dir;   // a small turn if that gets it clear; otherwise it goes on as planned
+    const step = (tip, dir, len) => { const w = wOfN(tip.set.length), ch = tip.ch, k = ch.pts.length;   // each branch wanders a little, and has its own slight curve
+      if (ch.bend == null) ch.bend = (hash(ch.id + "b") - .5) * 7 * deg;
+      dir = clampDir(tip.ch, rot(dir, ch.bend + (hash(ch.id + ":" + k) - .5) * 14 * deg));
+      let d = dir; for (const a of N > 3000 ? [0, 15, -15] : [0, 12, -12, 24, -24, 36, -36]) { const c = a ? clampDir(tip.ch, rot(dir, a * deg)) : dir;   // a small turn if that gets it clear; otherwise it goes on as planned
         if (clear(tip.ch, {x: tip.x + c[0] * len, y: tip.y + c[1] * len}, w) && clear(tip.ch, {x: tip.x + c[0] * len * .5, y: tip.y + c[1] * len * .5}, w)) { d = c; break; } }
       const p = {x: tip.x + d[0] * len, y: tip.y + d[1] * len, w}, last = tip.ch.pts[tip.ch.pts.length - 1];
       tip.ch.pts.push(p); addSeg(tip.ch, last, p); tip.x = p.x; tip.y = p.y; tip.dir = d; tip.since += len; tip.age = (tip.age || 0) + 1;
@@ -1396,14 +1398,18 @@ function treeViz(host, tree, opt){
       const next = [];
       for (const tip of tips) {
         // targets it has reached become leaves right here
-        const keep = []; tip.set.forEach(t => { if (Math.hypot(t.x - tip.x, t.y - tip.y) < D0 * .9 && tip.set.length > 1) attach(tip, t, tip, tip.dir); else keep.push(t); }); tip.set = keep;
+        // leaves are never strung along a branch: one it passes gets its own little twig (below). Only in very big trees, where
+        // the leaves are specks, do the ones it brushes past sit right on it (much faster)
+        if (N > 1500) { const keep = []; tip.set.forEach(t => { if (Math.hypot(t.x - tip.x, t.y - tip.y) < D0 * .9 && tip.set.length > 1) attach(tip, t, tip, tip.dir); else keep.push(t); }); tip.set = keep; }
         if (!tip.set.length) continue;
         if (tip.set.length > 1) {   // leaves it has grown past, or can't reach without bending over, get their own side twig from further back
-          const stay = [], out = new Map(); tip.set.forEach(t => { const u = norm(t.x - tip.x, t.y - tip.y);
-            if (angBetween(u, tip.dir) > 110 * deg || angBetween(clampDir(tip.ch, u), u) > 25 * deg) { const f = sideFrom(tip, t, Infinity) || sideFrom(tip, t, Infinity, true);
-              if (!f) { attach(tip, t, tip, tip.dir); return; }   /* nowhere better: the leaf sits right here */
-              if (f) { const k = f.from.id + ":" + Math.round(f.from.pts.indexOf(f.S) / 5); if (!out.has(k)) out.set(k, {f, set: []}); out.get(k).set.push(t); return; } }
-            stay.push(t); }); tip.set = stay;
+          // whole little groups (a genus, a family's few species) peel off together, so they end up as one small sprig, not a row of stalks
+          const stay = [], out = new Map(), byOwner = new Map(); tip.set.forEach(t => { if (!byOwner.has(t.owner)) byOwner.set(t.owner, []); byOwner.get(t.owner).push(t); });
+          byOwner.forEach(g => { let gx = 0, gy = 0; g.forEach(t => { gx += t.x; gy += t.y; }); const c = {x: gx / g.length, y: gy / g.length}, u = norm(c.x - tip.x, c.y - tip.y);
+            if (g.length < tip.set.length && (angBetween(u, tip.dir) > 110 * deg || angBetween(clampDir(tip.ch, u), u) > 25 * deg)) { const f = sideFrom(tip, c, Infinity) || sideFrom(tip, c, Infinity, true);
+              if (!f) { g.forEach(t => attach(tip, t, tip, tip.dir)); return; }   /* nowhere better: the leaves sit right here */
+              const k = f.from.id + ":" + Math.round(f.from.pts.indexOf(f.S) / 10) + ":" + (c.x < f.S.x ? "L" : "R"); if (!out.has(k)) out.set(k, {f, set: []}); out.get(k).set.push(...g); return; }
+            stay.push(...g); }); tip.set = stay;
           out.forEach(({f, set}) => sprout(tip, set, f.S, f.from, next));   // (neighbours share one side branch, which forks for them later)
           if (!tip.set.length) continue; }
         if (tip.age > 20 + 1.5 * crownR / D0) { tip.set.forEach(t => attach(tip, t, tip, tip.dir)); continue; }   // (a safety net: never wander; its leaves sit where it is)
@@ -1424,11 +1430,11 @@ function treeViz(host, tree, opt){
         // a tip that stops getting closer to its leaves (it can't head their way without bending over) hands them to side twigs
         if (R < (tip.bestR ?? Infinity) - D0 * .2) { tip.bestR = R; tip.stall = 0; } else if (++tip.stall > 5) {
           const out = new Map(); tip.set.forEach(t => { const f = sideFrom(tip, t, Infinity) || sideFrom(tip, t, Infinity, true); if (!f) { attach(tip, t, tip, tip.dir); return; }
-            const k = f.from.id + ":" + Math.round(f.from.pts.indexOf(f.S) / 5); if (!out.has(k)) out.set(k, {f, set: []}); out.get(k).set.push(t); });
+            const k = f.from.id + ":" + Math.round(f.from.pts.indexOf(f.S) / 10) + ":" + (t.x < f.S.x ? "L" : "R"); if (!out.has(k)) out.set(k, {f, set: []}); out.get(k).set.push(t); });
           out.forEach(({f, set}) => sprout(tip, set, f.S, f.from, next)); continue; }
         const ready = tip.since >= Math.max(D0 * 2.5, L0 * Math.pow(RATIO, tip.k)) || (tip.since >= D0 * 2.5 && (R < spread * 1.6 || angBetween(all, tip.dir) > 50 * deg));   // (rather than circle round)
         // where it would split: the groups, in order around the tip
-        const side = g => { const d = pull(tip, g); return Math.atan2(tip.dir[0] * d[1] - tip.dir[1] * d[0], tip.dir[0] * d[0] + tip.dir[1] * d[1]); };
+        const sideOf = new Map(gs.map((g, i) => { const d = dirs[i]; return [g, Math.atan2(tip.dir[0] * d[1] - tip.dir[1] * d[0], tip.dir[0] * d[0] + tip.dir[1] * d[1])]; })), side = g => sideOf.get(g);
         const sorted = gs.length > 1 ? gs.slice().sort((a, b) => side(a) - side(b)) : gs, n = tip.set.length;
         let cut = 1; { let acc = 0, best = -Infinity; const sv = sorted.map(side);   // split at the widest gap between neighbouring groups (sizes balanced a little)
           for (let i = 0; i < sorted.length - 1; i++) { acc += sorted[i].length; const sc = (sv[i + 1] - sv[i]) + .35 * Math.min(acc, n - acc) / n; if (sc > best) { best = sc; cut = i + 1; } } }
@@ -1440,7 +1446,7 @@ function treeViz(host, tree, opt){
           let dv = parts.map((p, i) => { const u = pull(tip, p); return tip.T === root ? u : i === big ? norm(u[0] + tip.dir[0] * .2, u[1] + tip.dir[1] * .2) : norm(u[0] + tip.dir[0] * .1, u[1] + tip.dir[1] * .1); });
           { // the smaller branch leaves at a clear angle (at least 25 degrees), the bigger one keeps closer to the old course
             const sm = 1 - big, sgn = Math.sign(dv[sm][0] * tip.dir[1] - dv[sm][1] * tip.dir[0]) || (sm ? -1 : 1);
-            const a = angBetween(dv[sm], tip.dir), want = Math.max(25 * deg, a); dv[sm] = rot(tip.dir, -sgn * want);
+            const a = angBetween(dv[sm], tip.dir), want = Math.max((22 + 20 * hash(tip.ch.id + "f")) * deg, a); dv[sm] = rot(tip.dir, -sgn * want);
             if (Math.sign(dv[sm][0] * tip.dir[1] - dv[sm][1] * tip.dir[0]) === Math.sign(dv[big][0] * tip.dir[1] - dv[big][1] * tip.dir[0]) && angBetween(dv[sm], dv[big]) < 25 * deg) dv[big] = tip.dir;
           }
           parts.forEach((p, i) => {
