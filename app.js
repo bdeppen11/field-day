@@ -1311,13 +1311,14 @@ function treeViz(host, tree, opt){
     // forks is ~78% as long as the one before; thickness follows the leaves carried (area = number of species, da Vinci's rule);
     // tips lean a little toward the light; a step that would touch another branch turns aside.
     // 2) targets: every species gets a spot in the outer shell of the crown, in tree order
-    const Rx = 400 + 120 * m, Ry = 420, Cy = -Ry * .88, AM = (80 + 22 * m) * deg, SHELL = .62;
+    const Rx = 400 + 120 * m, Ry = 420, Cy = -Ry * .88, AM = (80 + 22 * m) * deg, SHELL = .3;   // leaves fill the whole crown, from near the trunk out to the edge
     const rOut = th => { const a = Math.sin(th) / Rx, b = -Math.cos(th) / Ry, c = -Cy / Ry, A2 = a * a + b * b;   // the crown's edge, seen from the trunk top
       return (-b * c + Math.sqrt(Math.max(0, b * b * c * c - A2 * (c * c - 1)))) / A2; };
     let slot = 0; const order = [];
     (function lay(d, depth){
       const items = [...d.kids, ...d.sp.map(s => ({leaf: s, count: 1}))].sort((a, b) => b.count - a.count);
       const arr = []; items.forEach((it, i) => i % 2 ? arr.push(it) : arr.unshift(it));
+      if (depth % 2) arr.reverse();   // smaller groups go to alternate sides at each level, so a limb branches both ways
       arr.forEach((it, i) => { if (i) slot += Math.max(0, .5 - .12 * depth) * (it.leaf && arr[i - 1].leaf ? .2 : 1);
         if (it.leaf) order.push([it.leaf, slot++, d]); else lay(it, depth + 1); });
     })(root, 0);
@@ -1355,7 +1356,13 @@ function treeViz(host, tree, opt){
       for (let c = ch, i = 0; c && c.parent && i < 5; c = c.parent, i++) { if (o === c.parent && near(p, c.pts[0])) return true; if (o.parent === c.parent && near(p, o.pts[0])) return true; } return false; };
     const clear = (ch, p, w) => { for (const s of grid.get(gk(Math.floor(p.x / GC), Math.floor(p.y / GC))) || []) {
       if (kin(ch, s.ch, p)) continue; if (segD(p, s.a, s.b) < (w + Math.max(s.a.w, s.b.w)) / 2 + Math.max(1, D0 * .2)) return false; } return true; };
-    const newChain = (parent, T, p) => { const ch = {id: chains.length, parent, T, pts: [p], leaves: 0}; chains.push(ch); return ch; };
+    const newChain = (parent, T, p) => { const ch = {id: chains.length, parent, T, pts: [p], leaves: 0, side: 0}; chains.push(ch); return ch; };
+    // a branch never bends back over: once it leans to one side it can't cross the vertical (beyond a few degrees), and it never
+    // points more than a little below level
+    const headOf = d => Math.atan2(d[0], -d[1]);
+    const clampDir = (ch, d) => { let a = headOf(d), lo = -103 * deg, hi = 103 * deg;
+      if (ch.side > 0) lo = -15 * deg; if (ch.side < 0) hi = 15 * deg;
+      if (a >= lo && a <= hi) return d; a = Math.max(lo, Math.min(hi, a)); return [Math.sin(a), -Math.cos(a)]; };
     const attach = (tip, t, p, dir) => { leafEls.push({spc: t.spc, path: keyPath.get(t.owner), done: true, bx: p.x, by: p.y, tw: Math.atan2(dir[0], -dir[1]), sc: .85 + hash(t.spc.id + "z") * .3, chain: tip.ch}); tip.ch.leaves++; };
     // which way does a group of targets lie, as seen from the tip (the average of the directions to each)
     const pull = (tip, set) => { let x = 0, y = 0; set.forEach(t => { const [ux, uy] = norm(t.x - tip.x, t.y - tip.y); x += ux; y += uy; }); return norm(x, y); };
@@ -1365,11 +1372,23 @@ function treeViz(host, tree, opt){
         tip.T = [...kids][0]; tip.ch.T = tip.T; if (!labelPos.has(tip.T)) labelPos.set(tip.T, {x: tip.x, y: tip.y, dir: tip.dir}); } };
     const groupsOf = tip => { const i = lineOf.get(tip.T).length - 1, gs = new Map();
       tip.set.forEach(t => { const c = t.line[i + 1], k = c || "own:" + t.spc.id; if (!gs.has(k)) gs.set(k, []); gs.get(k).push(t); }); return [...gs.values()]; };
-    const step = (tip, dir, len) => { const w = wOfN(tip.set.length);
-      let d = dir; for (const a of [0, 12, -12, 24, -24, 36, -36]) { const c = a ? rot(dir, a * deg) : dir;   // a small turn if that gets it clear; otherwise it goes on as planned
+    const step = (tip, dir, len) => { const w = wOfN(tip.set.length); dir = clampDir(tip.ch, dir);
+      let d = dir; for (const a of [0, 12, -12, 24, -24, 36, -36]) { const c = a ? clampDir(tip.ch, rot(dir, a * deg)) : dir;   // a small turn if that gets it clear; otherwise it goes on as planned
         if (clear(tip.ch, {x: tip.x + c[0] * len, y: tip.y + c[1] * len}, w) && clear(tip.ch, {x: tip.x + c[0] * len * .5, y: tip.y + c[1] * len * .5}, w)) { d = c; break; } }
       const p = {x: tip.x + d[0] * len, y: tip.y + d[1] * len, w}, last = tip.ch.pts[tip.ch.pts.length - 1];
-      tip.ch.pts.push(p); addSeg(tip.ch, last, p); tip.x = p.x; tip.y = p.y; tip.dir = d; tip.since += len; tip.age = (tip.age || 0) + 1; };
+      tip.ch.pts.push(p); addSeg(tip.ch, last, p); tip.x = p.x; tip.y = p.y; tip.dir = d; tip.since += len; tip.age = (tip.age || 0) + 1;
+      if (!tip.ch.side && Math.abs(headOf(d)) > 45 * deg) tip.ch.side = Math.sign(headOf(d)); };
+    // the best place for a side twig to a leaf: the nearest point on this branch or any it grew from, from which the twig
+    // can head to the leaf without bending over
+    const sideFrom = (tip, t, limit, loose) => { let S = null, from = null, best = limit * 1.6;
+      for (let c = tip.ch, lv = 0; c; c = c.parent, lv++) (lv ? c.pts : c.pts.slice(0, -2)).forEach(q => { const dd = Math.hypot(t.x - q.x, t.y - q.y); if (dd >= best) return;
+        const v = norm(t.x - q.x, t.y - q.y), h = Math.abs(headOf(v)), sc = dd * (1 + .5 * Math.max(0, h - 70 * deg) / (30 * deg));   // (prefers a twig that angles upward from lower down)
+        if (h <= (loose ? 103 : 95) * deg && q.y < -TW * .3 && sc < best) { best = sc; S = q; from = c; } });   // (not off the bare trunk, if it can help it)
+      return S ? {S, from} : null; };
+    const sprout = (tip, set, S, from, next) => { const Lm = crownR * .17;   // a side twig stays short: its leaves come in toward the branch if need be
+      set.forEach(t => { const dd = Math.hypot(t.x - S.x, t.y - S.y); if (dd > Lm) { t.x = S.x + (t.x - S.x) * Lm / dd; t.y = S.y + (t.y - S.y) * Lm / dd; } });
+      let mx = 0, my = 0; set.forEach(t => { mx += t.x; my += t.y; }); const v = norm(mx / set.length - S.x, my / set.length - S.y), nt = {x: S.x, y: S.y, dir: v, T: tip.T, set, k: tip.k + 1, since: 0};
+      nt.ch = newChain(from, tip.T, {x: S.x, y: S.y, w: wOfN(set.length)}); if (Math.abs(headOf(v)) > 45 * deg) nt.ch.side = Math.sign(headOf(v)); descend(nt); next.push(nt); };
     let tips = [{x: 0, y: 0, dir: [0, -1], T: root, set: targets.slice(), k: 0, since: Infinity}];
     tips[0].ch = newChain(null, root, {x: 0, y: TW * .4, w: TW * .8}); tips[0].ch.pts.push({x: 0, y: 0, w: wOfN(N)});
     descend(tips[0]);
@@ -1379,20 +1398,34 @@ function treeViz(host, tree, opt){
         // targets it has reached become leaves right here
         const keep = []; tip.set.forEach(t => { if (Math.hypot(t.x - tip.x, t.y - tip.y) < D0 * .9 && tip.set.length > 1) attach(tip, t, tip, tip.dir); else keep.push(t); }); tip.set = keep;
         if (!tip.set.length) continue;
-        if (tip.age > 40 + 3 * crownR / D0) { tip.set.forEach(t => { const p = {x: t.x, y: t.y, w: wOfN(1)}; tip.ch.pts.push(p); attach(tip, t, p, norm(t.x - tip.x, t.y - tip.y)); }); continue; }   // (a safety net: never wander)
+        if (tip.set.length > 1) {   // leaves it has grown past, or can't reach without bending over, get their own side twig from further back
+          const stay = [], out = new Map(); tip.set.forEach(t => { const u = norm(t.x - tip.x, t.y - tip.y);
+            if (angBetween(u, tip.dir) > 110 * deg || angBetween(clampDir(tip.ch, u), u) > 25 * deg) { const f = sideFrom(tip, t, Infinity) || sideFrom(tip, t, Infinity, true);
+              if (!f) { attach(tip, t, tip, tip.dir); return; }   /* nowhere better: the leaf sits right here */
+              if (f) { const k = f.from.id + ":" + Math.round(f.from.pts.indexOf(f.S) / 5); if (!out.has(k)) out.set(k, {f, set: []}); out.get(k).set.push(t); return; } }
+            stay.push(t); }); tip.set = stay;
+          out.forEach(({f, set}) => sprout(tip, set, f.S, f.from, next));   // (neighbours share one side branch, which forks for them later)
+          if (!tip.set.length) continue; }
+        if (tip.age > 20 + 1.5 * crownR / D0) { tip.set.forEach(t => attach(tip, t, tip, tip.dir)); continue; }   // (a safety net: never wander; its leaves sit where it is)
         if (tip.set.length === 1) {   // a single species: a twig straight to it
           const t = tip.set[0], d = Math.hypot(t.x - tip.x, t.y - tip.y), u = norm(t.x - tip.x, t.y - tip.y);
           if (d <= D0 * 1.3) { const p = {x: t.x, y: t.y, w: wOfN(1)}, last = tip.ch.pts[tip.ch.pts.length - 1]; tip.ch.pts.push(p); addSeg(tip.ch, last, p); attach(tip, t, p, u); continue; }
-          if (angBetween(u, tip.dir) > 100 * deg) {   // its leaf is behind it: a side twig from further back instead of a hook
-            let S = null, from = null, best = d * .7;
-            for (let c = tip.ch, lv = 0; c && lv < 3; c = c.parent, lv++) (lv ? c.pts : c.pts.slice(0, -2)).forEach(q => { const dd = Math.hypot(t.x - q.x, t.y - q.y); if (dd < best) { best = dd; S = q; from = c; } });
-            if (S) { const ch = newChain(from, tip.T, {x: S.x, y: S.y, w: wOfN(1)}); tip.ch = ch; tip.x = S.x; tip.y = S.y; tip.dir = norm(t.x - S.x, t.y - S.y); next.push(tip); continue; } }
+          if (angBetween(u, tip.dir) > 100 * deg || angBetween(clampDir(tip.ch, u), u) > 15 * deg) {   // its leaf is behind it (or the way there bends too far): a side twig from further back
+            const f = sideFrom(tip, t, d * .9) || sideFrom(tip, t, d * .9, true);
+            if (!f && angBetween(clampDir(tip.ch, u), u) > 15 * deg) { attach(tip, t, tip, tip.dir); continue; }   // (can't get there without bending over: the leaf sits here)
+            if (f) { const ch = newChain(f.from, tip.T, {x: f.S.x, y: f.S.y, w: wOfN(1)}); tip.ch = ch; tip.x = f.S.x; tip.y = f.S.y; tip.dir = norm(t.x - f.S.x, t.y - f.S.y);
+              if (Math.abs(headOf(tip.dir)) > 45 * deg) ch.side = Math.sign(headOf(tip.dir)); next.push(tip); continue; } }
           step(tip, angBetween(u, tip.dir) > 50 * deg ? u : norm(u[0] * 2.5 + tip.dir[0] * .5, u[1] * 2.5 + tip.dir[1] * .5), Math.min(D0, d * .6)); next.push(tip); continue; }   // (straight for it if it lies well off to the side: no hooks)
         descend(tip);
         const gs = groupsOf(tip), all = pull(tip, tip.set);
         let cx = 0, cy = 0; tip.set.forEach(t => { cx += t.x; cy += t.y; }); cx /= tip.set.length; cy /= tip.set.length;
         let spread = 0; tip.set.forEach(t => spread += Math.hypot(t.x - cx, t.y - cy)); spread /= tip.set.length;
         const R = Math.hypot(cx - tip.x, cy - tip.y), dirs = gs.map(g => pull(tip, g)), wide = Math.max(...dirs.map(d => angBetween(d, all)));
+        // a tip that stops getting closer to its leaves (it can't head their way without bending over) hands them to side twigs
+        if (R < (tip.bestR ?? Infinity) - D0 * .2) { tip.bestR = R; tip.stall = 0; } else if (++tip.stall > 5) {
+          const out = new Map(); tip.set.forEach(t => { const f = sideFrom(tip, t, Infinity) || sideFrom(tip, t, Infinity, true); if (!f) { attach(tip, t, tip, tip.dir); return; }
+            const k = f.from.id + ":" + Math.round(f.from.pts.indexOf(f.S) / 5); if (!out.has(k)) out.set(k, {f, set: []}); out.get(k).set.push(t); });
+          out.forEach(({f, set}) => sprout(tip, set, f.S, f.from, next)); continue; }
         const ready = tip.since >= Math.max(D0 * 2.5, L0 * Math.pow(RATIO, tip.k)) || (tip.since >= D0 * 2.5 && (R < spread * 1.6 || angBetween(all, tip.dir) > 50 * deg));   // (rather than circle round)
         // where it would split: the groups, in order around the tip
         const side = g => { const d = pull(tip, g); return Math.atan2(tip.dir[0] * d[1] - tip.dir[1] * d[0], tip.dir[0] * d[0] + tip.dir[1] * d[1]); };
@@ -1404,7 +1437,7 @@ function treeViz(host, tree, opt){
         const split = gs.length > 1 ? angBetween(pull(tip, parts[0]), pull(tip, parts[1])) : 0;
         if (gs.length > 1 && (ready || split > 90 * deg) && (split > ALPHA * 1.3 || R < spread * .9)) {   // (groups pulling opposite ways split at once)
           const big = parts[0].length >= parts[1].length ? 0 : 1;
-          let dv = parts.map((p, i) => { const u = pull(tip, p); return i === big ? norm(u[0] + tip.dir[0] * .8, u[1] + tip.dir[1] * .8) : norm(u[0] + tip.dir[0] * .1, u[1] + tip.dir[1] * .1); });
+          let dv = parts.map((p, i) => { const u = pull(tip, p); return tip.T === root ? u : i === big ? norm(u[0] + tip.dir[0] * .2, u[1] + tip.dir[1] * .2) : norm(u[0] + tip.dir[0] * .1, u[1] + tip.dir[1] * .1); });
           { // the smaller branch leaves at a clear angle (at least 25 degrees), the bigger one keeps closer to the old course
             const sm = 1 - big, sgn = Math.sign(dv[sm][0] * tip.dir[1] - dv[sm][1] * tip.dir[0]) || (sm ? -1 : 1);
             const a = angBetween(dv[sm], tip.dir), want = Math.max(25 * deg, a); dv[sm] = rot(tip.dir, -sgn * want);
@@ -1421,19 +1454,19 @@ function treeViz(host, tree, opt){
               if (Rp > Lm) { let nx = S.x + d[0] * Lm, ny = S.y + d[1] * Lm; const th = Math.atan2(nx, -ny), ro = rOut(th) * .97, rn = Math.hypot(nx, ny);
                 if (rn > ro) { nx *= ro / rn; ny *= ro / rn; }   /* never outside the crown */ p.forEach(t => { t.x = nx + (t.x - px) * .5; t.y = ny + (t.y - py) * .5; }); } }
             const nt = {x: S.x, y: S.y, dir: d, T: tip.T, set: p, k: tip.k + 1, since: 0};
-            nt.ch = newChain(from, tip.T, {x: S.x, y: S.y, w: wOfN(p.length)}); descend(nt);
+            nt.ch = newChain(from, tip.T, {x: S.x, y: S.y, w: wOfN(p.length)}); if (Math.abs(headOf(d)) > 45 * deg) nt.ch.side = Math.sign(headOf(d)); descend(nt);
             if (nt.set.length > 1 || Math.hypot(nt.set[0].x - nt.x, nt.set[0].y - nt.y) > D0 * 1.3) step(nt, d, D0 * .8); next.push(nt); });
           continue;
         }
         // keep growing: toward its groups, carrying on from its old course, leaning a little toward the light
-        let v = norm(all[0] + tip.dir[0] * .9, all[1] + tip.dir[1] * .9 - UP * Math.max(0, -all[1]));   // (no lean when its leaves lie below it)
+        let v = norm(all[0] + tip.dir[0] * .45, all[1] + tip.dir[1] * .45 - UP * Math.max(0, -all[1]));   // (no lean when its leaves lie below it)
         { const lim = angBetween(all, tip.dir) > 75 * deg ? 75 * deg : 28 * deg;   // gentle turns; but a tip whose leaves are behind it turns at once rather than circling
           if (angBetween(v, tip.dir) > lim) { const s = Math.sign(v[0] * tip.dir[1] - v[1] * tip.dir[0]); v = rot(tip.dir, -s * lim); } }
         step(tip, v, Math.max(D0 * .3, Math.min(D0, R * .4))); next.push(tip);
       }
       tips = next;
     }
-    tips.forEach(tip => tip.set.forEach(t => { const p = {x: t.x, y: t.y, w: wOfN(1)}; tip.ch.pts.push(p); attach(tip, t, p, norm(t.x - tip.x, t.y - tip.y)); }));
+    tips.forEach(tip => tip.set.forEach(t => attach(tip, t, tip, tip.dir)));
     // last check: a twig to a single leaf that still runs into another branch is re-grown from another point along the branch it
     // comes off (or shortened, its leaf moving in a little)
     { const hasKid = new Set(chains.map(c => c.parent)), lineClear = (ch, a, b, w) => { const L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(2, Math.ceil(L / (D0 * .5)));
