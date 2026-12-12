@@ -1131,11 +1131,11 @@ function treeViz(host, tree, opt){
   // so as the tree grows its leaves get smaller relative to it, leaving room for thousands of species (zoom in to see them).
   const N = root.count, stage = N < 8 ? "sprout" : "tree", g = Math.min(1, Math.log10(Math.max(1, N)) / Math.log10(400));
   // how grown-up a full tree is: 0 = juvenile (40 species), ~.2 = young tree (~150), ~.5 = maturing (~1,000), 1 = old oak (20,000, about the biggest life list on iNaturalist)
-  const m = stage === "tree" ? Math.min(1, Math.max(0, Math.log(N / 40) / Math.log(20000 / 40))) : 0; let TWtop = 0;
+  let treeInfo = null; const m = stage === "tree" ? Math.min(1, Math.max(0, Math.log(N / 40) / Math.log(20000 / 40))) : 0; let TWtop = 0;
   let LEAF = 17 + 9 * (1 - g);                                              // leaf length (layout units)
   const lenOf = n => 24 + 46 * Math.sqrt(n);                                // branch length from its number of leaves
   const wOf = n => 3 + 3.9 * Math.pow(n, .45);                                // branch thickness from its number of leaves
-  const strokes = [], leafEls = [], labels = [], bark = [], boxes = new Map();
+  const strokes = [], leafEls = [], labels = [], bark = [], barkOf = {}, boxes = new Map();
   const grow = (keys, x, y) => keys.forEach(id => { const b = boxes.get(String(id)) || [Infinity, Infinity, -Infinity, -Infinity];
     boxes.set(String(id), [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]); });
   const dirV = th => [Math.sin(th), -Math.cos(th)];
@@ -1304,113 +1304,163 @@ function treeViz(host, tree, opt){
       }
     };
     genusSplit(root);
-    // The whole crown is laid out in polar coordinates around the top of the trunk. Every group owns its own wedge (a slice of
-    // angle), the wedges of different groups never overlap, and every branch stays inside its own wedge once it has left its fork.
-    // That's what guarantees that no two branches ever cross: siblings fan apart right after their fork, then grow straight out.
-    // 2) every species gets a spot in the crown, in tree order. Groups sit side by side with only small gaps, and each little
-    //    group shares a depth in the crown (with some scatter), so foliage fills the whole crown evenly instead of forming clumps.
-    const Rx = 400 + 120 * m, Ry = 420, Cx = 0, Cy = -Ry * .88, AM = (76 + 20 * m) * deg, rhoMin = .4;   // young trees: narrower, more upright crowns
+    // The tree GROWS toward its leaves, the way real trees fill their crowns. Every species is a target out in the crown's outer
+    // shell (related species side by side). A growing tip carries a set of targets and heads for them; when the groups it
+    // carries start pulling in different directions (and it has grown far enough since its last fork), it forks in two.
+    // Rules: the bigger branch of a fork barely changes course and the smaller one leaves at a wider angle; each stretch between
+    // forks is ~78% as long as the one before; thickness follows the leaves carried (area = number of species, da Vinci's rule);
+    // tips lean a little toward the light; a step that would touch another branch turns aside.
+    // 2) targets: every species gets a spot in the outer shell of the crown, in tree order
+    const Rx = 400 + 120 * m, Ry = 420, Cy = -Ry * .88, AM = (80 + 22 * m) * deg, SHELL = .62;
     const rOut = th => { const a = Math.sin(th) / Rx, b = -Math.cos(th) / Ry, c = -Cy / Ry, A2 = a * a + b * b;   // the crown's edge, seen from the trunk top
       return (-b * c + Math.sqrt(Math.max(0, b * b * c * c - A2 * (c * c - 1)))) / A2; };
     let slot = 0; const order = [];
     (function lay(d, depth){
       const items = [...d.kids, ...d.sp.map(s => ({leaf: s, count: 1}))].sort((a, b) => b.count - a.count);
       const arr = []; items.forEach((it, i) => i % 2 ? arr.push(it) : arr.unshift(it));
-      d._items = arr;
       arr.forEach((it, i) => { if (i) slot += Math.max(0, .5 - .12 * depth) * (it.leaf && arr[i - 1].leaf ? .2 : 1);
         if (it.leaf) order.push([it.leaf, slot++, d]); else lay(it, depth + 1); });
     })(root, 0);
-    // angle from a slot: wide parts of the crown (straight up) get more slots than its narrow sides, so leaves spread evenly by area
-    const TK = 720, cum = [0];
+    const TK = 720, cum = [0];   // wide parts of the crown get more room than its narrow sides, so leaves spread evenly by area
     for (let k = 1; k <= TK; k++) { const th = -AM + 2 * AM * (k - .5) / TK; cum.push(cum[k - 1] + rOut(th) * rOut(th)); }
     const thAt = f => { const t = Math.max(0, Math.min(1, f)) * cum[TK]; let lo = 0, hi = TK; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] < t) lo = mid; else hi = mid; }
       const fr = (t - cum[lo]) / ((cum[hi] - cum[lo]) || 1); return -AM + 2 * AM * (lo + fr) / TK; };
-    const S = Math.max(1, slot), LP = new Map();
+    // each group's chain of ancestors (for paths, and to know which way a species lies from any group above it)
+    const parentOf = new Map(), lineOf = new Map(), keyPath = new Map(), skey = d => String(d.syn || d.key);
+    (function walk(d, line, kp){ const l2 = [...line, d], k2 = [...kp, skey(d), ...(d.alias || []).map(String)]; lineOf.set(d, l2); keyPath.set(d, k2);
+      d.kids.forEach(k => { parentOf.set(k, d); walk(k, l2, k2); }); })(root, [], []);
+    const S = Math.max(1, slot), targets = [];
     order.forEach(([spc, s, owner]) => { const th = thAt((s + .5) / S);
-      const u = Math.min(1, .55 * hash(owner.key + "d") + .45 * hash(spc.id + "r") + .1), rho = Math.sqrt(rhoMin * rhoMin + (1 - rhoMin * rhoMin) * u);   // spread evenly over the crown's area; a small group shares a depth
-      LP.set(spc, {leaf: spc, n: 1, th, t0: thAt(s / S), t1: thAt((s + 1) / S), r: rOut(th) * rho, u0: u}); });
-    let crownR = 1; LP.forEach(p => crownR = Math.max(crownR, p.r));
-    LEAF = Math.max(crownR * .012, Math.min(crownR * (.07 - .03 * m), Math.sqrt(Math.PI * crownR * crownR * .35 / N)));
-    // 3) the branching plan: each group splits its contents (subgroups and its own species, in crown order) in two again and
-    //    again, so every fork is a simple two-way split, and a group spreads out early instead of sending a bundle of shoots
-    const W0 = Rx * (.07 + .08 * m) * Math.min(1, Math.sqrt(N / 40)), wN = n => Math.max(1.2, W0 * Math.sqrt(n / N)), A0 = Math.max(1, root.age);
-    const SMALL = 1 + .5 * Math.max(0, 1 - N / 60), reachOf = n => Rx * (.045 + .035 * Math.sqrt(n)) * SMALL;   // small trees may reach a little further per leaf
-    const stats = g => { if (g.leaf) return g; g.kids.forEach(stats);
-      g.n = 0; g.t0 = Infinity; g.t1 = -Infinity; g.rMin = Infinity; let sr = 0;
-      (function acc(x){ if (x.leaf) { g.n++; g.t0 = Math.min(g.t0, x.t0); g.t1 = Math.max(g.t1, x.t1); g.rMin = Math.min(g.rMin, x.r); sr += x.r; } else x.kids.forEach(acc); })(g);
-      g.rMean = sr / g.n; g.th = (g.t0 + g.t1) / 2; g.h = 1 + Math.max(0, ...g.kids.map(k => k.leaf ? 0 : k.h)); return g; };
-    const bin = list => { if (list.length <= 2) return list;
-      const tot = list.reduce((t, x) => t + x.n, 0); let acc = 0, cut = 1;
-      for (let i = 0; i < list.length - 1; i++) { acc += list[i].n; cut = i + 1; if (acc >= tot / 2) break; }
-      const part = L => L.length === 1 ? L[0] : stats({inter: true, kids: bin(L)});
-      return [part(list.slice(0, cut)), part(list.slice(cut))]; };
-    // the extra two-way forks made earlier (to order big splits by age) are opened up again here, so a group's contents are
-    // re-split into balanced halves: a lineage doesn't become one long spine with small groups peeling off it one by one
-    const flat = d => d._items.flatMap(it => !it.leaf && it.rank === "fork" ? flat(it) : [it]);
-    const mk = d => { const items = flat(d).map(it => it.leaf ? LP.get(it.leaf) : mk(it)); items.forEach(x => { if (!x.leaf) stats(x); else x.n = 1; });
-      return stats({d, kids: bin(items)}); };
-    const G = mk(root);
-    // 4) where each fork sits: between its parent fork and its leaves (old splits nearer the trunk, recent ones out in the crown),
-    //    always further out than its parent. A small group sits close to its leaves, and no leaf hangs on a long bare stalk.
-    const Dmin = Ry * .045, minStalk = LEAF * .55, maxStalk = Rx * .09 * SMALL;
-    // a fork must sit far enough inside the crown that its branches can fan out to their own directions gently (no sharp
-    // sideways turns far out in the crown): the wider they must spread, the closer to the trunk the fork sits
-    const KT = 1.5, spreadOf = g => Math.max(0, ...g.kids.map(c => Math.abs(c.th - g.th)));
-    (function place(g, rp, rLow){
-      if (g === G) g.r = 0;
-      else {
-        let r = rp + (g.rMin - minStalk - rp) / g.h;   // forks spaced evenly from the trunk out to the leaves: no long bare runs
-        if (g.n <= 8) r = Math.max(r, g.rMean - reachOf(g.n));
-        r = Math.min(r, g.rMin - minStalk, (Math.min(...g.kids.map(c => c.leaf ? c.r : c.rMin)) - minStalk) / (1 + KT * spreadOf(g)));
-        g.r = Math.max(r, rLow, rp + (rp ? Dmin : Ry * .14));
-      }
-      const low = g === G ? 0 : Math.min(g.r * (1 + KT * spreadOf(g)), Math.min(...g.kids.map(c => c.leaf ? c.r : c.rMin)) - minStalk);   // never pushes anything past where it would be anyway
-      g.kids.forEach(c => { if (c.leaf) { c.r = Math.max(g.r + minStalk, low, Math.min(c.r, g.r + maxStalk)); return; }
-        const ex = c.rMean - g.r - reachOf(c.n) * 3;   // a lone species or pair far out from its fork moves in (no long bare stalks)
-        if (c.n <= 2 && ex > 0) { (function sh(x){ if (x.leaf) x.r = Math.max(g.r + minStalk * 2, Math.min(x.r, rOut(x.th) * rhoMin), x.r - ex); else x.kids.forEach(sh); })(c); stats(c); }
-        place(c, g.r, low); });
-      // how quickly each branch swings to its own direction: gently, but it must clear its sibling's wedge before reaching the
-      // sibling's own fork (the two always leave to opposite sides, so they can't cross each other)
-      g.kids.forEach(c => { let D = Math.min(.7 * (c.r - g.r), Dmin * .5 + 2.2 * g.r * Math.abs(c.th - g.th));   // each leaves its fork at a clear angle (~40°), so the two never run side by side
-        g.kids.forEach(o => { if (o === c) return;
-          const b = c.th < o.th ? c.t1 : c.t0, f = (g.th - b) / ((g.th - c.th) || 1e-9);
-          if (f > 0 && f < 1) D = Math.min(D, .6 * (o.r - g.r) / (1 - Math.sqrt(1 - f))); });
-        c.D = Math.max(1, D); });
-    })(G, 0, 0, 0);
-    crownR = 1; LP.forEach(p => crownR = Math.max(crownR, p.r));
+      const u = Math.min(1, .5 * hash(owner.key + "d") + .5 * hash(spc.id + "r")), r = rOut(th) * Math.sqrt(SHELL * SHELL + (1 - SHELL * SHELL) * u);
+      targets.push({spc, owner, line: lineOf.get(owner), x: r * Math.sin(th), y: -r * Math.cos(th)}); });
+    let crownR = 1; targets.forEach(t => crownR = Math.max(crownR, Math.hypot(t.x, t.y)));
+    LEAF = Math.max(crownR * .012, Math.min(crownR * (.07 - .03 * m), Math.sqrt(Math.PI * crownR * crownR * (1 - SHELL * SHELL) * .55 / N)));
     base = crownR * (.48 - .16 * m);   // young trees stand taller on a slimmer trunk
+    const W0 = Rx * (.07 + .08 * m) * Math.min(1, Math.sqrt(N / 40));
     const TW = TWtop = Math.max(W0 * .95, crownR * (.065 + .075 * m) * Math.min(1, Math.pow(N / 40, .6)));   // trunk width at the top
-    // 5) thickness: from how many species a branch carries, but never wider than its wedge allows, so neighbors keep a gap
-    //    (branches thin out toward the crown's edge to make room)
-    G.w = TW * .8;
-    (function widths(g){
-      g.kids.forEach(c => { const rRoom = g === G ? c.r : g.r + c.D;
-        c.w = Math.max(.8, Math.min(wN(c.n) * (c.leaf ? .8 : 1), g.w, .42 * rRoom * (c.t1 - c.t0)));
-        if (!c.leaf) widths(c); });
-    })(G);
-    // 6) draw. A branch leaves its fork heading along the parent, swings to its own direction within a short distance (all
-    //    siblings swing over the same distance, so they keep their order and can't cross), then grows straight outward
-    const P = (r, th) => ({x: r * Math.sin(th), y: -r * Math.cos(th)});
-    const polar = (rp, thp, rc, thc, D, w0, w1) => { const L = rc - rp, M = Math.max(5, Math.min(22, Math.round(L / 7))), pts = [];
-      for (let k = 0; k <= M; k++) { const s = k / M, r = rp + L * s, x = Math.min(1, (r - rp) / D), th = thp + (thc - thp) * (1 - (1 - x) * (1 - x));
-        pts.push({...P(r, th), w: w0 + (w1 - w0) * Math.pow(s, .8)}); } return pts; };
-    const free = (P0, Q, w0, w1) => { const L = Math.hypot(Q.x - P0.x, Q.y - P0.y) || 1, M = Math.max(8, Math.min(20, Math.round(L / 8))), pts = [];
-      const c = {x: P0.x + (Q.x - P0.x) * .15, y: Math.min(P0.y, Q.y) + (P0.y - Math.min(P0.y, Q.y)) * .35 - L * .12};
-      for (let k = 0; k <= M; k++) { const s = k / M, u = 1 - s; pts.push({x: u * u * P0.x + 2 * u * s * c.x + s * s * Q.x, y: u * u * P0.y + 2 * u * s * c.y + s * s * Q.y, w: w0 + (w1 - w0) * Math.pow(s, .7)}); }
-      return pts; };
-    const rk = G.kids.length;
-    (function draw(g, path, depth){
-      const here = g.d ? [...path, g.d.syn || g.d.key, ...(g.d.alias || [])] : path, key = here[here.length - 1], at = P(g.r, g.th);
-      if (g.d) { grow(here, at.x, at.y); if (g !== G && !g.d.syn && g.d.label && depth <= 3) labelAt(g.d, at, Math.atan2(at.x - Cx, 1), depth); }
-      g.kids.forEach((c, i) => {
-        const ck = c.leaf ? key : c.d ? c.d.syn || c.d.key : key, cpath = c.leaf || !c.d ? here : [...here, ck], Q = P(c.r, c.th);
-        const w1 = c.leaf ? c.w * .75 : c.w, pts = g === G ? free({x: (-.5 + (i + .5) / rk) * TW * .78, y: TW * .5}, Q, TW * .78 / rk * 1.28, w1)
-                                                          : polar(g.r, g.th, c.r, c.th, c.D, Math.min(g.w, c.w * 1.15), w1);
-        strokes.push({pts, cls: "br-path", key: ck, path: cpath});
-        if (c.leaf) leafEls.push({spc: c.leaf, path: here, done: true, bx: Q.x, by: Q.y, tw: c.th, sc: .85 + hash(c.leaf.id + "z") * .3});
-        else draw(c, here, depth + (c.d && !c.d.syn ? 1 : 0));
-      });
-    })(G, [], 0);
+    const wOfN = n => Math.max(.9, Math.min(TW * .85, W0 * Math.sqrt(n / N)));
+    // 3) growth
+    const D0 = Math.max(LEAF * .5, crownR / 55), L0 = crownR * .24, RATIO = .78, ALPHA = 18 * deg, UP = .1;
+    const chains = [], labelPos = new Map(), GC = D0 * 2.5, grid = new Map(), gk = (i, j) => i + "," + j;
+    const norm = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+    const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
+    const angBetween = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1])));
+    const addSeg = (ch, a, b) => { const r = Math.max(a.w, b.w) / 2 + D0;
+      for (let i = Math.floor((Math.min(a.x, b.x) - r) / GC); i <= Math.floor((Math.max(a.x, b.x) + r) / GC); i++)
+        for (let j = Math.floor((Math.min(a.y, b.y) - r) / GC); j <= Math.floor((Math.max(a.y, b.y) + r) / GC); j++) { const k = gk(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ch, a, b}); } };
+    const segD = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };
+    // its own branch and the ones it grew from don't count, nor do other branches right where they leave the same fork
+    const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < D0 * 1.2 + (q.w || 0);
+    const kin = (ch, o, p) => { if (o === ch) return true; if (o.parent === ch && near(p, o.pts[0])) return true;
+      for (let c = ch, i = 0; c && c.parent && i < 5; c = c.parent, i++) { if (o === c.parent && near(p, c.pts[0])) return true; if (o.parent === c.parent && near(p, o.pts[0])) return true; } return false; };
+    const clear = (ch, p, w) => { for (const s of grid.get(gk(Math.floor(p.x / GC), Math.floor(p.y / GC))) || []) {
+      if (kin(ch, s.ch, p)) continue; if (segD(p, s.a, s.b) < (w + Math.max(s.a.w, s.b.w)) / 2 + Math.max(1, D0 * .2)) return false; } return true; };
+    const newChain = (parent, T, p) => { const ch = {id: chains.length, parent, T, pts: [p], leaves: 0}; chains.push(ch); return ch; };
+    const attach = (tip, t, p, dir) => { leafEls.push({spc: t.spc, path: keyPath.get(t.owner), done: true, bx: p.x, by: p.y, tw: Math.atan2(dir[0], -dir[1]), sc: .85 + hash(t.spc.id + "z") * .3, chain: tip.ch}); tip.ch.leaves++; };
+    // which way does a group of targets lie, as seen from the tip (the average of the directions to each)
+    const pull = (tip, set) => { let x = 0, y = 0; set.forEach(t => { const [ux, uy] = norm(t.x - tip.x, t.y - tip.y); x += ux; y += uy; }); return norm(x, y); };
+    const descend = tip => {   // all its species are in one subgroup: the branch now belongs to that subgroup
+      for (;;) { const i = tip.T === root ? 0 : lineOf.get(tip.T).length - 1, kids = new Set(tip.set.map(t => t.line[i + 1] || null));
+        if (kids.size !== 1 || [...kids][0] === null) return;
+        tip.T = [...kids][0]; tip.ch.T = tip.T; if (!labelPos.has(tip.T)) labelPos.set(tip.T, {x: tip.x, y: tip.y, dir: tip.dir}); } };
+    const groupsOf = tip => { const i = lineOf.get(tip.T).length - 1, gs = new Map();
+      tip.set.forEach(t => { const c = t.line[i + 1], k = c || "own:" + t.spc.id; if (!gs.has(k)) gs.set(k, []); gs.get(k).push(t); }); return [...gs.values()]; };
+    const step = (tip, dir, len) => { const w = wOfN(tip.set.length);
+      let d = dir; for (const a of [0, 12, -12, 24, -24, 36, -36]) { const c = a ? rot(dir, a * deg) : dir;   // a small turn if that gets it clear; otherwise it goes on as planned
+        if (clear(tip.ch, {x: tip.x + c[0] * len, y: tip.y + c[1] * len}, w) && clear(tip.ch, {x: tip.x + c[0] * len * .5, y: tip.y + c[1] * len * .5}, w)) { d = c; break; } }
+      const p = {x: tip.x + d[0] * len, y: tip.y + d[1] * len, w}, last = tip.ch.pts[tip.ch.pts.length - 1];
+      tip.ch.pts.push(p); addSeg(tip.ch, last, p); tip.x = p.x; tip.y = p.y; tip.dir = d; tip.since += len; tip.age = (tip.age || 0) + 1; };
+    let tips = [{x: 0, y: 0, dir: [0, -1], T: root, set: targets.slice(), k: 0, since: Infinity}];
+    tips[0].ch = newChain(null, root, {x: 0, y: TW * .4, w: TW * .8}); tips[0].ch.pts.push({x: 0, y: 0, w: wOfN(N)});
+    descend(tips[0]);
+    for (let iter = 0; tips.length && iter < 900; iter++) {
+      const next = [];
+      for (const tip of tips) {
+        // targets it has reached become leaves right here
+        const keep = []; tip.set.forEach(t => { if (Math.hypot(t.x - tip.x, t.y - tip.y) < D0 * .9 && tip.set.length > 1) attach(tip, t, tip, tip.dir); else keep.push(t); }); tip.set = keep;
+        if (!tip.set.length) continue;
+        if (tip.age > 40 + 3 * crownR / D0) { tip.set.forEach(t => { const p = {x: t.x, y: t.y, w: wOfN(1)}; tip.ch.pts.push(p); attach(tip, t, p, norm(t.x - tip.x, t.y - tip.y)); }); continue; }   // (a safety net: never wander)
+        if (tip.set.length === 1) {   // a single species: a twig straight to it
+          const t = tip.set[0], d = Math.hypot(t.x - tip.x, t.y - tip.y), u = norm(t.x - tip.x, t.y - tip.y);
+          if (d <= D0 * 1.3) { const p = {x: t.x, y: t.y, w: wOfN(1)}, last = tip.ch.pts[tip.ch.pts.length - 1]; tip.ch.pts.push(p); addSeg(tip.ch, last, p); attach(tip, t, p, u); continue; }
+          if (angBetween(u, tip.dir) > 100 * deg) {   // its leaf is behind it: a side twig from further back instead of a hook
+            let S = null, from = null, best = d * .7;
+            for (let c = tip.ch, lv = 0; c && lv < 3; c = c.parent, lv++) (lv ? c.pts : c.pts.slice(0, -2)).forEach(q => { const dd = Math.hypot(t.x - q.x, t.y - q.y); if (dd < best) { best = dd; S = q; from = c; } });
+            if (S) { const ch = newChain(from, tip.T, {x: S.x, y: S.y, w: wOfN(1)}); tip.ch = ch; tip.x = S.x; tip.y = S.y; tip.dir = norm(t.x - S.x, t.y - S.y); next.push(tip); continue; } }
+          step(tip, angBetween(u, tip.dir) > 50 * deg ? u : norm(u[0] * 2.5 + tip.dir[0] * .5, u[1] * 2.5 + tip.dir[1] * .5), Math.min(D0, d * .6)); next.push(tip); continue; }   // (straight for it if it lies well off to the side: no hooks)
+        descend(tip);
+        const gs = groupsOf(tip), all = pull(tip, tip.set);
+        let cx = 0, cy = 0; tip.set.forEach(t => { cx += t.x; cy += t.y; }); cx /= tip.set.length; cy /= tip.set.length;
+        let spread = 0; tip.set.forEach(t => spread += Math.hypot(t.x - cx, t.y - cy)); spread /= tip.set.length;
+        const R = Math.hypot(cx - tip.x, cy - tip.y), dirs = gs.map(g => pull(tip, g)), wide = Math.max(...dirs.map(d => angBetween(d, all)));
+        const ready = tip.since >= Math.max(D0 * 2.5, L0 * Math.pow(RATIO, tip.k)) || (tip.since >= D0 * 2.5 && (R < spread * 1.6 || angBetween(all, tip.dir) > 50 * deg));   // (rather than circle round)
+        // where it would split: the groups, in order around the tip
+        const side = g => { const d = pull(tip, g); return Math.atan2(tip.dir[0] * d[1] - tip.dir[1] * d[0], tip.dir[0] * d[0] + tip.dir[1] * d[1]); };
+        const sorted = gs.length > 1 ? gs.slice().sort((a, b) => side(a) - side(b)) : gs, n = tip.set.length;
+        let cut = 1; { let acc = 0, best = -Infinity; const sv = sorted.map(side);   // split at the widest gap between neighbouring groups (sizes balanced a little)
+          for (let i = 0; i < sorted.length - 1; i++) { acc += sorted[i].length; const sc = (sv[i + 1] - sv[i]) + .35 * Math.min(acc, n - acc) / n; if (sc > best) { best = sc; cut = i + 1; } } }
+        const parts = [sorted.slice(0, cut).flat(), sorted.slice(cut).flat()];
+        // it forks only when the two halves really pull apart (otherwise two branches would run side by side) or it has reached them
+        const split = gs.length > 1 ? angBetween(pull(tip, parts[0]), pull(tip, parts[1])) : 0;
+        if (gs.length > 1 && (ready || split > 90 * deg) && (split > ALPHA * 1.3 || R < spread * .9)) {   // (groups pulling opposite ways split at once)
+          const big = parts[0].length >= parts[1].length ? 0 : 1;
+          let dv = parts.map((p, i) => { const u = pull(tip, p); return i === big ? norm(u[0] + tip.dir[0] * .8, u[1] + tip.dir[1] * .8) : norm(u[0] + tip.dir[0] * .1, u[1] + tip.dir[1] * .1); });
+          { // the smaller branch leaves at a clear angle (at least 25 degrees), the bigger one keeps closer to the old course
+            const sm = 1 - big, sgn = Math.sign(dv[sm][0] * tip.dir[1] - dv[sm][1] * tip.dir[0]) || (sm ? -1 : 1);
+            const a = angBetween(dv[sm], tip.dir), want = Math.max(25 * deg, a); dv[sm] = rot(tip.dir, -sgn * want);
+            if (Math.sign(dv[sm][0] * tip.dir[1] - dv[sm][1] * tip.dir[0]) === Math.sign(dv[big][0] * tip.dir[1] - dv[big][1] * tip.dir[0]) && angBetween(dv[sm], dv[big]) < 25 * deg) dv[big] = tip.dir;
+          }
+          parts.forEach((p, i) => {
+            let px = 0, py = 0; p.forEach(t => { px += t.x; py += t.y; }); px /= p.length; py /= p.length;
+            // leaves the tip has already grown past get a side branch from further back along it, instead of a hook back
+            let S = {x: tip.x, y: tip.y}, d = dv[i], from = tip.ch; { let best = Math.hypot(px - tip.x, py - tip.y) * .7;
+              for (let c = tip.ch, lv = 0; c && lv < 3; c = c.parent, lv++) (lv ? c.pts : c.pts.slice(1, -2)).forEach(q => { const dd = Math.hypot(px - q.x, py - q.y); if (dd < best && Math.hypot(q.x - tip.x, q.y - tip.y) > D0 * 2) { best = dd; S = q; from = c; } });
+              if (S.x !== tip.x || S.y !== tip.y) d = norm(px - S.x, py - S.y); }
+            if (p.length <= 3) {   // a species or two splitting off far from their spot don't get a long bare stalk: their leaves come in closer
+              const Rp = Math.hypot(px - S.x, py - S.y), Lm = Math.max(D0 * 4, crownR * .16 * (1 + .4 * (p.length - 1)));
+              if (Rp > Lm) { let nx = S.x + d[0] * Lm, ny = S.y + d[1] * Lm; const th = Math.atan2(nx, -ny), ro = rOut(th) * .97, rn = Math.hypot(nx, ny);
+                if (rn > ro) { nx *= ro / rn; ny *= ro / rn; }   /* never outside the crown */ p.forEach(t => { t.x = nx + (t.x - px) * .5; t.y = ny + (t.y - py) * .5; }); } }
+            const nt = {x: S.x, y: S.y, dir: d, T: tip.T, set: p, k: tip.k + 1, since: 0};
+            nt.ch = newChain(from, tip.T, {x: S.x, y: S.y, w: wOfN(p.length)}); descend(nt);
+            if (nt.set.length > 1 || Math.hypot(nt.set[0].x - nt.x, nt.set[0].y - nt.y) > D0 * 1.3) step(nt, d, D0 * .8); next.push(nt); });
+          continue;
+        }
+        // keep growing: toward its groups, carrying on from its old course, leaning a little toward the light
+        let v = norm(all[0] + tip.dir[0] * .9, all[1] + tip.dir[1] * .9 - UP * Math.max(0, -all[1]));   // (no lean when its leaves lie below it)
+        { const lim = angBetween(all, tip.dir) > 75 * deg ? 75 * deg : 28 * deg;   // gentle turns; but a tip whose leaves are behind it turns at once rather than circling
+          if (angBetween(v, tip.dir) > lim) { const s = Math.sign(v[0] * tip.dir[1] - v[1] * tip.dir[0]); v = rot(tip.dir, -s * lim); } }
+        step(tip, v, Math.max(D0 * .3, Math.min(D0, R * .4))); next.push(tip);
+      }
+      tips = next;
+    }
+    tips.forEach(tip => tip.set.forEach(t => { const p = {x: t.x, y: t.y, w: wOfN(1)}; tip.ch.pts.push(p); attach(tip, t, p, norm(t.x - tip.x, t.y - tip.y)); }));
+    // last check: a twig to a single leaf that still runs into another branch is re-grown from another point along the branch it
+    // comes off (or shortened, its leaf moving in a little)
+    { const hasKid = new Set(chains.map(c => c.parent)), lineClear = (ch, a, b, w) => { const L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(2, Math.ceil(L / (D0 * .5)));
+        for (let k = 1; k <= n; k++) { const f = k / n; if (!clear(ch, {x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f}, w)) return false; } return true; };
+      chains.forEach(ch => { if (hasKid.has(ch) || ch.leaves !== 1 || !ch.parent || ch.pts.length < 2) return;
+        const lf = leafEls.find(l => l.chain === ch); if (!lf) return; const w = wOfN(1), end = {x: lf.bx, y: lf.by};
+        let ok = true; for (let i = 1; i < ch.pts.length; i++) if (!lineClear(ch, ch.pts[i - 1], ch.pts[i], w)) { ok = false; break; } if (ok) return;
+        const cands = ch.parent.pts.slice().sort((a, b) => Math.hypot(a.x - end.x, a.y - end.y) - Math.hypot(b.x - end.x, b.y - end.y)).slice(0, 12);
+        for (const f of [1, .75, .55]) for (const a of cands) { const e = {x: a.x + (end.x - a.x) * f, y: a.y + (end.y - a.y) * f, w};
+          if (Math.hypot(e.x - a.x, e.y - a.y) < D0 * .6 || !lineClear(ch, a, e, w)) continue;
+          ch.pts = [{x: a.x, y: a.y, w: Math.min(a.w, wOfN(1) * 1.2)}, e]; addSeg(ch, ch.pts[0], e); lf.bx = e.x; lf.by = e.y; const u = norm(e.x - a.x, e.y - a.y); lf.tw = Math.atan2(u[0], -u[1]); return; } })
+      chains.forEach(ch => { if (hasKid.has(ch) || ch.leaves < 2 || !ch.parent || ch.pts.length < 2) return;   // a little end twig with a few leaves: swing it round its base
+        const w = wOfN(ch.leaves), ok = P => { for (let i = 1; i < P.length; i++) if (!lineClear(ch, P[i - 1], P[i], w)) return false; return true; };
+        if (ok(ch.pts)) return; const o = ch.pts[0], lfs = leafEls.filter(l => l.chain === ch);
+        for (const a of [12, -12, 24, -24, 36, -36, 50, -50]) { const c = Math.cos(a * deg), sn = Math.sin(a * deg), R = q => ({...q, x: o.x + (q.x - o.x) * c - (q.y - o.y) * sn, y: o.y + (q.x - o.x) * sn + (q.y - o.y) * c});
+          const P = ch.pts.map(R); if (!ok(P)) continue;
+          ch.pts = P; for (let i = 1; i < P.length; i++) addSeg(ch, P[i - 1], P[i]); lfs.forEach(l => { const q = R({x: l.bx, y: l.by}); l.bx = q.x; l.by = q.y; l.tw += a * deg; }); return; } }); }
+    // 4) branches: each stretch between forks is one smooth stroke (corners rounded off), named after its group
+    const chaikin = pts => { if (pts.length < 3) return pts; const out = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1];
+        if (i > 0) out.push({x: a.x * .75 + b.x * .25, y: a.y * .75 + b.y * .25, w: a.w * .75 + b.w * .25});
+        if (i < pts.length - 2) out.push({x: a.x * .25 + b.x * .75, y: a.y * .25 + b.y * .75, w: a.w * .25 + b.w * .75}); }
+      out.push(pts[pts.length - 1]); return out; };
+    chains.forEach(ch => { if (ch.pts.length < 2) return; let pts = chaikin(chaikin(ch.pts));
+      const st = {pts, cls: "br-path", key: skey(ch.T), path: keyPath.get(ch.T), chain: ch}; ch.stroke = st; strokes.push(st); });
+    leafEls.forEach(l => { if (l.chain) l.stroke = l.chain.stroke; });
+    treeInfo = {labelPos, parentOf, lineOf, skey, root};
     // 5) turn each leaf toward open space (a bit of randomness too), so they don't all point straight out along their twigs
     { const cell = LEAF * 1.2, grid = new Map(), gk = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
       const add = (x, y, w) => { const k = gk(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, y, w]); };
@@ -1509,14 +1559,14 @@ function treeViz(host, tree, opt){
         let path = "";
         for (let e = d; e <= Math.min(total - ds * .5, d + len); e += ds * .5) { const p = at(e), off = u * p.w / 2 * .88 + Math.sin(e / ds * 1.3 + ln) * p.w * .015;
           path += `${path ? "L" : "M"}${f1(p.x + p.nx * off)} ${f1(p.y + p.ny * off)}`; }
-        if (path.includes("L")) bark.push(path);
+        if (path.includes("L")) barkOf[si] = (barkOf[si] || "") + path;
         d += len + gap;
       }
     }
     if (avgW > 18) for (let c = 0; c < Math.floor(total / (avgW * 2.2)); c++) {   // a few short cracks across big wood
       const p = at(total * (.1 + .8 * hash(si + "c" + c))), off = (hash(si + "co" + c) - .5) * p.w * .6, w = p.w * .07, tx = p.ny, ty = -p.nx;
       const x = p.x + p.nx * off, y = p.y + p.ny * off;
-      bark.push(`M${f1(x - p.nx * w)} ${f1(y - p.ny * w)}Q${f1(x + tx * w * .5)} ${f1(y + ty * w * .5)} ${f1(x + p.nx * w)} ${f1(y + p.ny * w)}`);
+      barkOf[si] = (barkOf[si] || "") + (`M${f1(x - p.nx * w)} ${f1(y - p.ny * w)}Q${f1(x + tx * w * .5)} ${f1(y + ty * w * .5)} ${f1(x + p.nx * w)} ${f1(y + p.ny * w)}`);
     }
   });
   { const G = Math.max(tw * 3.2, 70);   // the ground: a low mound of soil with a few tufts of grass
@@ -1556,26 +1606,34 @@ function treeViz(host, tree, opt){
     return `<g class="tv-leaf" data-i="${i}" transform="translate(${f1(bx)} ${f1(by)}) rotate(${f1(th / deg)}) scale(${sc.toFixed(2)})"><title>${esc(cap(spc.common || spc.sci))}</title>
       <path d="${leafPath}" fill="${fill}"/>${img}<path d="${leafPath}" class="tv-leaf-edge"/>${ph ? "" : `<path d="M0 -1 L0 ${f1(-LEAF*.85)}" class="tv-vein"/>`}</g>`;
   }).join("");
-  // labels: biggest groups first; skip any that would sit on top of one already placed
-  const placed = [];
-  labels.slice().sort((a, b) => a.lvl - b.lvl || b.n.count - a.n.count).forEach(l => {
-    const [x, y] = T(l.p.x, l.p.y), side = l.th < -.15 ? "end" : l.th > .15 ? "start" : "middle", w = l.n.label.length * (l.lvl === 1 ? 8.5 : 6.5), h = l.lvl === 1 ? 18 : 14;
-    const x0 = side === "end" ? x - 8 - w : side === "start" ? x + 8 : x - w / 2, box = [x0, y - 6 - h, x0 + w, y - 2];
-    if (placed.some(q => q.box[0] < box[2] && box[0] < q.box[2] && q.box[1] < box[3] && box[1] < q.box[3])) return;
-    placed.push({...l, x, y, side, box});
-  });
+  // labels: every named group gets one, where its own branch begins (or, failing that, in the middle of its leaves). Only the
+  // groups one step below the one in focus are shown: the whole tree shows its top groups; tap one to zoom in on just that part
+  const named = d => !!d.label && !d.syn && d.rank !== "fork" && d.rank !== "spray";
+  const nodeByKey = new Map(), parentN = new Map();
+  (function w(d, par){ if (named(d) || d === root) { nodeByKey.set(String(d.key), d); (d.alias || []).forEach(a => nodeByKey.has(String(a)) || nodeByKey.set(String(a), d)); }
+    const np = named(d) || d === root ? d : par; d.kids.forEach(k => { if (named(k)) parentN.set(k, np); w(k, np); }); })(root, null);
+  const namedKids = d => d.kids.flatMap(k => named(k) ? [k] : namedKids(k));
+  const rootKey = String(root.key), lp = treeInfo ? treeInfo.labelPos : new Map();
+  const labelInfo = [];
+  const cen = new Map(); leafEls.forEach(l => new Set(l.path).forEach(k => { const c = cen.get(k) || [0, 0, 0]; c[0] += l.bx; c[1] += l.by; c[2]++; cen.set(k, c); }));
+  nodeByKey.forEach((d, k) => { if (d === root || String(d.key) !== k) return;
+    const c = cen.get(k); if (!c) return; let p = lp.get(d), dir = p ? p.dir : null; const mid = {x: c[0] / c[2], y: c[1] / c[2]};
+    p = p ? {x: p.x + (mid.x - p.x) * .4, y: p.y + (mid.y - p.y) * .4} : mid;   // a little way out along its branch, toward its leaves
+    const [X, Y] = T(p.x, p.y); labelInfo.push({d, key: k, x: X, y: Y, side: !dir ? "middle" : dir[0] > .3 ? "start" : dir[0] < -.3 ? "end" : "middle"}); });
   const sw = (5 / scale).toFixed(2);
-  host.innerHTML = `<svg class="tv-svg" viewBox="0 0 ${W} ${H}" style="aspect-ratio:${W}/${H}" role="img" aria-label="Tree of life">
+  host.innerHTML = `<div class="tv-crumbs" aria-label="Where you are in the tree"></div><svg class="tv-svg${N > 3000 ? " big" : ""}" viewBox="0 0 ${W} ${H}" style="aspect-ratio:${W}/${H}" role="img" aria-label="Tree of life">
     <defs><clipPath id="tv-leaf"><path d="${leafPath}"/></clipPath></defs>
     <g transform="${tr}">
-      <g class="tv-out" style="stroke-width:${sw}">${out.map(o => `<path d="${o.d}"/>`).join("")}</g>
-      <g class="tv-fill">${out.map(o => `<path class="${o.cls}"${o.key != null ? ` data-node="${esc(String(o.key))}"` : ""} d="${o.d}"/>`).join("")}</g>
-      <path class="tv-barkline" style="stroke-width:${(2 / scale).toFixed(2)}" d="${bark.join("")}"/>
+      <g class="tv-out" style="stroke-width:${sw}">${out.map((o, i) => `<path data-s="${i}" d="${o.d}"/>`).join("")}</g>
+      <g class="tv-fill">${out.map((o, i) => `<path data-s="${i}" class="${o.cls}"${o.key != null ? ` data-node="${esc(String(o.key))}"` : ""} d="${o.d}"/>`).join("")}</g>
+      <g class="tv-barkline" style="stroke-width:${(2 / scale).toFixed(2)}">${Object.keys(barkOf).map(i => `<path data-s="${i}" d="${barkOf[i]}"/>`).join("")}<path d="${bark.join("")}"/></g>
       <g class="tv-leaves" style="--lw:${(1.5 / scale).toFixed(2)}">${leaves}</g>
     </g>
-    <g class="tv-labels">${placed.map(l => { const {x, y, side} = l;
-      return `<text class="tv-label l${l.lvl}" data-node="${esc(String(l.n.key))}" x="${f1(x + (side === "end" ? -8 : side === "start" ? 8 : 0))}" y="${f1(y - 6)}" text-anchor="${side}">${esc(l.n.label)}</text>`; }).join("")}</g></svg>`;
-  const svg = host.querySelector("svg");
+    <g class="tv-labels">${labelInfo.map(l => `<text class="tv-label" data-node="${esc(l.key)}" data-x="${f1(l.x)}" data-y="${f1(l.y - 6)}" x="${f1(l.x)}" y="${f1(l.y - 6)}" text-anchor="${l.side}">${esc(l.d.label)}</text>`).join("")}</g></svg>`;
+  const svg = host.querySelector("svg"), crumbs = host.querySelector(".tv-crumbs");
+  const outEls = [...svg.querySelectorAll(".tv-out path")], fillEls = [...svg.querySelectorAll(".tv-fill path")], leafDom = [...svg.querySelectorAll(".tv-leaf")];
+  const barkEls = new Map([...svg.querySelectorAll(".tv-barkline path[data-s]")].map(e => [+e.dataset.s, e])), labelEls = [...svg.querySelectorAll(".tv-label")];
+  const strokeIdx = new Map(strokes.map((st, i) => [st, i]));
   // 4) zoom & pan by animating the viewBox
   let vb = [0, 0, W, H], anim = 0;
   const setVB = b => { vb = b; svg.setAttribute("viewBox", b.map(v => v.toFixed(1)).join(" "));
@@ -1588,11 +1646,42 @@ function treeViz(host, tree, opt){
     const step = now => { const k = Math.min(1, (now - t0) / 450), e = k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2)/2;
       setVB(from.map((v, i) => v + (t[i] - v) * e)); if (k < 1) anim = requestAnimationFrame(step); };
     anim = requestAnimationFrame(step); };
-  const zoomTo = id => { const b = boxes.get(String(id)); if (b) animateTo(fit(b)); };
   const zoomBy = (f, px, py) => { const [x, y, w, h] = vb, nw = Math.min(W * 1.2, Math.max(W / 10, w / f)), nh = nw * H / W;
     const ux = px == null ? .5 : px, uy = py == null ? .5 : py; animateTo([x + (w - nw) * ux, y + (h - nh) * uy, nw, nh]); };
-  setVB(vb);
-  // pointer: drag to pan, pinch / wheel to zoom, tap to zoom into a branch or open a leaf
+  // focus: one group at a time. The rest of the tree fades back, and the group's own subgroups get their labels
+  let focus = rootKey;
+  const focusOn = key => {
+    const d = nodeByKey.get(String(key)); if (!d) return false;
+    const k = String(d.key); focus = k;
+    const all = d === root, onS = new Set(), onL = new Set();
+    if (!all) {
+      const up = ch => { for (let c = ch; c && c.stroke; c = c.parent) { const i = strokeIdx.get(c.stroke); if (onS.has(i) && c !== ch) break; onS.add(i); } };
+      strokes.forEach((st, i) => { if (st.path.includes(k)) { onS.add(i); if (st.chain) up(st.chain); } });
+      leafEls.forEach((l, i) => { if (l.path.includes(k)) { onL.add(i); if (l.chain) up(l.chain); } });
+    }
+    strokes.forEach((st, i) => { const dim = !all && st.cls === "br-path" && !onS.has(i); outEls[i].classList.toggle("tv-dim", dim); fillEls[i].classList.toggle("tv-dim", dim); const b = barkEls.get(i); if (b) b.classList.toggle("tv-dim", dim); });
+    leafDom.forEach((el, i) => el.classList.toggle("tv-dim", !all && !onL.has(i)));
+    const target = all ? [0, 0, W, H] : fit(boxes.get(k) || [0, 0, W, H]);
+    // labels for the next level down; ones that would overlap a bigger group's label are left out (zoom in to see them)
+    const show = new Set(namedKids(d).map(x => String(x.key))), zs = 1 / Math.max(1, (W / target[2]) * .85), fs = 21 * zs, placed = [];
+    labelEls.filter(el => show.has(el.dataset.node)).map(el => ({el, n: nodeByKey.get(el.dataset.node).count || 0})).sort((a, b) => b.n - a.n).forEach(({el}) => {
+      const x = +el.dataset.x, y = +el.dataset.y, w = el.textContent.length * fs * .56, an = el.getAttribute("text-anchor");
+      const x0 = an === "start" ? x : an === "end" ? x - w : x - w / 2, box = [x0 - 3 * zs, y - fs, x0 + w + 3 * zs, y + 4 * zs];
+      const hit = bx => placed.some(q => q[0] < bx[2] && bx[0] < q[2] && q[1] < bx[3] && bx[1] < q[3]);
+      let ok = false; for (const dy of [0, 1.2, -1.2, 2.4, -2.4]) { const bx = [box[0], box[1] + dy * fs, box[2], box[3] + dy * fs];   // nudge it up or down to make room
+        if (!hit(bx)) { ok = true; placed.push(bx); el.setAttribute("y", f1(+el.dataset.y + dy * fs)); break; } }
+      el.classList.toggle("on", ok); });
+    labelEls.forEach(el => { if (!show.has(el.dataset.node)) el.classList.remove("on"); });
+    // where you are: Whole tree > Animals & fungi > Animals
+    const trail = []; for (let x = d; x; x = parentN.get(x)) trail.unshift(x); if (trail[0] !== root) trail.unshift(root);
+    crumbs.innerHTML = trail.map((x, i) => i === trail.length - 1 ? `<b>${esc(x === root ? "Whole tree" : x.label)}</b>`
+      : `<button type="button" class="tv-crumb" data-k="${esc(String(x.key))}">${esc(x === root ? "Whole tree" : x.label)}</button>`).join(`<span aria-hidden="true">›</span>`);
+    animateTo(target); return true;
+  };
+  crumbs.addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) focusOn(b.dataset.k); });
+  const zoomTo = id => { if (!focusOn(id)) { const b = boxes.get(String(id)); if (b) animateTo(fit(b)); } };
+  setVB(vb); focusOn(rootKey);
+  // pointer: drag to pan, pinch / wheel to zoom, tap a label or branch to focus on that group, tap a leaf to open it
   const pts = new Map(); let moved = 0, pinch0 = null, downEl = null;
   const toUnits = (dx, dy) => [dx * vb[2] / svg.clientWidth, dy * vb[3] / svg.clientHeight];
   svg.addEventListener("pointerdown", e => { pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; downEl = e.target; svg.setPointerCapture(e.pointerId);
@@ -1608,9 +1697,14 @@ function treeViz(host, tree, opt){
     zoomBy(e.deltaY < 0 ? 1.35 : 1/1.35, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }, {passive:false});
   svg.addEventListener("click", e => { if (moved > 6) return;
     const t = downEl && downEl.closest ? downEl : e.target;   // pointer capture retargets the click to the svg
-    const leaf = t.closest(".tv-leaf"); if (leaf) { opt.onLeaf(leafEls[+leaf.dataset.i].spc); return; }
-    const nodeEl = t.closest("[data-node]"); if (nodeEl) zoomTo(nodeEl.dataset.node); });
-  return {zoomTo, reset: () => animateTo([0, 0, W, H]), zoomBy: f => zoomBy(f)};
+    const leaf = t.closest(".tv-leaf"); if (leaf) { if (!leaf.classList.contains("tv-dim")) opt.onLeaf(leafEls[+leaf.dataset.i].spc); return; }
+    const lab = t.closest(".tv-label"); if (lab) { focusOn(lab.dataset.node); return; }
+    const br = t.closest("[data-s]"); if (!br) return;
+    // a branch: focus on the group one step below the current one that this branch belongs to
+    const path = strokes[+br.dataset.s].path || [], from = path.indexOf(focus);
+    for (const k of path.slice(from + 1)) { const d = nodeByKey.get(k); if (d && d !== nodeByKey.get(focus) && parentN.get(d) === nodeByKey.get(focus)) { focusOn(k); return; } }
+    for (const k of path.slice(from + 1)) { const d = nodeByKey.get(k); if (d && d !== nodeByKey.get(focus)) { focusOn(k); return; } } });
+  return {zoomTo, reset: () => focusOn(rootKey), zoomBy: f => zoomBy(f)};
 }
 
 // The player's own observation photos: one per species (research grade first, then most-faved).
