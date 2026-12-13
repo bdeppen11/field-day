@@ -1701,15 +1701,15 @@ function treeViz(host, tree, opt){
   // focus: one group at a time. The rest of the tree fades back, and the group's own subgroups get their labels
   let focus = rootKey;
   // a group's own wood and leaves, plus the branches that lead down to it from the trunk
-  const groupSets = k => { const onS = new Set(), onL = new Set();
-    const up = ch => { for (let c = ch; c && c.stroke; c = c.parent) { const i = strokeIdx.get(c.stroke); if (onS.has(i) && c !== ch) break; onS.add(i); } };
+  const groupSets = (k, own) => { const onS = new Set(), onL = new Set();
+    const up = ch => { if (own) return; for (let c = ch; c && c.stroke; c = c.parent) { const i = strokeIdx.get(c.stroke); if (onS.has(i) && c !== ch) break; onS.add(i); } };
     strokes.forEach((st, i) => { if (st.path.includes(k)) { onS.add(i); if (st.chain) up(st.chain); } });
     leafEls.forEach((l, i) => { if (l.path.includes(k)) { onL.add(i); if (l.chain) up(l.chain); } });
     return {onS, onL}; };
-  // pointing at a label: the rest of the tree fades back, so the group stands out (until the pointer leaves)
+  // pointing at a label: everything but that group's own branches and leaves fades back (the trunk stays), until the pointer leaves
   let hvOff = [];
   const hoverOff = () => { hvOff.forEach(el => el.classList.remove("tv-hv")); hvOff = []; };
-  const hoverOn = k => { hoverOff(); const {onS, onL} = groupSets(k);
+  const hoverOn = k => { hoverOff(); const {onS, onL} = groupSets(k, true);
     strokes.forEach((st, i) => { if (st.cls === "br-path" && !onS.has(i)) { hvOff.push(outEls[i], fillEls[i]); const b = barkEls.get(i); if (b) hvOff.push(b); } });
     leafDom.forEach((el, i) => { if (!onL.has(i)) hvOff.push(el); });
     hvOff.forEach(el => el.classList.add("tv-hv")); };
