@@ -1464,19 +1464,24 @@ function treeViz(host, tree, opt){
   let trunkAt = null;
   if (stage === "tree") {   // a short, stout trunk that flares at the base and reaches up into the limbs
     const TW = TWtop, top = -TW * .15; tw = TW;
-    trunkAt = s => ({x: Math.sin(s * 2.1 + hash(root.key) * 3) * TW * .05 * (1 - s), y: base - 1.5 - s * (base - 1.5 - top), w: TW * (1 + (.4 + .2 * m) * Math.pow(1 - s, 2.2))});   // straight where it meets the limbs
+    trunkAt = s => ({x: Math.sin(s * 2.1 + hash(root.key) * 3) * TW * .05 * (1 - s), y: base + 4 - s * (base + 4 - top), w: TW * (1 + (.3 + .1 * m) * Math.pow(1 - s, 2.2))});   // straight where it meets the limbs
     const trunk = {pts: [], cls: "tv-trunk", key: null, path: [], fixed: true};
     for (let k = 0; k <= 14; k++) trunk.pts.push(trunkAt(k / 14));
     strokes.unshift(trunk);
   }
-  let rootReach = 0;
+  let rootReach = 0, soil = "";
   if (stage === "tree") {   // the trunk spreads into a few surface roots that curve out and dive into the soil (more, and longer, on old trees)
     const TWb = trunkAt(0).w, spots = m > .4 ? [-1, -.5, .55, 1] : [-1, 1];
     spots.forEach((u, r) => { const hr = hash(root.key + "root" + r), side = Math.abs(u) > .8;
       // a root lies on the ground: its underside is the soil line, its top sweeps down from the trunk to a thin tip
-      const x0 = u * TWb * .25, x1 = u * TWb * (side ? .95 + .4 * hr + .3 * m : .7 + .2 * hr), W = TWb * (side ? .62 + .2 * hr : .4 + .1 * hr);
-      const E0 = {x: x1, y: base}, pts = [];
-      for (let k = 0; k <= 12; k++) { const t = k / 12, w = Math.max(1, W * Math.pow(1 - t, 1.7)); pts.push({x: x0 + (x1 - x0) * t, y: base - w / 2, w}); }
+      const x0 = u * TWb * .25, x1 = u * TWb * (side ? .72 + .22 * hr + .08 * m : .6 + .15 * hr), W = TWb * (side ? .48 + .14 * hr : .34 + .08 * hr);
+      const E0 = {x: x1, y: base + 4}, pts = [], wAt = t => Math.max(1, W * Math.pow(1 - t, 1.7));
+      for (let k = 0; k <= 12; k++) { const t = k / 12, w = wAt(t); pts.push({x: x0 + (x1 - x0) * t, y: base + 4 - w / 2, w}); }
+      // bark: a furrow or two that runs down the trunk and bends out along the root, thinning toward its tip
+      if (TWb > 14) (side ? [.62, .32] : [.5]).forEach((f, j) => { const tS = .32 + .1 * j, top = base + 4 - TWb * (.55 + .15 * hash(r + "fu" + j)), xs = x0 + (x1 - x0) * tS * .2;
+        let d = `M${f1(xs)} ${f1(top)}Q${f1(xs)} ${f1(base + 4 - wAt(tS) * f)} `, first = true;
+        for (let t = tS; t <= .82 - .12 * j; t += .06) { const x = x0 + (x1 - x0) * t, y = base + 4 - wAt(t) * f; d += first ? `${f1(x)} ${f1(y)}` : `L${f1(x)} ${f1(y)}`; first = false; }
+        bark.push(d); });
       rootReach = Math.max(rootReach, Math.abs(E0.x));
       strokes.push({pts, cls: "tv-root", key: null, path: [], fixed: true}); });
   }
@@ -1543,9 +1548,9 @@ function treeViz(host, tree, opt){
       barkOf[si] = (barkOf[si] || "") + (`M${f1(x - p.nx * w)} ${f1(y - p.ny * w)}Q${f1(x + tx * w * .5)} ${f1(y + ty * w * .5)} ${f1(x + p.nx * w)} ${f1(y + p.ny * w)}`);
     }
   });
-  { const G = Math.max(tw * 3.2, 70), inner = Math.max(rootReach, tw * .7);   // the ground: an uneven line of soil (it stops at the trunk and roots), a few pebbles and tufts of grass
-    const gy = x => base + 1.5 + Math.pow(Math.abs(x) / G, 2) * 4 + (hash("gy" + Math.round(x / 6)) - .5) * 1.6;
-    for (const sd of [-1, 1]) { let d = ""; for (let x = inner - 2; x <= G; x += 6) d += `${d ? "L" : "M"}${f1(sd * x)} ${f1(gy(sd * x))}`; bark.push(d); }
+  { const G = Math.max(tw * 3.2, rootReach * 1.8, 70), inner = Math.max(rootReach, tw * .7);   // the ground: one line of soil right across, the tree standing on it; a few pebbles and tufts of grass
+    const gy = x => { const o = Math.max(0, Math.abs(x) - inner) / Math.max(1, G - inner); return base + 1.5 + o * o * 3 + (hash("gy" + Math.round(x / 6)) - .5) * 1.4 * Math.min(1, o * 4); };
+    { let d = ""; for (let x = -G; x <= G + .1; x += 6) d += `${d ? "L" : "M"}${f1(x)} ${f1(gy(x))}`; bark.push(d); soil = d + `L${f1(G)} ${f1(base + 40)}L${f1(-G)} ${f1(base + 40)}Z`; }   // the soil hides where the trunk and roots go underground
     for (let i = 0; i < 5; i++) { const x = (hash("pb" + i) - .5) * G * 1.8; if (Math.abs(x) < inner + 4) continue; const r = 1 + hash("pr" + i) * 1.4;   // pebbles
       bark.push(`M${f1(x - r)} ${f1(gy(x) + r * .6)}a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(-r * 2)} 0`); }
     // grass: tufts of 4-7 curved blades fanning out from one spot, the middle ones tallest, a few near the roots
@@ -1608,6 +1613,7 @@ function treeViz(host, tree, opt){
     <g transform="${tr}">
       <g class="tv-out" style="stroke-width:${sw}">${out.map((o, i) => `<path data-s="${i}" d="${o.d}"${o.thin ? ` style="stroke-width:${(1.2 / scale).toFixed(2)}"` : ""}/>`).join("")}</g>
       <g class="tv-fill">${out.map((o, i) => `<path data-s="${i}" class="${o.cls}"${o.key != null ? ` data-node="${esc(String(o.key))}"` : ""}${o.thin ? ` style="fill:transparent"` : ""} d="${o.d}"/>`).join("")}</g>
+      ${soil ? `<path d="${soil}" style="fill:var(--surface);stroke:none"/>` : ""}
       <g class="tv-barkline" style="stroke-width:${(2 / scale).toFixed(2)}">${Object.keys(barkOf).map(i => `<path data-s="${i}" d="${barkOf[i]}"/>`).join("")}<path d="${bark.join("")}"/></g>
       <g class="tv-leaves" style="--lw:${Math.min(1.5 / scale, LEAF * .08).toFixed(2)}">${leaves}</g>
     </g>
