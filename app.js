@@ -1112,7 +1112,7 @@ function datedTree(tree){
   const prune = d => { d.kids = d.kids.map(prune).filter(Boolean); d.count = d.sp.length + d.kids.reduce((t, k) => t + k.count, 0);
     if (!d.count) return null;
     if (!d.sp.length && d.kids.length === 1 && d !== root) { const c = d.kids[0];
-      if (d.u || d.keepName) { c.label = d.label; c.rank = d.rank; c.keepName = true; }   // keep the broader name: "Ferns", not "Chain Fern Family"
+      if (d.u || d.keepName) { c.label = d.label; c.latin = d.latin || d.name; c.rank = d.rank; c.keepName = true; }   // keep the broader name: "Ferns", not "Chain Fern Family"
       c.alias = [...(c.alias || []), d.key];
       return c; }
     return d; };
@@ -1659,6 +1659,7 @@ function treeViz(host, tree, opt){
   const namedKids = d => d.kids.flatMap(k => named(k) ? [k] : namedKids(k));
   const rootKey = String(root.key), lp = treeInfo ? treeInfo.labelPos : new Map();
   const labelInfo = [];
+  const names = d => { const la = String(d.latin || d.name || d.label || ""), en = String(d.label || ""); return [la, en.toLowerCase() === la.toLowerCase() ? "" : en]; };
   const cen = new Map(); leafEls.forEach(l => new Set(l.path).forEach(k => { const c = cen.get(k) || [0, 0, 0]; c[0] += l.bx; c[1] += l.by; c[2]++; cen.set(k, c); }));
   nodeByKey.forEach((d, k) => { if (d === root || String(d.key) !== k) return;
     const c = cen.get(k); if (!c) return; let p = lp.get(d), dir = p ? p.dir : null; const mid = {x: c[0] / c[2], y: c[1] / c[2]};
@@ -1674,7 +1675,9 @@ function treeViz(host, tree, opt){
       <g class="tv-barkline" style="stroke-width:${(2 / scale).toFixed(2)}">${Object.keys(barkOf).map(i => `<path data-s="${i}" d="${barkOf[i]}"/>`).join("")}<path d="${bark.join("")}"/></g>
       <g class="tv-leaves" style="--lw:${Math.min(1.5 / scale, LEAF * .08).toFixed(2)}">${leaves}</g>
     </g>
-    <g class="tv-labels">${labelInfo.map(l => `<text class="tv-label" data-node="${esc(l.key)}" data-x="${f1(l.x)}" data-y="${f1(l.y - 6)}" x="${f1(l.x)}" y="${f1(l.y - 6)}" text-anchor="${l.side}">${esc(l.d.label)}</text>`).join("")}</g></svg>`;
+    <g class="tv-labels">${labelInfo.map(l => { const [la, en] = names(l.d);   // the formal Latin name, with a short English description under it
+      return `<text class="tv-label" data-node="${esc(l.key)}" data-x="${f1(l.x)}" data-y="${f1(l.y - 6)}" data-len="${Math.max(la.length, en.length * .62).toFixed(1)}" x="${f1(l.x)}" y="${f1(l.y - 6)}" text-anchor="${l.side}"><tspan${l.d.rank === "genus" ? ` font-style="italic"` : ""}>${esc(la)}</tspan>${en ? `<tspan class="tv-sub" x="${f1(l.x)}" dy="1.1em" font-size="0.66em" font-weight="600" fill-opacity=".8">${esc(en)}</tspan>` : ""}</text>`; }).join("")}</g>
+    <style>.tv-svg .tv-hv:not(.tv-dim){opacity:.14}</style></svg>`;
   const svg = host.querySelector("svg"), crumbs = host.querySelector(".tv-crumbs");
   [...svg.querySelectorAll(".tv-leaf animateTransform")].forEach((a, i) => setTimeout(() => {   // new leaves grow in one after another
     try { a.beginElement(); } catch(e) { a.parentNode.removeAttribute("transform"); } }, 600 + Math.min(i, 40) * 140));
@@ -1697,32 +1700,42 @@ function treeViz(host, tree, opt){
     const ux = px == null ? .5 : px, uy = py == null ? .5 : py; animateTo([x + (w - nw) * ux, y + (h - nh) * uy, nw, nh]); };
   // focus: one group at a time. The rest of the tree fades back, and the group's own subgroups get their labels
   let focus = rootKey;
+  // a group's own wood and leaves, plus the branches that lead down to it from the trunk
+  const groupSets = k => { const onS = new Set(), onL = new Set();
+    const up = ch => { for (let c = ch; c && c.stroke; c = c.parent) { const i = strokeIdx.get(c.stroke); if (onS.has(i) && c !== ch) break; onS.add(i); } };
+    strokes.forEach((st, i) => { if (st.path.includes(k)) { onS.add(i); if (st.chain) up(st.chain); } });
+    leafEls.forEach((l, i) => { if (l.path.includes(k)) { onL.add(i); if (l.chain) up(l.chain); } });
+    return {onS, onL}; };
+  // pointing at a label: the rest of the tree fades back, so the group stands out (until the pointer leaves)
+  let hvOff = [];
+  const hoverOff = () => { hvOff.forEach(el => el.classList.remove("tv-hv")); hvOff = []; };
+  const hoverOn = k => { hoverOff(); const {onS, onL} = groupSets(k);
+    strokes.forEach((st, i) => { if (st.cls === "br-path" && !onS.has(i)) { hvOff.push(outEls[i], fillEls[i]); const b = barkEls.get(i); if (b) hvOff.push(b); } });
+    leafDom.forEach((el, i) => { if (!onL.has(i)) hvOff.push(el); });
+    hvOff.forEach(el => el.classList.add("tv-hv")); };
+  labelEls.forEach(el => { el.addEventListener("pointerenter", e => { if (e.pointerType !== "touch") hoverOn(el.dataset.node); }); el.addEventListener("pointerleave", hoverOff); });
   const focusOn = key => {
     const d = nodeByKey.get(String(key)); if (!d) return false;
-    const k = String(d.key); focus = k;
-    const all = d === root, onS = new Set(), onL = new Set();
-    if (!all) {
-      const up = ch => { for (let c = ch; c && c.stroke; c = c.parent) { const i = strokeIdx.get(c.stroke); if (onS.has(i) && c !== ch) break; onS.add(i); } };
-      strokes.forEach((st, i) => { if (st.path.includes(k)) { onS.add(i); if (st.chain) up(st.chain); } });
-      leafEls.forEach((l, i) => { if (l.path.includes(k)) { onL.add(i); if (l.chain) up(l.chain); } });
-    }
+    const k = String(d.key); focus = k; hoverOff();
+    const all = d === root, {onS, onL} = all ? {onS: new Set(), onL: new Set()} : groupSets(k);
     strokes.forEach((st, i) => { const dim = !all && st.cls === "br-path" && !onS.has(i); outEls[i].classList.toggle("tv-dim", dim); fillEls[i].classList.toggle("tv-dim", dim); const b = barkEls.get(i); if (b) b.classList.toggle("tv-dim", dim); });
     leafDom.forEach((el, i) => el.classList.toggle("tv-dim", !all && !onL.has(i)));
     const target = all ? [0, 0, W, H] : fit(boxes.get(k) || [0, 0, W, H]);
     // labels for the next level down; ones that would overlap a bigger group's label are left out (zoom in to see them)
     const show = new Set(namedKids(d).map(x => String(x.key))), zs = 1 / Math.max(1, (W / target[2]) * .85), fs = 21 * zs, placed = [];
     labelEls.filter(el => show.has(el.dataset.node)).map(el => ({el, n: nodeByKey.get(el.dataset.node).count || 0})).sort((a, b) => b.n - a.n).forEach(({el}) => {
-      const x = +el.dataset.x, y = +el.dataset.y, w = el.textContent.length * fs * .56, an = el.getAttribute("text-anchor");
-      const x0 = an === "start" ? x : an === "end" ? x - w : x - w / 2, box = [x0 - 3 * zs, y - fs, x0 + w + 3 * zs, y + 4 * zs];
+      const x = +el.dataset.x, y = +el.dataset.y, w = +el.dataset.len * fs * .56, an = el.getAttribute("text-anchor"), two = !!el.querySelector(".tv-sub");
+      const x0 = an === "start" ? x : an === "end" ? x - w : x - w / 2, box = [x0 - 3 * zs, y - fs, x0 + w + 3 * zs, y + (two ? fs * .85 : 4 * zs)];
       const hit = bx => placed.some(q => q[0] < bx[2] && bx[0] < q[2] && q[1] < bx[3] && bx[1] < q[3]);
-      let ok = false; for (const dy of [0, 1.2, -1.2, 2.4, -2.4]) { const bx = [box[0], box[1] + dy * fs, box[2], box[3] + dy * fs];   // nudge it up or down to make room
+      let ok = false; for (const dy of [0, 1.9, -1.9, 3.8, -3.8]) { const bx = [box[0], box[1] + dy * fs, box[2], box[3] + dy * fs];   // nudge it up or down to make room
         if (!hit(bx)) { ok = true; placed.push(bx); el.setAttribute("y", f1(+el.dataset.y + dy * fs)); break; } }
       el.classList.toggle("on", ok); });
     labelEls.forEach(el => { if (!show.has(el.dataset.node)) el.classList.remove("on"); });
     // where you are: Whole tree > Animals & fungi > Animals
     const trail = []; for (let x = d; x; x = parentN.get(x)) trail.unshift(x); if (trail[0] !== root) trail.unshift(root);
-    crumbs.innerHTML = trail.map((x, i) => i === trail.length - 1 ? `<b>${esc(x === root ? "Whole tree" : x.label)}</b>`
-      : `<button type="button" class="tv-crumb" data-k="${esc(String(x.key))}">${esc(x === root ? "Whole tree" : x.label)}</button>`).join(`<span aria-hidden="true">›</span>`);
+    const cn = x => x === root ? "Whole tree" : names(x)[0], ct = x => x === root ? "" : ` title="${esc(names(x)[1])}"`;
+    crumbs.innerHTML = trail.map((x, i) => i === trail.length - 1 ? `<b${ct(x)}>${esc(cn(x))}</b>`
+      : `<button type="button" class="tv-crumb" data-k="${esc(String(x.key))}"${ct(x)}>${esc(cn(x))}</button>`).join(`<span aria-hidden="true">›</span>`);
     animateTo(target); return true;
   };
   crumbs.addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) focusOn(b.dataset.k); });
