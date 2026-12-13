@@ -648,28 +648,49 @@ async function lifeList(login, research, onProgress){
   return {user:u, species};
 }
 
-// Ancestors + one open-licensed photo per species; cached in this browser for a week.
-const TX_KEY = "fd.taxa.v3";
+// Ancestors + one open-licensed photo per species. Cached in this browser for 30 days in IndexedDB (big life lists don't fit in
+// localStorage, which made them reload every visit), saved after every batch so an interrupted first load picks up where it stopped.
+const TX_KEY = "fd.taxa.v3", TX_TTL = 30*864e5;
+const txDB = (() => { let p = null; return () => p || (p = new Promise(ok => {
+  try { const r = indexedDB.open("kwero", 1); r.onupgradeneeded = () => r.result.createObjectStore("taxa");
+    r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch(e) { ok(null); } })); })();
+async function txGet(ids){
+  const out = {}, db = await txDB();
+  if (db) await new Promise(ok => { try { const st = db.transaction("taxa").objectStore("taxa");
+    ids.forEach(id => { const q = st.get(String(id)); q.onsuccess = () => { if (q.result) out[id] = q.result; }; });
+    st.transaction.oncomplete = ok; st.transaction.onerror = ok; } catch(e) { ok(); } });
+  else Object.assign(out, store.get(TX_KEY) || {});
+  return out;
+}
+async function txPut(entries){
+  const db = await txDB();
+  if (!db) { const all = Object.assign(store.get(TX_KEY) || {}, entries); store.set(TX_KEY, all); return; }
+  await new Promise(ok => { try { const tx = db.transaction("taxa", "readwrite"), st = tx.objectStore("taxa");
+    Object.entries(entries).forEach(([id, v]) => st.put(v, String(id))); tx.oncomplete = ok; tx.onerror = ok; } catch(e) { ok(); } });
+}
 async function taxonDetails(ids, onProgress){
-  const all = store.get(TX_KEY) || {}, now = Date.now();
-  const need = [...new Set(ids)].filter(id => id && (!all[id] || now - all[id].t > 7*864e5));
+  ids = [...new Set(ids)].filter(Boolean);
+  const all = await txGet(ids), now = Date.now();
+  { const old = store.get(TX_KEY); if (old && await txDB()) { const keep = {}; ids.forEach(id => { if (!all[id] && old[id]) keep[id] = all[id] = old[id]; });   // move the old localStorage cache over once
+      await txPut(keep); try { localStorage.removeItem(TX_KEY); } catch(e) {} } }
+  const need = ids.filter(id => !all[id] || now - all[id].t > TX_TTL);
   for (let i = 0; i < need.length; i += 30) {
-    const d = await inat("/taxa/" + need.slice(i, i+30).join(","), {});
+    const d = await inat("/taxa/" + need.slice(i, i+30).join(","), {}), batch = {};
     (d.results||[]).forEach(t => {
       const photos = (t.taxon_photos||[]).map(x => x.photo).filter(Boolean);
       const ph = photos.find(p => OPEN_LIC[p.license_code]);
       // A few small open-data photos, used only to sample the species' colors (nothing from them is shown).
       const cp = photos.map(p => String(p.square_url || p.url || "").replace("/square.", "/small.")).filter(u => /inaturalist-open-data/.test(u)).slice(0, 5);
-      all[t.id] = { t: now,
+      all[t.id] = batch[t.id] = { t: now,
         anc: (t.ancestors||[]).filter(a => TREE_RANKS.includes(a.rank)).map(a => ({id:a.id, rank:a.rank, name:a.name, common:a.preferred_common_name || ""})),
         photo: ph ? { url: ph.medium_url || String(ph.url||"").replace("/square.", "/medium."),
                       by: ph.attribution_name || String(ph.attribution||"").replace(/^\(c\)\s*/i, "").split(",")[0],
                       lic: OPEN_LIC[ph.license_code], src: "https://www.inaturalist.org/photos/" + ph.id } : null, cp };
     });
+    await txPut(batch);
     onProgress && onProgress(Math.min(i+30, need.length), need.length);
     if (i + 30 < need.length) await sleep(1000);
   }
-  if (need.length) store.set(TX_KEY, all);
   return all;
 }
 
@@ -1290,7 +1311,7 @@ function treeViz(host, tree, opt){
     // Every group (kingdom ... family, genus) is its own branch, and every species its own little twig.
     // 1) more branching: within a group, species of the same genus share a genus twig; big bunches are split into small sprays
     const genusSplit = d => {
-      d.kids.forEach(genusSplit);
+      d.kids.forEach(genusSplit); d.sp.sort((a, b) => a.id - b.id);   // a fixed order (not by how often each was seen), so the tree keeps its shape
       if (d.sp.length >= 2) {
         const byG = new Map(); d.sp.forEach(s => { const gname = String(s.sci || "").split(" ")[0]; if (!byG.has(gname)) byG.set(gname, []); byG.get(gname).push(s); });
         if (byG.size >= 2) { d.sp = [];
@@ -1316,7 +1337,8 @@ function treeViz(host, tree, opt){
     // 1) the branching plan: a group's contents (subgroups and its own species, biggest in the middle) split in two by size,
     //    again and again (the age-ordering forks made earlier are opened up and re-split into balanced halves)
     const flat = d => d.kids.flatMap(k => k.rank === "fork" ? flat(k) : [k]);
-    const order = d => { const items = [...flat(d), ...d.sp.map(s => ({leaf: s, count: 1}))].sort((a, b) => b.count - a.count);
+    const tie = it => it.leaf ? "s" + it.leaf.id : String(it.key);
+    const order = d => { const items = [...flat(d), ...d.sp.map(s => ({leaf: s, count: 1}))].sort((a, b) => b.count - a.count || (tie(a) < tie(b) ? -1 : tie(a) > tie(b) ? 1 : 0));
       const arr = []; items.forEach((it, i) => i % 2 ? arr.push(it) : arr.unshift(it)); return arr; };
     const bin = list => { if (list.length <= 2) return list; const tot = list.reduce((t, x) => t + x.n, 0); let acc = 0, cut = 1;
       for (let i = 0; i < list.length - 1; i++) { acc += list[i].n; cut = i + 1; if (acc >= tot / 2) break; }
@@ -1622,8 +1644,11 @@ function treeViz(host, tree, opt){
   const leaves = leafEls.map(({spc, bx, by, th, sc}, i) => {
     const ph = opt.photoOf(spc), fill = opt.colorOf(spc);
     const img = ph ? `<image href="${esc(ph)}" x="${f1(-LEAF*.5)}" y="${f1(-LEAF)}" width="${f1(LEAF)}" height="${f1(LEAF)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#tv-leaf)"/>` : "";
+    const body = `<path d="${leafPath}" fill="${fill}"/>${img}<path d="${leafPath}" class="tv-leaf-edge"/>${ph ? "" : `<path d="M0 -1 L0 ${f1(-LEAF*.85)}" class="tv-vein"/>`}`;
+    // a species new since the last visit grows in: the leaf unfolds from its stem, overshoots a touch and settles
+    const grow = opt.isNew && opt.isNew(spc) ? `<g transform="scale(0)"><animateTransform attributeName="transform" type="scale" values="0;1.2;1" keyTimes="0;.65;1" dur="1.1s" begin="indefinite" fill="freeze"/>${body}</g>` : "";
     return `<g class="tv-leaf" data-i="${i}" transform="translate(${f1(bx)} ${f1(by)}) rotate(${f1(th / deg)}) scale(${sc.toFixed(2)})"><title>${esc(cap(spc.common || spc.sci))}</title>
-      <path d="${leafPath}" fill="${fill}"/>${img}<path d="${leafPath}" class="tv-leaf-edge"/>${ph ? "" : `<path d="M0 -1 L0 ${f1(-LEAF*.85)}" class="tv-vein"/>`}</g>`;
+      ${grow || body}</g>`;
   }).join("");
   // labels: every named group gets one, where its own branch begins (or, failing that, in the middle of its leaves). Only the
   // groups one step below the one in focus are shown: the whole tree shows its top groups; tap one to zoom in on just that part
@@ -1651,6 +1676,8 @@ function treeViz(host, tree, opt){
     </g>
     <g class="tv-labels">${labelInfo.map(l => `<text class="tv-label" data-node="${esc(l.key)}" data-x="${f1(l.x)}" data-y="${f1(l.y - 6)}" x="${f1(l.x)}" y="${f1(l.y - 6)}" text-anchor="${l.side}">${esc(l.d.label)}</text>`).join("")}</g></svg>`;
   const svg = host.querySelector("svg"), crumbs = host.querySelector(".tv-crumbs");
+  [...svg.querySelectorAll(".tv-leaf animateTransform")].forEach((a, i) => setTimeout(() => {   // new leaves grow in one after another
+    try { a.beginElement(); } catch(e) { a.parentNode.removeAttribute("transform"); } }, 600 + Math.min(i, 40) * 140));
   const outEls = [...svg.querySelectorAll(".tv-out path")], fillEls = [...svg.querySelectorAll(".tv-fill path")], leafDom = [...svg.querySelectorAll(".tv-leaf")];
   const barkEls = new Map([...svg.querySelectorAll(".tv-barkline path[data-s]")].map(e => [+e.dataset.s, e])), labelEls = [...svg.querySelectorAll(".tv-label")];
   const strokeIdx = new Map(strokes.map((st, i) => [st, i]));
@@ -1837,7 +1864,11 @@ async function viewTree(login, params){
   const leafColor = s => { const r = artDB.get(String(s.id));
     if (r && r.mode === "feat" && Array.isArray(r.palette)) { const c = r.palette[Number(String(r.grid || "0")[66] || 0)] || r.palette[0]; return `rgb(${c.join(",")})`; }
     if (r && r.mode === "flat" && r.col) return r.col.mid; return s.plant ? "#6f9a4a" : "#8a7458"; };
+  // leaves for species found since this browser last showed this tree grow in (the first visit just remembers them)
+  const seenKey = "fd.seen.v1:" + u.login.toLowerCase() + (research ? ":rg" : ""), seenPrev = store.get(seenKey), seen = Array.isArray(seenPrev) ? new Set(seenPrev) : null;
+  const newOnes = seen ? data.species.filter(s => !seen.has(s.id)) : [];
   const viz = $("#tv") ? treeViz($("#tv"), tree, {
+    isNew: s => !!seen && !seen.has(s.id),
     photoOf: s => artMode === "photo" && photos[s.id] ? photos[s.id].u.replace("/medium.", "/small.") : null,
     colorOf: leafColor,
     onLeaf: s => { const p = photos[s.id];
@@ -1847,6 +1878,8 @@ async function viewTree(login, params){
         <button class="btn small" type="button" aria-label="Close">×</button></div>`;
       $("#tv-pop button").onclick = () => $("#tv-pop").innerHTML = ""; }
   }) : null;
+  store.set(seenKey, data.species.map(s => s.id));
+  if (newOnes.length && viz && viewMode === "tree") toast(newOnes.length === 1 ? `A new leaf: ${cap(newOnes[0].common || newOnes[0].sci)}` : `${newOnes.length} new leaves since you last looked`);
   if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
   $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
     $("#t-view").querySelectorAll(".tab").forEach(t => t.setAttribute("aria-pressed", t === b));
