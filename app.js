@@ -946,6 +946,8 @@ function phylopic(name){
 }
 async function firstSilhouette(names){ for (const n of names) { const v = await phylopic(n); if (v && v.svg) return v; } return null; }
 
+// a silhouette in the tree's rust color (the black PhyloPic drawing used as a mask, so it follows light/dark mode)
+const plainInk = v => `<span class="ink plain" role="img" aria-hidden="true" style="--m:url('${silSrc(v.svg)}')"></span>`;
 async function loadSil(el){
   const names = (el.dataset.sil || "").split("|").filter(Boolean), tx = el.dataset.tx || el.dataset.node;
   const row = tx ? artDB.get(String(tx)) : null, fresh = row && row.version >= ART_VERSION;
@@ -956,8 +958,8 @@ async function loadSil(el){
   if (el.classList.contains("art")) {
     try {
       await paintSpecies(el, v, el.dataset.tx, (el.dataset.cp || "").split("|").filter(Boolean), el.dataset.plant === "1", el.dataset.animal === "1");
-    } catch(e) { el.innerHTML = `<img class="ink plain" alt="" src="${esc(v.svg)}">`; }
-  } else el.innerHTML = `<img class="ink plain" alt="" src="${esc(v.svg)}">`;
+    } catch(e) { el.innerHTML = plainInk(v); }
+  } else el.innerHTML = plainInk(v);
   el.title = `Silhouette: ${v.by || "PhyloPic contributor"} (${v.lic}) via PhyloPic`;
   const cr = el.parentElement && el.parentElement.querySelector(":scope > .credit");
   if (cr && v.by) cr.innerHTML = `Silhouette by <a href="${esc(v.page)}" target="_blank" rel="noopener">${esc(v.by)}</a>, ${v.lic}`;
@@ -1678,6 +1680,12 @@ function treeViz(host, tree, opt){
     <g class="tv-labels">${labelInfo.map(l => { const [la, en] = names(l.d);   // the formal Latin name, with a short English description under it
       return `<text class="tv-label" data-node="${esc(l.key)}" data-x="${f1(l.x)}" data-y="${f1(l.y - 6)}" data-len="${Math.max(la.length, en.length * .62).toFixed(1)}" x="${f1(l.x)}" y="${f1(l.y - 6)}" text-anchor="${l.side}"><tspan${l.d.rank === "genus" ? ` font-style="italic"` : ""}>${esc(la)}</tspan>${en ? `<tspan class="tv-sub" x="${f1(l.x)}" dy="1.1em" font-size="0.66em" font-weight="600" fill-opacity=".8">${esc(en)}</tspan>` : ""}</text>`; }).join("")}</g>
     <style>.tv-svg .tv-hv:not(.tv-dim){opacity:.14}</style></svg>`;
+  if (trunkAt) {   // where the whole tree starts (e.g. Eukaryota, the domain), lettered quietly up the trunk like a carving
+    const [la] = names(root), a = trunkAt(.12), b = trunkAt(.82), len = a.y - b.y, w = trunkAt(.5).w, txt = la.toUpperCase();
+    const fs = Math.min(w * .3, len / (txt.length * .82), 22);
+    if (fs * scale >= 7) host.querySelector("svg > g").insertAdjacentHTML("beforeend", `<text class="tv-domain" x="${f1((a.x + b.x) / 2)}" y="${f1((a.y + b.y) / 2)}" transform="rotate(-90 ${f1((a.x + b.x) / 2)} ${f1((a.y + b.y) / 2)})"
+      text-anchor="middle" dominant-baseline="central" font-size="${f1(fs)}" letter-spacing="${f1(fs * .28)}" fill="var(--tree)" fill-opacity=".42"
+      style="font-family:var(--display);font-weight:600;pointer-events:none"><title>${esc(names(root).join(": "))}</title>${esc(txt)}</text>`); }
   const svg = host.querySelector("svg"), crumbs = host.querySelector(".tv-crumbs");
   [...svg.querySelectorAll(".tv-leaf animateTransform")].forEach((a, i) => setTimeout(() => {   // new leaves grow in one after another
     try { a.beginElement(); } catch(e) { a.parentNode.removeAttribute("transform"); } }, 600 + Math.min(i, 40) * 140));
@@ -1711,7 +1719,7 @@ function treeViz(host, tree, opt){
   const hoverOff = () => { hvOff.forEach(el => el.classList.remove("tv-hv")); hvOff = []; };
   const hoverOn = k => { hoverOff(); const {onS, onL} = groupSets(k, true);
     strokes.forEach((st, i) => { if (!onS.has(i)) { hvOff.push(outEls[i], fillEls[i]); const b = barkEls.get(i); if (b) hvOff.push(b); } });   // trunk and roots too
-    const tb = svg.querySelector(".tv-trunkbark"); if (tb) hvOff.push(tb);
+    const tb = svg.querySelector(".tv-trunkbark"), dm = svg.querySelector(".tv-domain"); if (tb) hvOff.push(tb); if (dm) hvOff.push(dm);
     leafDom.forEach((el, i) => { if (!onL.has(i)) hvOff.push(el); });
     hvOff.forEach(el => el.classList.add("tv-hv")); };
   labelEls.forEach(el => { el.addEventListener("pointerenter", e => { if (e.pointerType !== "touch") hoverOn(el.dataset.node); }); el.addEventListener("pointerleave", hoverOff); });
@@ -1734,7 +1742,7 @@ function treeViz(host, tree, opt){
     labelEls.forEach(el => { if (!show.has(el.dataset.node)) el.classList.remove("on"); });
     // where you are: Whole tree > Animals & fungi > Animals
     const trail = []; for (let x = d; x; x = parentN.get(x)) trail.unshift(x); if (trail[0] !== root) trail.unshift(root);
-    const cn = x => x === root ? "Whole tree" : names(x)[0], ct = x => x === root ? "" : ` title="${esc(names(x)[1])}"`;
+    const cn = x => names(x)[0] || "Whole tree", ct = x => ` title="${esc(x === root ? "The whole tree" + (names(x)[1] ? ": " + names(x)[1] : "") : names(x)[1])}"`;
     crumbs.innerHTML = trail.map((x, i) => i === trail.length - 1 ? `<b${ct(x)}>${esc(cn(x))}</b>`
       : `<button type="button" class="tv-crumb" data-k="${esc(String(x.key))}"${ct(x)}>${esc(cn(x))}</button>`).join(`<span aria-hidden="true">›</span>`);
     animateTo(target); return true;
@@ -1911,8 +1919,6 @@ async function viewTree(login, params){
       <div class="stat"><b>${tree.count}</b><span>Species</span></div>
       ${TREE_RANKS.map(r => `<div class="stat"><b>${counts[r]}</b><span>${RANK_LABEL[r]}</span></div>`).join("")}
     </section>
-    ${classes.length ? `<section class="card" style="gap:10px"><h2 style="font-size:18px">Branches unlocked</h2>
-      <div class="badges">${classes.map(c => `<button class="badge" type="button" data-go="${c.id}"><span class="sil" data-sil="${esc(c.name)}" data-node="${c.id}"></span><b>${esc(cap(c.common || c.name))}</b><span class="muted">${c.count} sp.</span></button>`).join("")}</div></section>` : ""}
     ${tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole tree</button></span></div>
