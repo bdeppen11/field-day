@@ -1367,7 +1367,8 @@ function treeViz(host, tree, opt){
         const lv = []; (function w(x){ if (x.leaf) lv.push(x); else x.kids.forEach(w); })(g);
         // (spread back along the branch it would have left, alternating sides, like leaves along a twig)
         let at = par.pts.length - 1; while (at > 0 && Math.hypot(par.pts[at].x - P.x, par.pts[at].y - P.y) > DS) at--;
-        lv.forEach((x, j) => { const i = Math.max(0, at - j), q = par.pts[i], q0 = par.pts[Math.max(0, i - 1)], q1 = par.pts[Math.min(par.pts.length - 1, i + 1)];
+        const stride = Math.max(1, Math.round(LEAFg * .55 / (DS * .5)));
+        lv.forEach((x, j) => { const i = Math.max(0, at - Math.floor(j / 2) * stride * 2 - (j % 2) * stride), q = par.pts[i], q0 = par.pts[Math.max(0, i - 1)], q1 = par.pts[Math.min(par.pts.length - 1, i + 1)];
           const hd = Math.atan2(q1.x - q0.x, -(q1.y - q0.y)), side = j % 2 ? 1 : -1, [nx, ny] = dirOf(hd + side * Math.PI / 2), o = q.w / 2;
           leafEls.push({spc: x.leaf, path: keyPath.get(x.owner), done: true, bx: q.x + nx * o, by: q.y + ny * o, tw: hd + side * (40 + 30 * hash(x.leaf.id + "a")) * deg, sc: .85 + hash(x.leaf.id + "z") * .3, chain: par}); par.leaves++; });
         return; }
@@ -1444,6 +1445,20 @@ function treeViz(host, tree, opt){
           if (c < bestC) { bestC = c; best = th; } }
         l.th = best; add(l.bx + Math.sin(best) * L * .45, l.by - Math.cos(best) * L * .45, 1); add(l.bx + Math.sin(best) * L * .85, l.by - Math.cos(best) * L * .85, 1);
       }); }
+    // 6) where leaves crowd together, they get smaller (down to half size) until each one can be told apart: they may touch
+    //    or overlap a little, but no leaf hides most of another
+    for (let pass = 0; pass < 3; pass++) {
+      const cell = LEAF * 1.2, g2 = new Map(), key2 = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
+      const ctr = l => { const L = LEAF * l.sc; return [l.bx + Math.sin(l.th) * L * .5, l.by - Math.cos(l.th) * L * .5, L]; };
+      leafEls.forEach((l, i) => { const [x, y] = ctr(l), k = key2(x, y); if (!g2.has(k)) g2.set(k, []); g2.get(k).push(i); });
+      const shrink = new Float64Array(leafEls.length).fill(1);
+      leafEls.forEach((l, i) => { const [x, y, L] = ctr(l), i0 = Math.floor(x / cell), j0 = Math.floor(y / cell);
+        for (let a = i0 - 1; a <= i0 + 1; a++) for (let b = j0 - 1; b <= j0 + 1; b++) for (const j of g2.get(a + "," + b) || []) { if (j === i) continue;
+          const [x2, y2, L2] = ctr(leafEls[j]), d = Math.hypot(x - x2, y - y2), need = (L + L2) / 2 * .62;
+          if (d < need) shrink[i] = Math.min(shrink[i], Math.max(.8, d / need)); } });
+      let any = false; leafEls.forEach((l, i) => { if (shrink[i] < 1 && l.sc > .45) { l.sc = Math.max(.45, l.sc * shrink[i]); any = true; } });
+      if (!any) break;
+    }
   } else if (stage === "sprout") {
 
     // a single young stem with its leaves alternating up it, in tree order
