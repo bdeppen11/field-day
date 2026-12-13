@@ -1758,7 +1758,7 @@ function treeViz(host, tree, opt){
     zoomBy(e.deltaY < 0 ? 1.35 : 1/1.35, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }, {passive:false});
   svg.addEventListener("click", e => { if (moved > 6) return;
     const t = downEl && downEl.closest ? downEl : e.target;   // pointer capture retargets the click to the svg
-    const leaf = t.closest(".tv-leaf"); if (leaf) { if (!leaf.classList.contains("tv-dim")) opt.onLeaf(leafEls[+leaf.dataset.i].spc); return; }
+    const leaf = t.closest(".tv-leaf"); if (leaf) { if (!leaf.classList.contains("tv-dim")) opt.onLeaf(leafEls[+leaf.dataset.i].spc, leaf.getBoundingClientRect()); return; }
     const lab = t.closest(".tv-label"); if (lab) { focusOn(lab.dataset.node); return; }
     const br = t.closest("[data-s]"); if (!br) return;
     // a branch: focus on the group one step below the current one that this branch belongs to
@@ -1793,6 +1793,61 @@ async function playerPhotos(login, research, ids, onProgress){
   }
   store.set(key, {t: Date.now(), m});
   return m;
+}
+
+// Tapping a leaf: it grows into a big leaf (the player's own photo inside it) with the facts of that sighting and links to iNaturalist.
+// Tap the big leaf to see the whole photo.
+function openLeaf(s, from, p, color, login, research){
+  document.querySelector(".leafbox")?.remove();
+  const LP = "M0 0 C50 -20 45 -80 0 -100 C-45 -80 -50 -20 0 0Z", name = cap(s.common || s.sci);
+  const big = p ? p.u.replace("/medium.", "/large.") : null;
+  const box = document.createElement("div"); box.className = "leafbox"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", name);
+  box.innerHTML = `<div class="lb-card">
+    <button class="btn small lb-close" type="button" aria-label="Close">×</button>
+    <div class="lb-leafwrap">
+      <svg class="lb-leaf" viewBox="-46 -104 92 124" role="img" aria-label="${esc(name)}"><defs><clipPath id="lb-clip"><path d="${LP}"/></clipPath></defs>
+        <path d="M0 -2 Q3 8 -2 17" class="lb-stem"/><path d="${LP}" fill="${esc(color)}"/>
+        ${big ? `<image href="${esc(big)}" x="-50" y="-100" width="100" height="100" preserveAspectRatio="xMidYMid slice" clip-path="url(#lb-clip)"/>` : `<path d="M0 -3 L0 -88" class="lb-vein"/>`}
+        <path d="${LP}" class="lb-edge"/></svg>
+      ${big ? `<img class="lb-full" alt="${esc(name)}" src="${esc(big)}" hidden><p class="lb-hint">Tap the leaf to see the whole photo</p>` : ""}
+    </div>
+    <div class="lb-info">
+      <div class="lb-name">${esc(name)}</div><div class="lb-sci">${esc(s.sci)}</div>
+      <dl class="lb-facts"><dt>Observed</dt><dd data-f="date">…</dd><dt>Status</dt><dd data-f="grade">…</dd><dt>Where</dt><dd data-f="place">…</dd>
+        <dt>Your sightings</dt><dd>${s.n} observation${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
+      <div class="lb-links"><a class="btn primary small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist</a>
+        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About this species</a></div>
+      ${p && p.by ? `<p class="lb-credit">Photo by ${esc(p.by)}</p>` : ""}
+    </div></div>`;
+  document.body.appendChild(box);
+  const close = () => { box.classList.remove("on"); document.removeEventListener("keydown", onKey); setTimeout(() => box.remove(), 250); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  box.addEventListener("click", e => { if (e.target === box) close(); });
+  box.querySelector(".lb-close").onclick = close;
+  const leafSvg = box.querySelector(".lb-leaf"), full = box.querySelector(".lb-full");
+  if (full) { leafSvg.onclick = () => { leafSvg.hidden = true; full.hidden = false; box.querySelector(".lb-hint").hidden = true; };
+    full.onclick = () => { full.hidden = true; leafSvg.hidden = false; }; }
+  // the little leaf grows into the big one
+  requestAnimationFrame(() => { box.classList.add("on");
+    if (from && from.width) { const to = leafSvg.getBoundingClientRect(), k = Math.max(.05, from.height / (to.height || 1));
+      leafSvg.style.transition = "none"; leafSvg.style.transform = `translate(${from.left + from.width / 2 - (to.left + to.width / 2)}px, ${from.top + from.height / 2 - (to.top + to.height / 2)}px) scale(${k})`;
+      leafSvg.getBoundingClientRect(); leafSvg.style.transition = ""; leafSvg.style.transform = ""; } });
+  // the facts of the sighting (the one whose photo is shown, else the latest) and the first time it was seen
+  const set = (f, v) => { const el = box.querySelector(`[data-f="${f}"]`); if (el) el.innerHTML = v; };
+  const when = o => o && o.observed_on ? esc(fmtDate(o.observed_on)) : "Unknown";
+  const grade = q => q === "research" ? `<span class="lb-rg">✓ Research grade</span>` : q === "needs_id" ? "Needs ID" : q === "casual" ? "Casual" : "Unknown";
+  const base = {user_login: login, taxon_id: s.id, per_page: 1, order_by: "observed_on"};
+  if (research) base.quality_grade = "research"; else base.verifiable = "true";
+  (async () => {
+    try {
+      const o = p ? (await inat("/observations/" + p.o, {})).results?.[0] : (await inat("/observations", {...base, order: "desc"})).results?.[0];
+      set("date", when(o)); set("grade", grade(o && o.quality_grade));
+      set("place", o ? (o.place_guess ? esc(o.place_guess) : o.obscured || o.geoprivacy ? "Location hidden" : "Not given") : "Unknown");
+      if (o) box.querySelector('[data-f="obs"]').href = o.uri || "https://www.inaturalist.org/observations/" + o.id;
+      const f = (await inat("/observations", {...base, order: "asc"})).results?.[0]; set("first", when(f));
+    } catch(e) { ["date", "grade", "place", "first"].forEach(k => { const el = box.querySelector(`[data-f="${k}"]`); if (el && el.textContent === "…") el.textContent = "Couldn't load"; }); }
+  })();
 }
 
 async function viewTree(login, params){
@@ -1885,12 +1940,7 @@ async function viewTree(login, params){
     isNew: s => !!seen && !seen.has(s.id),
     photoOf: s => artMode === "photo" && photos[s.id] ? photos[s.id].u.replace("/medium.", "/small.") : null,
     colorOf: leafColor,
-    onLeaf: s => { const p = photos[s.id];
-      $("#tv-pop").innerHTML = `<div class="tv-pop">${p ? `<a href="https://www.inaturalist.org/observations/${p.o}" target="_blank" rel="noopener"><img alt="" src="${esc(p.u)}"></a>` : `<div class="tv-swatch" style="background:${leafColor(s)}"></div>`}
-        <div><b>${esc(cap(s.common || s.sci))}</b><i>${esc(s.sci)} · ${s.n} obs</i>
-        <a href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About this species</a></div>
-        <button class="btn small" type="button" aria-label="Close">×</button></div>`;
-      $("#tv-pop button").onclick = () => $("#tv-pop").innerHTML = ""; }
+    onLeaf: (s, from) => openLeaf(s, from, photos[s.id], leafColor(s), u.login, research)
   }) : null;
   store.set(seenKey, data.species.map(s => s.id));
   if (newOnes.length && viz && viewMode === "tree") toast(newOnes.length === 1 ? `A new leaf: ${cap(newOnes[0].common || newOnes[0].sci)}` : `${newOnes.length} new leaves since you last looked`);

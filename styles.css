@@ -199,3 +199,24 @@ textarea{min-height:70px;resize:vertical}
 .tv-pop{display:grid;grid-template-columns:72px 1fr auto;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--bg)}
 .tv-pop img,.tv-swatch{width:72px;height:72px;border-radius:10px;object-fit:cover;display:block}
 .tv-pop b{display:block}.tv-pop i{display:block;color:var(--muted);font-size:13px}.tv-pop a{font-size:13px}
+/* a tapped leaf, enlarged: the player's photo in a big leaf, the facts of the sighting, links to iNaturalist */
+.leafbox{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:rgba(20,15,10,.55);opacity:0;transition:opacity .25s}
+.leafbox.on{opacity:1}
+.lb-card{position:relative;width:100%;max-width:720px;max-height:calc(100vh - 32px);overflow:auto;display:grid;grid-template-columns:minmax(180px,300px) 1fr;gap:22px;align-items:center;
+  padding:22px;border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:0 24px 70px rgba(0,0,0,.35)}
+.lb-close{position:absolute;top:10px;right:10px}
+.lb-leafwrap{text-align:center}
+.lb-leaf{width:100%;height:auto;display:block;cursor:zoom-in;transform-origin:50% 50%;transition:transform .5s cubic-bezier(.2,.8,.25,1)}
+.lb-leaf .lb-edge{fill:none;stroke:var(--tree);stroke-width:1.8}
+.lb-leaf .lb-stem{fill:none;stroke:var(--tree);stroke-width:3.2;stroke-linecap:round}
+.lb-leaf .lb-vein{fill:none;stroke:var(--tree);stroke-width:1.6;opacity:.6}
+.lb-full{width:100%;max-height:70vh;object-fit:contain;border-radius:12px;display:block;cursor:zoom-out}
+.lb-hint{margin:6px 0 0;font-size:12px;color:var(--muted)}
+.lb-name{font-family:var(--display);font-weight:800;font-size:26px;line-height:1.1;padding-right:36px}
+.lb-sci{color:var(--muted);font-style:italic;margin-top:2px}
+.lb-facts{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;margin:16px 0;font-size:15px}
+.lb-facts dt{color:var(--muted)}.lb-facts dd{margin:0}
+.lb-rg{color:var(--forest);font-weight:600}
+.lb-links{display:flex;flex-wrap:wrap;gap:8px}
+.lb-credit{margin:12px 0 0;font-size:12px;color:var(--muted)}
+@media (max-width:620px){.lb-card{grid-template-columns:1fr;gap:12px;padding:18px}.lb-leafwrap{max-width:230px;margin:0 auto}.lb-name{font-size:22px}}
