@@ -1329,7 +1329,7 @@ function treeViz(host, tree, opt){
     // along the limb, so a long lineage makes one limb with shoots along it, not a tall spire
     const PX = .42, L1 = CR * (1 - Math.pow(2, -PX)) / Math.pow(N, PX), lenOf = g => { const L = L1 * Math.pow(g.n, PX);
       if (!g.kids || g.kids.length < 2) return L; const fb = Math.max(...g.kids.map(k => k.n)) / g.n; return L * (1 - .7 * Math.max(0, (fb - .6) / .4)); };
-    const W0 = Rx * (.048 + .03 * m) * Math.min(1, Math.sqrt(N / 60)), wN = n => Math.max(.9, W0 * Math.sqrt(n / N));
+    const W0 = Rx * (.046 + .012 * m) * Math.min(1, Math.sqrt(N / 60)), wN = n => Math.max(.9, W0 * Math.sqrt(n / N));
     const DS = CR / 70, GC = DS * 2, grid = new Map(), gk = (i, j) => i + "," + j, chains = [], labelPos = new Map(), splitOf = new Map();
     const KC = N > 60 ? Math.ceil(Math.sqrt(N / 40)) : 0, LEAFg = Math.max(2, Math.min(300 * (.05 - .03 * m), Math.sqrt(Math.PI * 300 * 300 * .15 / N)));   // leaves per end shoot; expected leaf size
     const GAP = CR * .008, Q = [];   // clear space kept between branches, so their outlines never touch on screen
@@ -1419,7 +1419,7 @@ function treeViz(host, tree, opt){
     let crownR = 1; leafEls.forEach(l => crownR = Math.max(crownR, Math.hypot(l.bx, l.by)));
     LEAF = Math.max(crownR * .007, Math.min(crownR * (.05 - .03 * m + .04 * Math.max(0, 1 - N / 60)), Math.sqrt(Math.PI * crownR * crownR * .5 * (.3 + .5 * m) / N)));   // small leaves: a grown tree's leaves are tiny next to the tree
     base = crownR * (.48 - .16 * m);   // young trees stand taller on a slimmer trunk
-    const TW = TWtop = Math.max(W0 * 1.05, crownR * (.065 + .03 * m) * Math.min(1, Math.pow(N / 40, .6)));   // trunk width at the top
+    const TW = TWtop = Math.max(W0 * 1.3, crownR * (.065 + .03 * m) * Math.min(1, Math.pow(N / 40, .6)));   // trunk width at the top
     // 3) branches: each stretch between forks is one smooth stroke, named after its group
     const chaikin = pts => { if (pts.length < 3) return pts; const out = [pts[0]];
       for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1];
@@ -1464,14 +1464,21 @@ function treeViz(host, tree, opt){
   let trunkAt = null;
   if (stage === "tree") {   // a short, stout trunk that flares at the base and reaches up into the limbs
     const TW = TWtop, top = -TW * .15; tw = TW;
-    trunkAt = s => ({x: Math.sin(s * 2.1 + hash(root.key) * 3) * TW * .05 * (1 - s), y: base - s * (base - top), w: TW * (1 + (.4 + .2 * m) * Math.pow(1 - s, 2.2))});   // straight where it meets the limbs
+    trunkAt = s => ({x: Math.sin(s * 2.1 + hash(root.key) * 3) * TW * .05 * (1 - s), y: base - 1.5 - s * (base - 1.5 - top), w: TW * (1 + (.4 + .2 * m) * Math.pow(1 - s, 2.2))});   // straight where it meets the limbs
     const trunk = {pts: [], cls: "tv-trunk", key: null, path: [], fixed: true};
     for (let k = 0; k <= 14; k++) trunk.pts.push(trunkAt(k / 14));
     strokes.unshift(trunk);
   }
-  if (stage === "tree" && m > .3) for (const [dx, len, w] of [[-1, 1, .42], [1, .85, .38]]) {   // two gentle root flares
-    const pts = []; for (let k = 0; k <= 6; k++) { const s = k / 6; pts.push({x: dx * tw * (.3 + s * len * .75), y: base - 16 + s * 18, w: Math.max(2.4, tw * w * (1 - s * .85))}); }
-    strokes.push({pts, cls: "tv-root", key: null, path: [], fixed: true});
+  let rootReach = 0;
+  if (stage === "tree") {   // the trunk spreads into a few surface roots that curve out and dive into the soil (more, and longer, on old trees)
+    const TWb = trunkAt(0).w, spots = m > .4 ? [-1, -.5, .55, 1] : [-1, 1];
+    spots.forEach((u, r) => { const hr = hash(root.key + "root" + r), side = Math.abs(u) > .8;
+      // a root lies on the ground: its underside is the soil line, its top sweeps down from the trunk to a thin tip
+      const x0 = u * TWb * .25, x1 = u * TWb * (side ? .95 + .4 * hr + .3 * m : .7 + .2 * hr), W = TWb * (side ? .62 + .2 * hr : .4 + .1 * hr);
+      const E0 = {x: x1, y: base}, pts = [];
+      for (let k = 0; k <= 12; k++) { const t = k / 12, w = Math.max(1, W * Math.pow(1 - t, 1.7)); pts.push({x: x0 + (x1 - x0) * t, y: base - w / 2, w}); }
+      rootReach = Math.max(rootReach, Math.abs(E0.x));
+      strokes.push({pts, cls: "tv-root", key: null, path: [], fixed: true}); });
   }
   // 3) settle each leaf: attached straight to the branch edge, turned and (if needed) shrunk until it covers no branch
   const CELL = 24, gridOf = () => new Map(), gkey = (i, j) => i + "," + j;
@@ -1536,10 +1543,17 @@ function treeViz(host, tree, opt){
       barkOf[si] = (barkOf[si] || "") + (`M${f1(x - p.nx * w)} ${f1(y - p.ny * w)}Q${f1(x + tx * w * .5)} ${f1(y + ty * w * .5)} ${f1(x + p.nx * w)} ${f1(y + p.ny * w)}`);
     }
   });
-  { const G = Math.max(tw * 3.2, 70);   // the ground: a low mound of soil with a few tufts of grass
-    bark.push(`M${f1(-G)} ${f1(base + 2)}Q${f1(-G * .4)} ${f1(base - 5)} 0 ${f1(base - 4)}Q${f1(G * .45)} ${f1(base - 5)} ${f1(G)} ${f1(base + 2)}`);
-    for (let i = 0; i < 7; i++) { const x = (hash("g" + i) - .5) * G * 1.7; if (Math.abs(x) < tw * .9) continue; const h = 5 + hash("h" + i) * 7;
-      bark.push(`M${f1(x - 3)} ${f1(base - 3)}l2 ${f1(-h)}M${f1(x)} ${f1(base - 3)}l0 ${f1(-h * 1.3)}M${f1(x + 3)} ${f1(base - 3)}l-1 ${f1(-h * .9)}`); } }
+  { const G = Math.max(tw * 3.2, 70), inner = Math.max(rootReach, tw * .7);   // the ground: an uneven line of soil (it stops at the trunk and roots), a few pebbles and tufts of grass
+    const gy = x => base + 1.5 + Math.pow(Math.abs(x) / G, 2) * 4 + (hash("gy" + Math.round(x / 6)) - .5) * 1.6;
+    for (const sd of [-1, 1]) { let d = ""; for (let x = inner - 2; x <= G; x += 6) d += `${d ? "L" : "M"}${f1(sd * x)} ${f1(gy(sd * x))}`; bark.push(d); }
+    for (let i = 0; i < 5; i++) { const x = (hash("pb" + i) - .5) * G * 1.8; if (Math.abs(x) < inner + 4) continue; const r = 1 + hash("pr" + i) * 1.4;   // pebbles
+      bark.push(`M${f1(x - r)} ${f1(gy(x) + r * .6)}a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(-r * 2)} 0`); }
+    // grass: tufts of 4-7 curved blades fanning out from one spot, the middle ones tallest, a few near the roots
+    for (let i = 0; i < 9; i++) { const sd = i % 2 ? 1 : -1, x = sd * (inner + 3 + Math.pow(hash("gx" + i), 1.4) * (G - inner - 6)), y = gy(x) - .5;
+      const nb = 4 + Math.floor(hash("gn" + i) * 4), H = 6 + hash("gh" + i) * 8, lean = (hash("gl" + i) - .5) * 4;
+      for (let j = 0; j < nb; j++) { const u = nb === 1 ? 0 : j / (nb - 1) - .5, a = (u * 70 + (hash("ga" + i + ":" + j) - .5) * 14) * deg, h = H * (1 - Math.abs(u) * .7) * (.8 + .4 * hash("gb" + i + ":" + j));
+        const x0 = x + u * 3, ex = x0 + Math.sin(a) * h + lean, ey = y - Math.cos(a) * h;
+        bark.push(`M${f1(x0)} ${f1(y)}Q${f1(x0 + Math.sin(a) * h * .15)} ${f1(y - h * .6)} ${f1(ex)} ${f1(ey)}`); } } }
   if (trunkAt) {   // a knot on the trunk
     const p = trunkAt(.45), x = p.x + p.w * .18, r = p.w * .06; bark.push(`M${f1(x - r)} ${f1(p.y)}a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(-r * 2)} 0`);
   }
