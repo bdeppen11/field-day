@@ -1328,7 +1328,7 @@ function treeViz(host, tree, opt){
     // the one before it. Where a lineage just sheds a small group, the stretch is short: the small group is a side shoot close
     // along the limb, so a long lineage makes one limb with shoots along it, not a tall spire
     const PX = .42, L1 = CR * (1 - Math.pow(2, -PX)) / Math.pow(N, PX), lenOf = g => { const L = L1 * Math.pow(g.n, PX);
-      if (!g.kids || g.kids.length < 2) return L; const fb = Math.max(...g.kids.map(k => k.n)) / g.n; return L * (1 - .7 * Math.max(0, (fb - .6) / .4)); };
+      if (!g.kids || g.kids.length < 2) return L; const fb = Math.max(...g.kids.map(k => k.n)) / g.n; return L * (1 - .45 * Math.max(0, (fb - .6) / .4)); };
     const W0 = Rx * (.046 + .012 * m) * Math.min(1, Math.sqrt(N / 60)), wN = n => Math.max(.9, W0 * Math.sqrt(n / N));
     const DS = CR / 70, GC = DS * 2, grid = new Map(), gk = (i, j) => i + "," + j, chains = [], labelPos = new Map(), splitOf = new Map();
     const KC = N > 60 ? Math.ceil(Math.sqrt(N / 40)) : 0, LEAFg = Math.max(2, Math.min(300 * (.05 - .03 * m), Math.sqrt(Math.PI * 300 * 300 * .15 / N)));   // leaves per end shoot; expected leaf size
@@ -1359,7 +1359,7 @@ function treeViz(host, tree, opt){
         const aim = Math.atan2(tx - P.x, -(ty - P.y)), dd = Math.atan2(Math.sin(aim - h), Math.cos(aim - h)); h += dd * (.15 + .5 * thick);   // big limbs plan ahead most
         // and a group still far from its share of the crown grows a longer stretch to get there (instead of bunching up early)
         if (!g.leaf && n > KC && par) { const ex = CC.x + CR * (.53 - .07 * m) * Math.sin(phi), ey = CC.y * .75 - CR * .38 * Math.cos(phi);
-          L = Math.max(L, Math.min(Math.hypot(ex - P.x, ey - P.y) * .3 * LSH, par.L * .96)); } }
+          L = Math.max(L, Math.min(Math.hypot(ex - P.x, ey - P.y) * .3 * LSH, par.L * .96, lenOf(g) * LSH * (1.1 + 1.2 * thick))); } }   // (thin groups only a little: a skinny branch stays short)
       const plan = (h0, L0) => { const h1 = lim(h0 + bend + sag + rise), M = Math.max(4, Math.ceil(L0 / (DS * .5))), pts = [{x: P.x, y: P.y, w: w0}]; let x = P.x, y = P.y, ok = true, bad = 0;
         for (let k = 1; k <= M; k++) { const s = k / M, hk = h0 + (h1 - h0) * s, d = dirOf(hk); x += d[0] * L0 / M; y += d[1] * L0 / M;
           const p = {x, y, w: w0 + (w1 - w0) * s}; pts.push(p); if (ok && k >= 2 && !clearOf(par, p, p.w, P)) { ok = false; bad = k; } }
@@ -1427,6 +1427,13 @@ function treeViz(host, tree, opt){
       for (let qi = 0; qi < Q.length; qi++) Q[qi]();   // all branches grow together, a stretch at a time (no limb takes all the room first)
       splitOf.forEach((ks, d) => { if (labelPos.has(d)) return; const k = ks.reduce((a, b) => b.n > a.n ? b : a), ch = chains.find(c => c.g === k);
         if (ch) labelPos.set(d, {x: ch.pts[0].x, y: ch.pts[0].y, dir: [0, -1]}); }); }
+    // widths from what each branch really carries (da Vinci: its cross-section = all the leaves beyond it), counted after growing,
+    // so a branch whose groups had to go elsewhere thins out instead of staying thick, and every branch tapers into its forks
+    { const sub = chains.map(c => c.leaves);
+      for (let i = chains.length - 1; i >= 0; i--) { const p = chains[i].parent; if (p) sub[p.id] += sub[i]; }
+      chains.forEach((c, i) => { const kidsN = sub[i] - c.leaves, wEndNew = kidsN > 0 ? wN(kidsN) : Math.max(.6, wN(1) * .7);
+        const w0 = Math.min(wN(Math.max(1, sub[i])), c.parent ? c.parent.wEndNew : Infinity), w1 = Math.min(w0, wEndNew); c.wEndNew = w1;
+        const M = c.pts.length - 1; c.pts.forEach((pt, k) => { pt.w = Math.min(pt.w, w0 + (w1 - w0) * (M ? k / M : 1)); }); }); }
     let crownR = 1; leafEls.forEach(l => crownR = Math.max(crownR, Math.hypot(l.bx, l.by)));
     LEAF = Math.max(crownR * .007, Math.min(crownR * (.05 - .03 * m + .04 * Math.max(0, 1 - N / 60)), Math.sqrt(Math.PI * crownR * crownR * .5 * (.3 + .5 * m) / N)));   // small leaves: a grown tree's leaves are tiny next to the tree
     base = crownR * (.48 - .16 * m);   // young trees stand taller on a slimmer trunk
