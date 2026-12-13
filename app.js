@@ -1345,15 +1345,21 @@ function treeViz(host, tree, opt){
     const named = d => !!d.label && !d.syn && d.rank !== "fork" && d.rank !== "spray";
     // one branch: from P, heading h (0 = straight up), carrying the group g
     const CC = {x: 0, y: -CR * .52}, inCrown = q => Math.hypot(q.x / (CR * .98), (q.y - CC.y) / (CR * .62)) <= 1;   // the crown's outline, roughly
-    const grow = (g, P, h, par, T, key, hParent) => {
+    const grow = (g, P, h, par, T, key, hParent, sec) => {
       const n = g.n, Tn = g.d || T, thick = Math.min(1, Math.sqrt(n / N) * 2.2), w1 = wN(n), w0 = par ? Math.min(par.wEnd, w1 * 1.12) : w1 * 1.15;
       const dn = (70 + 52 * Math.pow(1 - thick, 1.5)) * deg,   // thick wood stays well above level; only thin twigs may droop
          lean = Math.abs(hParent) > 15 * deg ? Math.sign(hParent) : 0;
-      const lim = a => { a = Math.max(-dn, Math.min(dn, a)); if (lean > 0) a = Math.max(a, -10 * deg); if (lean < 0) a = Math.min(a, 10 * deg); return a; };
-      const sag = Math.sign(h || hash(key + "s") - .5) * 18 * deg * Math.pow(1 - thick, 2), rise = -h * .22 * thick, bend = (hash(key + "b") - .5) * 18 * deg;
+      const lim = a => { a = Math.max(-dn, Math.min(dn, a)); if (lean > 0) a = Math.max(a, -28 * deg); if (lean < 0) a = Math.min(a, 28 * deg); return a; };
+      const sag = Math.sign(h || hash(key + "s") - .5) * 18 * deg * Math.pow(1 - thick, 2), rise = -h * .08 * thick, bend = (hash(key + "b") - .5) * 18 * deg;
       // branches lean a little outward from below the crown's middle, so the crown fills out into a dome
       let L = Math.min(lenOf(g) * (.82 + .36 * hash(key + "l")), par ? par.L * (.84 + .12 * hash(key + "d")) : Infinity), best = null;
-      { const o = Math.atan2(P.x, -(P.y - CR * .45)), dd = Math.atan2(Math.sin(o - h), Math.cos(o - h)); h += dd * .16; }
+      // foresight: every group owns a share of the crown's edge (by how many species it carries, in tree order, children
+      // splitting their parent's share), and a branch leans toward its own share, so early branches leave room for later ones
+      { const phi = (sec[0] + sec[1]) / 2, tx = CC.x + CR * .9 * Math.sin(phi), ty = CC.y - CR * .56 * Math.cos(phi);
+        const aim = Math.atan2(tx - P.x, -(ty - P.y)), dd = Math.atan2(Math.sin(aim - h), Math.cos(aim - h)); h += dd * (.15 + .5 * thick);   // big limbs plan ahead most
+        // and a group still far from its share of the crown grows a longer stretch to get there (instead of bunching up early)
+        if (!g.leaf && n > KC && par) { const ex = CC.x + CR * .55 * Math.sin(phi), ey = CC.y * .75 - CR * .38 * Math.cos(phi);
+          L = Math.max(L, Math.min(Math.hypot(ex - P.x, ey - P.y) * .3, par.L * .96)); } }
       const plan = (h0, L0) => { const h1 = lim(h0 + bend + sag + rise), M = Math.max(4, Math.ceil(L0 / (DS * .5))), pts = [{x: P.x, y: P.y, w: w0}]; let x = P.x, y = P.y, ok = true, bad = 0;
         for (let k = 1; k <= M; k++) { const s = k / M, hk = h0 + (h1 - h0) * s, d = dirOf(hk); x += d[0] * L0 / M; y += d[1] * L0 / M;
           const p = {x, y, w: w0 + (w1 - w0) * s}; pts.push(p); if (ok && k >= 2 && !clearOf(par, p, p.w, P)) { ok = false; bad = k; } }
@@ -1362,7 +1368,7 @@ function treeViz(host, tree, opt){
       for (const f of [1, .8, .62, .45, .3]) { for (const a of N > 3000 ? [0, 14, -14, 28, -28, 45, -45] : [0, 9, -9, 18, -18, 28, -28, 40, -40, 55, -55, 70, -70]) { const r = plan(lim(h + a * deg), L * f); if (r.ok) { best = r; break; } if (!best || r.bad > best.bad) best = r; } if (best && best.ok) break; }
       if (!best.ok && best.bad > 6) { best.pts = best.pts.slice(0, best.bad - 2); best.ok = true; }   // stop short of the other wood
       if (!best.ok && !g.leaf && n > Math.max(4, KC)) {   // a bigger group with no clear way: its parts try separately from here
-        const A2 = 30 * deg; g.kids.forEach((k, i) => Q.push(() => grow(k, P, h + (i ? 1 : -1) * A2 * (hash(key + "m") < .5 ? 1 : -1), par, Tn, key + "m" + i, hParent))); return; }
+        const A2 = 30 * deg, sg = hash(key + "m") < .5 ? 1 : -1; g.kids.forEach((k, i) => { const sc2 = kidSec(g, sec, i, (i ? 1 : -1) * sg); Q.push(() => grow(k, P, h + (i ? 1 : -1) * A2 * sg, par, Tn, key + "m" + i, hParent, sc2)); }); return; }
       if (!best.ok && par && n <= Math.max(4, KC)) {   // no clear way for a small group: its leaves sit right where it would have branched off
         const lv = []; (function w(x){ if (x.leaf) lv.push(x); else x.kids.forEach(w); })(g);
         // (spread back along the branch it would have left, alternating sides, like leaves along a twig)
@@ -1395,12 +1401,15 @@ function treeViz(host, tree, opt){
           pl.forEach((x, j) => { const last = j === k - 1, t = last ? Ls : Ls * (j + .7) / (k + .2), side = (j + pi) % 2 ? 1 : -1;
             leafEls.push({spc: x.leaf, path: keyPath.get(x.owner), done: true, bx: E.x + ux * t, by: E.y + uy * t, tw: last ? hp : hp + side * (40 + 25 * hash(x.leaf.id + "a")) * deg, sc: .85 + hash(x.leaf.id + "z") * .3, chain: owner}); owner.leaves++; }); });
         return; }
-      if (g.kids.length === 1) { Q.push(() => grow(g.kids[0], E, hE, ch, Tn, key + "c", hE)); return; }
+      if (g.kids.length === 1) { Q.push(() => grow(g.kids[0], E, hE, ch, Tn, key + "c", hE, sec)); return; }
       // a fork: the bigger branch barely turns, the smaller one leaves wider (the more unequal the split, the wider); the
       // sides are swapped now and then so a limb branches both ways
       const A = (48 + 34 * hash(key + "a")) * deg, flip = hash(key + "f") < .5 ? 1 : -1;
-      g.kids.forEach((k, i) => { const f = k.n / n, s = (i ? 1 : -1) * flip; Q.push(() => grow(k, E, hE + s * A * Math.pow(1 - f, 1.1), ch, Tn, key + i, hE)); });
+      g.kids.forEach((k, i) => { const f = k.n / n, s = (i ? 1 : -1) * flip, sc2 = kidSec(g, sec, i, s); Q.push(() => grow(k, E, hE + s * A * Math.pow(1 - f, 1.1), ch, Tn, key + i, hE, sc2)); });
     };
+    // a child's share of its parent's share of the crown edge: the one heading left takes the left part, sized by its species
+    const kidSec = (g, sec, i, s) => { const k = g.kids[i], o = g.kids[1 - i], cut = sec[0] + (sec[1] - sec[0]) * (s < 0 ? k.n : o.n) / g.n;
+      return s < 0 ? [sec[0], cut] : [cut, sec[1]]; };
     // the main limbs leave the trunk top side by side
     // (a grown tree has 3-5 main limbs: the biggest groups are opened up until there are enough, keeping their order, and the
     // limbs fan out across the trunk top by weight)
@@ -1412,8 +1421,9 @@ function treeViz(host, tree, opt){
         if (L0.g.d && named(L0.g.d)) splitOf.set(L0.g.d, L0.g.kids);
         limbs.splice(bi, 1, ...L0.g.kids.map(k => ({g: k, T: T2}))); }
       const S = (44 + 12 * m + 8 * (hash(skey(root) + "S") - .5)) * deg; let acc = 0;
-      limbs.forEach((l, i) => { const u = (acc + l.g.n / 2) / N; acc += l.g.n; const s = limbs.length === 1 ? 0 : u - .5;
-        Q.push(() => grow(l.g, {x: s * W0 * .8, y: W0 * .3}, s * 2 * S + (hash("r" + i) - .5) * 8 * deg, null, l.T, "r" + i, 0)); });
+      const PHI = (100 + 8 * m) * deg;   // the crown's edge runs from low on the left, over the top, to low on the right
+      limbs.forEach((l, i) => { const u = (acc + l.g.n / 2) / N, sc0 = [-PHI + 2 * PHI * acc / N, -PHI + 2 * PHI * (acc + l.g.n) / N]; acc += l.g.n; const s = limbs.length === 1 ? 0 : u - .5;
+        Q.push(() => grow(l.g, {x: s * W0 * .8, y: W0 * .3}, s * 2 * S + (hash("r" + i) - .5) * 8 * deg, null, l.T, "r" + i, 0, sc0)); });
       for (let qi = 0; qi < Q.length; qi++) Q[qi]();   // all branches grow together, a stretch at a time (no limb takes all the room first)
       splitOf.forEach((ks, d) => { if (labelPos.has(d)) return; const k = ks.reduce((a, b) => b.n > a.n ? b : a), ch = chains.find(c => c.g === k);
         if (ch) labelPos.set(d, {x: ch.pts[0].x, y: ch.pts[0].y, dir: [0, -1]}); }); }
