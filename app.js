@@ -1680,12 +1680,18 @@ function treeViz(host, tree, opt){
     <g class="tv-labels">${labelInfo.map(l => { const [la, en] = names(l.d);   // the formal Latin name, with a short English description under it
       return `<text class="tv-label" data-node="${esc(l.key)}" data-x="${f1(l.x)}" data-y="${f1(l.y - 6)}" data-len="${Math.max(la.length, en.length * .62).toFixed(1)}" x="${f1(l.x)}" y="${f1(l.y - 6)}" text-anchor="${l.side}"><tspan${l.d.rank === "genus" ? ` font-style="italic"` : ""}>${esc(la)}</tspan>${en ? `<tspan class="tv-sub" x="${f1(l.x)}" dy="1.1em" font-size="0.66em" font-weight="600" fill-opacity=".8">${esc(en)}</tspan>` : ""}</text>`; }).join("")}</g>
     <style>.tv-svg .tv-hv:not(.tv-dim){opacity:.14}</style></svg>`;
-  if (trunkAt) {   // where the whole tree starts (e.g. Eukaryota, the domain), lettered quietly up the trunk like a carving
-    const [la] = names(root), a = trunkAt(.12), b = trunkAt(.82), len = a.y - b.y, w = trunkAt(.5).w, txt = la.toUpperCase();
-    const fs = Math.min(w * .3, len / (txt.length * .82), 22);
-    if (fs * scale >= 7) host.querySelector("svg > g").insertAdjacentHTML("beforeend", `<text class="tv-domain" x="${f1((a.x + b.x) / 2)}" y="${f1((a.y + b.y) / 2)}" transform="rotate(-90 ${f1((a.x + b.x) / 2)} ${f1((a.y + b.y) / 2)})"
-      text-anchor="middle" dominant-baseline="central" font-size="${f1(fs)}" letter-spacing="${f1(fs * .28)}" fill="var(--tree)" fill-opacity=".42"
-      style="font-family:var(--display);font-weight:600;pointer-events:none"><title>${esc(names(root).join(": "))}</title>${esc(txt)}</text>`); }
+  if (trunkAt) {   // where the whole tree starts (e.g. Eukaryota, the domain): a small, messy field-journal note beside the trunk's foot,
+    // with a scribbled arrow to it
+    if (!document.querySelector("link[data-hand]")) document.head.insertAdjacentHTML("beforeend",
+      `<link rel="stylesheet" data-hand href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap">`);
+    const [la, en] = names(root), fs = 17 / scale, foot = trunkAt(.08), x1 = foot.x - foot.w / 2 - 4 / scale, tw2 = la.length * fs * .44;
+    const tx = x1 - 34 / scale - tw2, ty = base - 46 / scale, ax = tx + tw2 + 4 / scale, ay = ty - fs * .25;
+    host.querySelector("svg > g").insertAdjacentHTML("beforeend", `<g class="tv-domain" style="pointer-events:none" transform="rotate(-5 ${f1(tx)} ${f1(ty)})">
+      <title>The whole tree starts here: ${esc(la)}${en ? " (" + esc(en.toLowerCase()) + ")" : ""}</title>
+      <text x="${f1(tx)}" y="${f1(ty)}" font-size="${f1(fs)}" fill="var(--tree-ink)" style="font-family:Caveat,'Segoe Print','Bradley Hand',cursive;font-weight:600">${esc(la)}</text>
+      ${en ? `<text x="${f1(tx + fs * .2)}" y="${f1(ty + fs * .8)}" font-size="${f1(fs * .62)}" fill="var(--tree-ink)" fill-opacity=".75" style="font-family:Caveat,'Segoe Print','Bradley Hand',cursive;font-weight:500">${esc(en.toLowerCase())}</text>` : ""}
+      <path d="M${f1(ax)} ${f1(ay)}Q${f1((ax + x1) / 2)} ${f1(ay - 14 / scale)} ${f1(x1)} ${f1(ay + 6 / scale)}m${f1(-7 / scale)} ${f1(-2 / scale)}l${f1(7 / scale)} ${f1(2 / scale)}l${f1(-1 / scale)} ${f1(-7 / scale)}"
+        fill="none" stroke="var(--tree-ink)" stroke-width="${f1(1.3 / scale)}" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/></g>`); }
   const svg = host.querySelector("svg"), crumbs = host.querySelector(".tv-crumbs");
   [...svg.querySelectorAll(".tv-leaf animateTransform")].forEach((a, i) => setTimeout(() => {   // new leaves grow in one after another
     try { a.beginElement(); } catch(e) { a.parentNode.removeAttribute("transform"); } }, 600 + Math.min(i, 40) * 140));
