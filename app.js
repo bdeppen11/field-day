@@ -1156,7 +1156,7 @@ function treeViz(host, tree, opt){
   let LEAF = 17 + 9 * (1 - g);                                              // leaf length (layout units)
   const lenOf = n => 24 + 46 * Math.sqrt(n);                                // branch length from its number of leaves
   const wOf = n => 3 + 3.9 * Math.pow(n, .45);                                // branch thickness from its number of leaves
-  const strokes = [], leafEls = [], labels = [], bark = [], barkOf = {}, boxes = new Map();
+  const strokes = [], leafEls = [], labels = [], bark = [], ground = [], barkOf = {}, boxes = new Map();
   const grow = (keys, x, y) => keys.forEach(id => { const b = boxes.get(String(id)) || [Infinity, Infinity, -Infinity, -Infinity];
     boxes.set(String(id), [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]); });
   const dirV = th => [Math.sin(th), -Math.cos(th)];
@@ -1604,15 +1604,15 @@ function treeViz(host, tree, opt){
   });
   { const G = Math.max(tw * 3.2, rootReach * 1.8, 70), inner = Math.max(rootReach, tw * .7);   // the ground: one line of soil right across, the tree standing on it; a few pebbles and tufts of grass
     const gy = x => { const o = Math.max(0, Math.abs(x) - inner) / Math.max(1, G - inner); return base + 1.5 + o * o * 3 + (hash("gy" + Math.round(x / 6)) - .5) * 1.4 * Math.min(1, o * 4); };
-    { let d = ""; for (let x = -G; x <= G + .1; x += 6) d += `${d ? "L" : "M"}${f1(x)} ${f1(gy(x))}`; bark.push(d); soil = d + `L${f1(G)} ${f1(base + 40)}L${f1(-G)} ${f1(base + 40)}Z`; }   // the soil hides where the trunk and roots go underground
+    { let d = ""; for (let x = -G; x <= G + .1; x += 6) d += `${d ? "L" : "M"}${f1(x)} ${f1(gy(x))}`; ground.push(d); soil = d + `L${f1(G)} ${f1(base + 40)}L${f1(-G)} ${f1(base + 40)}Z`; }   // the soil hides where the trunk and roots go underground
     for (let i = 0; i < 5; i++) { const x = (hash("pb" + i) - .5) * G * 1.8; if (Math.abs(x) < inner + 4) continue; const r = 1 + hash("pr" + i) * 1.4;   // pebbles
-      bark.push(`M${f1(x - r)} ${f1(gy(x) + r * .6)}a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(-r * 2)} 0`); }
+      ground.push(`M${f1(x - r)} ${f1(gy(x) + r * .6)}a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * .6)} 0 1 0 ${f1(-r * 2)} 0`); }
     // grass: tufts of 4-7 curved blades fanning out from one spot, the middle ones tallest, a few near the roots
     for (let i = 0; i < 9; i++) { const sd = i % 2 ? 1 : -1, x = sd * (inner + 3 + Math.pow(hash("gx" + i), 1.4) * (G - inner - 6)), y = gy(x) - .5;
       const nb = 4 + Math.floor(hash("gn" + i) * 4), H = 6 + hash("gh" + i) * 8, lean = (hash("gl" + i) - .5) * 4;
       for (let j = 0; j < nb; j++) { const u = nb === 1 ? 0 : j / (nb - 1) - .5, a = (u * 70 + (hash("ga" + i + ":" + j) - .5) * 14) * deg, h = H * (1 - Math.abs(u) * .7) * (.8 + .4 * hash("gb" + i + ":" + j));
         const x0 = x + u * 3, ex = x0 + Math.sin(a) * h + lean, ey = y - Math.cos(a) * h;
-        bark.push(`M${f1(x0)} ${f1(y)}Q${f1(x0 + Math.sin(a) * h * .15)} ${f1(y - h * .6)} ${f1(ex)} ${f1(ey)}`); } } }
+        ground.push(`M${f1(x0)} ${f1(y)}Q${f1(x0 + Math.sin(a) * h * .15)} ${f1(y - h * .6)} ${f1(ex)} ${f1(ey)}`); } } }
   if (trunkAt) {   // a knot on the trunk
     const p = trunkAt(.45), x = p.x + p.w * .18, r = p.w * .06; bark.push(`M${f1(x - r)} ${f1(p.y)}a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(r * 2)} 0a${f1(r)} ${f1(r * 1.6)} 0 1 0 ${f1(-r * 2)} 0`);
   }
@@ -1672,7 +1672,7 @@ function treeViz(host, tree, opt){
       <g class="tv-out" style="stroke-width:${sw}">${out.map((o, i) => `<path data-s="${i}" d="${o.d}"${o.thin ? ` style="stroke-width:${(1.2 / scale).toFixed(2)}"` : ""}/>`).join("")}</g>
       <g class="tv-fill">${out.map((o, i) => `<path data-s="${i}" class="${o.cls}"${o.key != null ? ` data-node="${esc(String(o.key))}"` : ""}${o.thin ? ` style="fill:transparent"` : ""} d="${o.d}"/>`).join("")}</g>
       ${soil ? `<path d="${soil}" style="fill:var(--surface);stroke:none"/>` : ""}
-      <g class="tv-barkline" style="stroke-width:${(2 / scale).toFixed(2)}">${Object.keys(barkOf).map(i => `<path data-s="${i}" d="${barkOf[i]}"/>`).join("")}<path d="${bark.join("")}"/></g>
+      <g class="tv-barkline" style="stroke-width:${(2 / scale).toFixed(2)}">${Object.keys(barkOf).map(i => `<path data-s="${i}" d="${barkOf[i]}"/>`).join("")}<path class="tv-trunkbark" d="${bark.join("")}"/><path d="${ground.join("")}"/></g>
       <g class="tv-leaves" style="--lw:${Math.min(1.5 / scale, LEAF * .08).toFixed(2)}">${leaves}</g>
     </g>
     <g class="tv-labels">${labelInfo.map(l => { const [la, en] = names(l.d);   // the formal Latin name, with a short English description under it
@@ -1706,11 +1706,12 @@ function treeViz(host, tree, opt){
     strokes.forEach((st, i) => { if (st.path.includes(k)) { onS.add(i); if (st.chain) up(st.chain); } });
     leafEls.forEach((l, i) => { if (l.path.includes(k)) { onL.add(i); if (l.chain) up(l.chain); } });
     return {onS, onL}; };
-  // pointing at a label: everything but that group's own branches and leaves fades back (the trunk stays), until the pointer leaves
+  // pointing at a label: everything but that group's own branches and leaves fades back (trunk too; the ground stays), until the pointer leaves
   let hvOff = [];
   const hoverOff = () => { hvOff.forEach(el => el.classList.remove("tv-hv")); hvOff = []; };
   const hoverOn = k => { hoverOff(); const {onS, onL} = groupSets(k, true);
-    strokes.forEach((st, i) => { if (st.cls === "br-path" && !onS.has(i)) { hvOff.push(outEls[i], fillEls[i]); const b = barkEls.get(i); if (b) hvOff.push(b); } });
+    strokes.forEach((st, i) => { if (!onS.has(i)) { hvOff.push(outEls[i], fillEls[i]); const b = barkEls.get(i); if (b) hvOff.push(b); } });   // trunk and roots too
+    const tb = svg.querySelector(".tv-trunkbark"); if (tb) hvOff.push(tb);
     leafDom.forEach((el, i) => { if (!onL.has(i)) hvOff.push(el); });
     hvOff.forEach(el => el.classList.add("tv-hv")); };
   labelEls.forEach(el => { el.addEventListener("pointerenter", e => { if (e.pointerType !== "touch") hoverOn(el.dataset.node); }); el.addEventListener("pointerleave", hoverOff); });
