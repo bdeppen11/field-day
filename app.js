@@ -1892,7 +1892,7 @@ async function viewTree(login, params){
     return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}" data-node="${k.id}"></span>
       <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
       <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
-  const artMode = store.get("fd.treeArt") === "art" ? "art" : "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
+  const artMode = "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
   const artHTML = s => { const p = photos[s.id];
     return artMode === "photo" && p
       ? `<a class="art photo" href="https://www.inaturalist.org/observations/${p.o}" target="_blank" rel="noopener" title="See this observation on iNaturalist"><img alt="" loading="lazy" src="${esc(p.u)}"></a>`
@@ -1913,7 +1913,6 @@ async function viewTree(login, params){
         <div><h1>${mine ? "Your tree" : "@" + esc(u.login) + "'s tree"}</h1><p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
-        <div class="tabs" id="t-art"><button class="tab" type="button" data-art="photo" aria-pressed="${artMode === "photo"}">${mine ? "Your photos" : "Their photos"}</button><button class="tab" type="button" data-art="art" aria-pressed="${artMode === "art"}">Field art</button></div>
         <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
         <button class="btn small" id="t-share" type="button">Share tree</button>
       </div>
@@ -1937,7 +1936,6 @@ async function viewTree(login, params){
   watchArt(view);
   $("#t-grade").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; location.hash = "#/tree/" + encodeURIComponent(u.login) + (b.dataset.rg === "1" ? "?rg=1" : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied");
-  $("#t-art").onclick = e => { const b = e.target.closest(".tab"); if (!b || b.dataset.art === artMode) return; store.set("fd.treeArt", b.dataset.art); viewTree(login, params); };
   // illustrated tree
   const leafColor = s => { const r = artDB.get(String(s.id));
     if (r && r.mode === "feat" && Array.isArray(r.palette)) { const c = r.palette[Number(String(r.grid || "0")[66] || 0)] || r.palette[0]; return `rgb(${c.join(",")})`; }
