@@ -1366,6 +1366,11 @@ function treeViz(host, tree, opt){
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const s of grid.get(gk(i, j)) || []) {
         if ((s.ch === par || s.ch.parent === par) && Math.hypot(p.x - start.x, p.y - start.y) < (par ? par.wEnd : w) + DS * 2) continue;   // where it leaves its own fork
         if (segD(p, s.a, s.b) < (w + Math.max(s.a.w, s.b.w)) / 2 + GAP) return false; } return true; };
+    // how much clear space there is around p (Infinity when no wood within R), with the same exemption at the branch's own fork
+    const roomAt = (par, p, w, start, R) => { let m = Infinity; const i0 = Math.floor((p.x - R) / GC), i1 = Math.floor((p.x + R) / GC), j0 = Math.floor((p.y - R) / GC), j1 = Math.floor((p.y + R) / GC);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const s of grid.get(gk(i, j)) || []) {
+        if ((s.ch === par || s.ch.parent === par) && Math.hypot(p.x - start.x, p.y - start.y) < (par ? par.wEnd : w) + DS * 2) continue;
+        m = Math.min(m, segD(p, s.a, s.b) - (w + Math.max(s.a.w, s.b.w)) / 2); } return m; };
     const named = d => !!d.label && !d.syn && d.rank !== "fork" && d.rank !== "spray";
     // one branch: from P, heading h (0 = straight up), carrying the group g
     const CC = {x: 0, y: -CR * .52}, inCrown = q => Math.hypot(q.x / (CR * .98), (q.y - CC.y) / (CR * .62)) <= 1;   // the crown's outline, roughly
@@ -1384,12 +1389,22 @@ function treeViz(host, tree, opt){
         // and a group still far from its share of the crown grows a longer stretch to get there (instead of bunching up early)
         if (!g.leaf && n > KC && par) { const ex = CC.x + CR * (.53 - .07 * m) * Math.sin(phi), ey = CC.y * .75 - CR * .38 * Math.cos(phi);
           L = Math.max(L, Math.min(Math.hypot(ex - P.x, ey - P.y) * .3 * LSH, par.L * .96, lenOf(g) * LSH * (1.1 + 1.2 * thick))); } }   // (thin groups only a little: a skinny branch stays short)
-      const plan = (h0, L0) => { const h1 = lim(h0 + bend + sag + rise), M = Math.max(4, Math.ceil(L0 / (DS * .5))), pts = [{x: P.x, y: P.y, w: w0}]; let x = P.x, y = P.y, ok = true, bad = 0;
+      const plan = (h0, L0, eb = 0) => { const h1 = lim(h0 + bend + sag + rise + eb), M = Math.max(4, Math.ceil(L0 / (DS * .5))), pts = [{x: P.x, y: P.y, w: w0}]; let x = P.x, y = P.y, ok = true, bad = 0;
         for (let k = 1; k <= M; k++) { const s = k / M, hk = h0 + (h1 - h0) * s, d = dirOf(hk); x += d[0] * L0 / M; y += d[1] * L0 / M;
           const p = {x, y, w: w0 + (w1 - w0) * s}; pts.push(p); if (ok && k >= 2 && !clearOf(par, p, p.w, P)) { ok = false; bad = k; } }
         return {pts, h1, ok, bad}; };
       h = lim(h);
-      for (const f of [1, .8, .62, .45, .3]) { for (const a of N > 3000 ? [0, 14, -14, 28, -28, 45, -45] : [0, 9, -9, 18, -18, 28, -28, 40, -40, 55, -55, 70, -70]) { const r = plan(lim(h + a * deg), L * f); if (r.ok) { best = r; break; } if (!best || r.bad > best.bad) best = r; } if (best && best.ok) break; }
+      // a branch also looks ahead: if carrying on the way it ends would soon run into other wood, it bends away now (or leaves at a
+      // slightly different angle) instead of growing straight at it; the clearest good option wins, small changes preferred
+      const C = GAP * 4 + w1, ahead = r => { const E2 = r.pts[r.pts.length - 1], [ux, uy] = dirOf(r.h1), Lr = Math.max(L * .9, DS * 5); let m = C;
+        for (const t of [.25, .5, .75, 1]) { m = Math.min(m, roomAt(par, {x: E2.x + ux * Lr * t, y: E2.y + uy * Lr * t}, w1, P, C + w1)); if (m <= 0) return 0; } return Math.max(0, m); };
+      let good = null, goodS = -Infinity, nOk = 0;
+      search: for (const f of [1, .8, .62, .45, .3]) for (const a of N > 3000 ? [0, 14, -14, 28, -28, 45, -45] : [0, 9, -9, 18, -18, 28, -28, 40, -40, 55, -55, 70, -70])
+        for (const eb of N > 3000 ? [0] : [0, 22, -22, 40, -40]) { if (eb && !nOk && a) continue;
+          const r = plan(lim(h + a * deg), L * f, eb * deg); if (!r.ok) { if (!best || r.bad > best.bad) best = r; continue; }
+          nOk++; const ah = ahead(r), sc = ah / C - Math.abs(a) * .004 - Math.abs(eb) * .003 - (1 - f) * .6;
+          if (sc > goodS) { goodS = sc; good = r; } if (ah >= C || nOk >= 30) break search; }
+      if (good) best = good;
       if (!best.ok && best.bad > 6) { best.pts = best.pts.slice(0, best.bad - 2); best.ok = true; }   // stop short of the other wood
       if (!best.ok && !g.leaf && n > Math.max(4, KC)) {   // a bigger group with no clear way: its parts try separately from here
         const A2 = 30 * deg, sg = hash(key + "m") < .5 ? 1 : -1; g.kids.forEach((k, i) => { const sc2 = kidSec(g, sec, i, (i ? 1 : -1) * sg); Q.push(() => grow(k, P, h + (i ? 1 : -1) * A2 * sg, par, Tn, key + "m" + i, hParent, sc2)); }); return; }
