@@ -1,8 +1,18 @@
 {
   "rewrites": [
-    { "source": "/l/:code", "destination": "/api/league?code=:code" }
+    {
+      "source": "/l/:code",
+      "destination": "/api/league?code=:code"
+    },
+    {
+      "source": "/t/:login",
+      "destination": "/api/tree?login=:login"
+    }
   ],
   "crons": [
-    { "path": "/api/keepalive", "schedule": "17 14 * * *" }
+    {
+      "path": "/api/keepalive",
+      "schedule": "17 14 * * *"
+    }
   ]
 }

@@ -26,8 +26,8 @@ let session = null, profile = null;
 
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toast.h); toast.h=setTimeout(()=>t.hidden=true,2400); }
 function errMsg(e){ return (e && (e.message || e.error_description)) || String(e); }
-async function copy(text, label){
-  if (navigator.share && /Mobi|iPhone|Android/i.test(navigator.userAgent)) { try { await navigator.share({title:"kwero", text:"Join my kwero league", url:text}); return; } catch(e){ if (e.name==="AbortError") return; } }
+async function copy(text, label, shareText){
+  if (navigator.share && /Mobi|iPhone|Android/i.test(navigator.userAgent)) { try { await navigator.share({title:"kwero", text:shareText || "Join my kwero league", url:text}); return; } catch(e){ if (e.name==="AbortError") return; } }
   try { await navigator.clipboard.writeText(text); toast(label || "Copied"); } catch(e){ window.prompt("Copy this link:", text); }
 }
 
@@ -222,9 +222,11 @@ function whatCounts(L){
 }
 function dateText(L){ return L.format==="bigday" ? fmtDate(L.d1) : `${fmtDate(L.d1)} – ${fmtDate(L.d2)}`; }
 // ---------- Leagues tab: your leagues, start one, browse public ones ----------
+// switch between your own leagues and the public ones
+const leagueTabs = on => session ? `<div class="tabs" role="tablist"><a class="tab" href="#/leagues" role="tab" aria-pressed="${on === "mine"}">Your leagues</a><a class="tab" href="#/explore" role="tab" aria-pressed="${on === "public"}">Public leagues</a></div>` : "";
 async function viewLeagues(){
-  view.innerHTML = `<section class="lhead"><div class="eyebrow">Leagues</div><h1>Your leagues</h1>
-      <div class="row-wrap"><a class="btn primary" href="#/new">Start a league</a><a class="btn" href="#/explore">Browse public leagues</a></div></section>
+  view.innerHTML = `<section class="lhead">${leagueTabs("mine")}<h1>Your leagues</h1>
+      <div class="row-wrap"><a class="btn primary" href="#/new">Start a league</a></div></section>
     <section class="list" id="mine"><div class="empty">Loading…</div></section>`;
   const { data: rows, error } = await sb.from("league_members").select("league:leagues(*)").eq("user_id", session.user.id);
   const box = $("#mine"); if (!box) return;
@@ -234,47 +236,93 @@ async function viewLeagues(){
     : `<div class="empty">You're not in any leagues yet. <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
 }
 
-// ---------- Friends tab: people you follow and people in your leagues, their trees, and what they've found lately ----------
+// ---------- Friends ----------
+// Two kinds of connection: a FRIEND is another kwero player (request → accept, table friend_requests); someone who isn't on
+// kwero yet can be FOLLOWED by their iNaturalist username (table friends) so their finds still show up.
+async function profileByLogin(login){
+  if (!login) return null;
+  const { data } = await sb.from("profiles").select("id, display_name, inat_login").ilike("inat_login", login.replace(/[\\%_]/g, c => "\\" + c)).limit(1);
+  return (data || [])[0] || null;
+}
+async function relationTo(pid){
+  const me = session.user.id;
+  const { data } = await sb.from("friend_requests").select("id, from_user, to_user, status")
+    .or(`and(from_user.eq.${me},to_user.eq.${pid}),and(from_user.eq.${pid},to_user.eq.${me})`).limit(1);
+  return (data || [])[0] || null;
+}
+// send a request, or accept theirs if they already asked
+async function addFriend(pid){
+  const rel = await relationTo(pid);
+  if (rel && rel.status === "pending" && rel.to_user === session.user.id) { const { error } = await sb.from("friend_requests").update({status: "accepted"}).eq("id", rel.id); return {error, now: "friends"}; }
+  if (rel) return {error: null, now: rel.status === "accepted" ? "friends" : "sent"};
+  const { error } = await sb.from("friend_requests").insert({to_user: pid}); return {error, now: "sent"};
+}
+
 async function viewFriends(){
   if (!requireAuth("friends")) return;
   view.innerHTML = `<section class="lhead"><div class="eyebrow">Friends</div><h1>Friends</h1>
-      <p class="muted" style="margin:0">Follow friends by their iNaturalist username to see their trees and their latest finds. People in your leagues show up here too.</p></section>
-    <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Follow someone<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
-      <button class="btn primary" type="submit">Follow</button></form><div class="err" id="f-err" hidden></div></section>
+      <p class="muted" style="margin:0">Add friends by their iNaturalist username. If they're on kwero they get a friend request; if not, you'll follow their finds until they join.</p></section>
+    <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Add a friend<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
+      <button class="btn primary" type="submit">Add</button></form><div class="err" id="f-err" hidden></div></section>
+    <section class="card f-req" id="f-req" hidden></section>
     <section class="list" id="f-list"><div class="empty">Loading friends…</div></section>
     <section class="card"><h2 style="font-size:20px">Latest finds</h2><div id="f-feed" class="feed"><div class="empty">Loading…</div></div>
       <p class="muted" style="font-size:12px;margin:0">From <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>. Tap a find to open it.</p></section>`;
-  const me = (profile?.inat_login || "").toLowerCase();
+  const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase();
   const load = async () => {
-    const people = new Map();   // login (lowercase) -> {login, name, follow, leagues:[]}
-    const add = (login, name, how, league) => { if (!login) return; const k = login.toLowerCase(); if (k === me) return;
-      const p = people.get(k) || {login, name: name || login, follow: false, leagues: []}; if (how === "follow") p.follow = true;
-      if (league && !p.leagues.includes(league)) p.leagues.push(league); if (name && p.name === p.login) p.name = name; people.set(k, p); };
-    const { data: fol, error: fe } = await sb.from("friends").select("inat_login").order("created_at");
-    if (fe) { $("#f-list").innerHTML = `<div class="err">${esc(fe.message)}</div>`; return; }
-    (fol || []).forEach(r => add(r.inat_login, null, "follow"));
-    const { data: mine } = await sb.from("league_members").select("league_id, league:leagues(name)").eq("user_id", session.user.id);
-    const ids = (mine || []).map(r => r.league_id);
-    if (ids.length) { const { data: mates } = await sb.from("league_members").select("league_id, profile:profiles(display_name, inat_login)").in("league_id", ids);
-      const lname = new Map((mine || []).map(r => [r.league_id, r.league?.name]));
-      (mates || []).forEach(m => add(m.profile?.inat_login, m.profile?.display_name, "league", lname.get(m.league_id))); }
-    const list = [...people.values()].sort((a, b) => (b.follow - a.follow) || a.name.localeCompare(b.name));
+    const people = new Map();   // key -> {login, name, pid, rel, relId, follow, leagues}
+    const add = (o) => { const k = o.login ? o.login.toLowerCase() : "u:" + o.pid; if (k === me || o.pid === meId) return;
+      const p = people.get(k) || {login: o.login || "", name: o.name || o.login || "Player", pid: null, rel: null, relId: null, follow: false, leagues: []};
+      if (o.pid) p.pid = o.pid; if (o.rel) { p.rel = o.rel; p.relId = o.relId; } if (o.follow) p.follow = true;
+      if (o.league && !p.leagues.includes(o.league)) p.leagues.push(o.league); if (o.name && (p.name === p.login || p.name === "Player")) p.name = o.name; people.set(k, p); };
+    const PF = "id, display_name, inat_login";
+    const [R, F, M] = await Promise.all([
+      sb.from("friend_requests").select(`id, status, from_user, to_user, from:profiles!friend_requests_from_user_fkey(${PF}), to:profiles!friend_requests_to_user_fkey(${PF})`),
+      sb.from("friends").select("inat_login").order("created_at"),
+      sb.from("league_members").select("league_id, league:leagues(name)").eq("user_id", meId)]);
+    if (R.error) { $("#f-list").innerHTML = `<div class="err">${esc(R.error.message)}</div>`; return; }
+    (R.data || []).forEach(r => { const o = r.from_user === meId ? r.to : r.from; if (!o) return;
+      add({login: o.inat_login, name: o.display_name, pid: o.id, relId: r.id, rel: r.status === "accepted" ? "friend" : r.from_user === meId ? "sent" : "incoming"}); });
+    (F.data || []).forEach(r => add({login: r.inat_login, follow: true}));
+    const ids = (M.data || []).map(r => r.league_id);
+    if (ids.length) { const { data: mates } = await sb.from("league_members").select(`league_id, user_id, profile:profiles(${PF})`).in("league_id", ids);
+      const lname = new Map((M.data || []).map(r => [r.league_id, r.league?.name]));
+      (mates || []).forEach(m => add({login: m.profile?.inat_login, name: m.profile?.display_name, pid: m.user_id, league: lname.get(m.league_id)})); }
+    const all = [...people.values()], rank = p => p.rel === "friend" ? 0 : p.rel === "sent" ? 1 : p.follow ? 2 : 3;
+    // friend requests waiting for you
+    const inc = all.filter(p => p.rel === "incoming"), reqBox = $("#f-req"); if (!reqBox) return;
+    reqBox.hidden = !inc.length;
+    reqBox.innerHTML = inc.length ? `<h2 style="font-size:20px">Friend requests</h2>` + inc.map(p => `<div class="friend f-row" data-rel="${esc(p.relId)}">
+        <div class="f-who"><div class="avatar">${esc(p.name[0].toUpperCase())}</div><div><h3>${esc(p.name)}</h3><div class="meta">${p.login ? "@" + esc(p.login) : ""}</div></div></div>
+        <div class="row-wrap">${p.login ? `<a class="btn small" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>` : ""}<button class="btn small primary" type="button" data-accept>Accept</button><button class="btn small" type="button" data-decline>Decline</button></div></div>`).join("") : "";
+    reqBox.querySelectorAll("[data-accept]").forEach(b => b.onclick = async () => { const { error } = await sb.from("friend_requests").update({status: "accepted"}).eq("id", b.closest("[data-rel]").dataset.rel); if (error) return toast(error.message); toast("You're friends now"); load(); });
+    reqBox.querySelectorAll("[data-decline]").forEach(b => b.onclick = async () => { await sb.from("friend_requests").delete().eq("id", b.closest("[data-rel]").dataset.rel); load(); });
+    const list = all.filter(p => p.rel !== "incoming").sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     const box = $("#f-list"); if (!box) return;
-    box.innerHTML = list.length ? list.map(p => `<div class="item friend" data-login="${esc(p.login)}">
-        <div class="f-who"><div class="avatar" data-av>${esc(p.name[0].toUpperCase())}</div><div><h3>${esc(p.name)}</h3>
-          <div class="meta">@${esc(p.login)} · <span data-sp>… species</span>${p.leagues.length ? ` · in ${esc(p.leagues.slice(0, 2).join(", "))}${p.leagues.length > 2 ? " +" + (p.leagues.length - 2) : ""}` : ""}</div></div></div>
-        <div class="row-wrap"><a class="btn small primary" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>${p.follow ? `<button class="btn small" type="button" data-unfollow>Unfollow</button>` : ""}</div></div>`).join("")
-      : `<div class="empty">No friends yet. Follow someone above, or <a href="#/leagues">join a league</a>.</div>`;
-    box.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = async () => { const login = b.closest("[data-login]").dataset.login;
-      await sb.from("friends").delete().eq("inat_login", login); load(); });
+    const tag = p => p.rel === "friend" ? "Friend" : p.rel === "sent" ? "Request sent" : p.follow ? "Following" : p.leagues.length ? "In your league" : "";
+    const btns = p => (p.login ? `<a class="btn small primary" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>` : "")
+      + (p.rel === "friend" ? `<button class="btn small" type="button" data-unfriend>Unfriend</button>`
+        : p.rel === "sent" ? `<button class="btn small" type="button" data-unfriend>Cancel request</button>`
+        : p.pid ? `<button class="btn small" type="button" data-addf>Add friend</button>` : "")
+      + (p.follow ? `<button class="btn small" type="button" data-unfollow>Unfollow</button>` : "");
+    box.innerHTML = list.length ? list.map(p => `<div class="item friend" data-key="${esc(p.login || "u:" + p.pid)}" data-login="${esc(p.login)}" data-pid="${esc(p.pid || "")}" data-rel="${esc(p.relId || "")}">
+        <div class="f-who"><div class="avatar" data-av>${esc(p.name[0].toUpperCase())}</div><div><h3>${esc(p.name)} ${tag(p) ? `<span class="f-tag">${tag(p)}</span>` : ""}</h3>
+          <div class="meta">${p.login ? "@" + esc(p.login) + ` · <span data-sp>… species</span>` : "No iNaturalist username yet"}${p.leagues.length ? ` · in ${esc(p.leagues.slice(0, 2).join(", "))}${p.leagues.length > 2 ? " +" + (p.leagues.length - 2) : ""}` : ""}</div></div></div>
+        <div class="row-wrap">${btns(p)}</div></div>`).join("")
+      : `<div class="empty">No friends yet. Add someone above, or <a href="#/leagues">join a league</a>.</div>`;
+    box.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = async () => { await sb.from("friends").delete().eq("inat_login", b.closest("[data-login]").dataset.login); load(); });
+    box.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = async () => { await sb.from("friend_requests").delete().eq("id", b.closest("[data-rel]").dataset.rel); load(); });
+    box.querySelectorAll("[data-addf]").forEach(b => b.onclick = async () => { const r = await addFriend(b.closest("[data-pid]").dataset.pid);
+      if (r.error) return toast(r.error.message); toast(r.now === "friends" ? "You're friends now" : "Friend request sent"); load(); });
     // their pictures and species counts, then everyone's latest finds
-    for (const p of list) { const row = box.querySelector(`[data-login="${CSS.escape(p.login)}"]`); if (!row) continue;
+    const withLogin = list.filter(p => p.login);
+    for (const p of withLogin) { const row = box.querySelector(`[data-key="${CSS.escape(p.login)}"]`); if (!row) continue;
       try { const u = await findInatUser(p.login); if (u?.icon_url) row.querySelector("[data-av]").outerHTML = `<img class="avatar" alt="" src="${esc(u.icon_url)}">`;
         if (u) { const d = await inat("/observations/species_counts", {user_id: u.id, verifiable: "true", per_page: 1}); row.querySelector("[data-sp]").textContent = (d.total_results || 0).toLocaleString() + " species"; }
-        else row.querySelector("[data-sp]").textContent = "not found on iNaturalist"; } catch(e) { row.querySelector("[data-sp]").textContent = ""; } }
+        else row.querySelector("[data-sp]").textContent = "not found on iNaturalist"; } catch(e) { const sp = row.querySelector("[data-sp]"); if (sp) sp.textContent = ""; } }
     const feed = $("#f-feed"); if (!feed) return;
-    if (!list.length) { feed.innerHTML = `<div class="empty">Your friends' latest finds will show up here.</div>`; return; }
-    try { const d = await inat("/observations", {user_id: list.slice(0, 40).map(p => p.login).join(","), photos: "true", verifiable: "true", order_by: "created_at", order: "desc", per_page: 30});
+    if (!withLogin.length) { feed.innerHTML = `<div class="empty">Your friends' latest finds will show up here.</div>`; return; }
+    try { const d = await inat("/observations", {user_id: withLogin.slice(0, 40).map(p => p.login).join(","), photos: "true", verifiable: "true", order_by: "created_at", order: "desc", per_page: 30});
       const obs = d.results || [];
       feed.innerHTML = obs.length ? obs.map(o => { const t = o.taxon || {}, ph = (o.photos || [])[0], who = people.get(String(o.user?.login || "").toLowerCase());
         return `<a class="find" href="${esc(o.uri || "https://www.inaturalist.org/observations/" + o.id)}" target="_blank" rel="noopener">
@@ -284,13 +332,17 @@ async function viewFriends(){
     } catch(e) { feed.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; }
   };
   $("#f-add").onsubmit = async e => { e.preventDefault(); const err = $("#f-err"); err.hidden = true;
+    const say = m => { err.textContent = m; err.hidden = false; };
     const login = $("#f-login").value.trim().replace(/^@/, ""); if (!login) return;
     let u = null; try { u = await findInatUser(login); } catch(x) {}
-    if (!u) { err.textContent = `No iNaturalist user named "${login}".`; err.hidden = false; return; }
-    if (u.login.toLowerCase() === me) { err.textContent = "That's you!"; err.hidden = false; return; }
-    const { error } = await sb.from("friends").upsert({inat_login: u.login}, {onConflict: "owner,inat_login"});
-    if (error) { err.textContent = error.message; err.hidden = false; return; }
-    $("#f-login").value = ""; toast("Following @" + u.login); load(); };
+    if (!u) return say(`No iNaturalist user named "${login}".`);
+    if (u.login.toLowerCase() === me) return say("That's you!");
+    const p = await profileByLogin(u.login);
+    if (p && p.id !== meId) { const r = await addFriend(p.id); if (r.error) return say(r.error.message);
+      toast(r.now === "friends" ? `You and ${p.display_name || "@" + u.login} are friends now` : `Friend request sent to ${p.display_name || "@" + u.login}`); }
+    else { const { error } = await sb.from("friends").upsert({inat_login: u.login}, {onConflict: "owner,inat_login"}); if (error) return say(error.message);
+      toast(`@${u.login} isn't on kwero yet, so you're following their finds`); }
+    $("#f-login").value = ""; load(); };
   load();
 }
 
@@ -317,7 +369,7 @@ function leagueCenter(L){
   return c && c.lat != null ? c : null;
 }
 async function viewExplore(){
-  view.innerHTML = `<section class="list"><div class="eyebrow">Explore</div><h1 style="font-size:32px">Public leagues</h1>
+  view.innerHTML = `<section class="list">${session ? leagueTabs("public") : `<div class="eyebrow">Explore</div>`}<h1 style="font-size:32px">Public leagues</h1>
     <div class="card" style="padding:14px;gap:10px">
       <div class="two">
         <label for="x-q">Search<input id="x-q" placeholder="League name, group or place: warblers, Boston…" autocomplete="off"></label>
@@ -1995,12 +2047,12 @@ async function viewTree(login, params){
   const nameOf = s => s.common ? up1(s.common) : String(s.sci || "");
   const reg = data.species.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, {sensitivity: "base"}) || String(a.sci).localeCompare(String(b.sci)));
   const letterOf = s => { const c = nameOf(s).normalize("NFD")[0] || "#"; return /[a-z]/i.test(c) ? c.toUpperCase() : "#"; };
-  const registerHTML = () => { let html = "", last = null;
-    reg.forEach((s, i) => { const L = letterOf(s); if (L !== last) { if (last !== null) html += `</ul>`; html += `<h3 class="reg-l">${L}</h3><ul class="reg-list">`; last = L; }
-      const g = groupOf(s);
-      html += `<li><button type="button" class="reg-row" data-i="${i}"><span class="reg-n">${s.common ? esc(nameOf(s)) : `<i>${esc(nameOf(s))}</i>`}</span>${s.common && s.common.toLowerCase() !== String(s.sci).toLowerCase() ? `<i>${esc(s.sci)}</i>` : ""}<span class="reg-g" title="${esc(g)}">${esc(g)}</span></button></li>`; });
-    return html + (last !== null ? `</ul>` : ""); };
-  const shareUrl = location.origin + "/#/tree/" + encodeURIComponent(u.login);
+  const registerHTML = () => { let html = `<input class="reg-q" id="reg-q" type="search" placeholder="Search ${reg.length.toLocaleString()} species" aria-label="Search species" autocomplete="off">`, last = null;
+    reg.forEach((s, i) => { const L = letterOf(s); if (L !== last) { if (last !== null) html += `</ul></div>`; html += `<div class="reg-sec"><h3 class="reg-l">${L}</h3><ul class="reg-list">`; last = L; }
+      const g = groupOf(s), q = [nameOf(s), s.sci, g].join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      html += `<li data-q="${esc(q)}"><button type="button" class="reg-row" data-i="${i}"><span class="reg-n">${s.common ? esc(nameOf(s)) : `<i>${esc(nameOf(s))}</i>`}</span>${s.common && s.common.toLowerCase() !== String(s.sci).toLowerCase() ? `<i>${esc(s.sci)}</i>` : ""}<span class="reg-g" title="${esc(g)}">${esc(g)}</span></button></li>`; });
+    return html + (last !== null ? `</ul></div>` : "") + `<p class="muted reg-none" hidden>No species match.</p>`; };
+  const shareUrl = location.origin + "/t/" + encodeURIComponent(u.login);   // /t/LOGIN: a link with a picture of the tree in its preview
   view.innerHTML = `
     <section class="lhead">
       <div class="eyebrow">Tree of life</div>
@@ -2009,7 +2061,7 @@ async function viewTree(login, params){
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
         <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
-        <button class="btn small" id="t-share" type="button">Share tree</button>
+        <span class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share tree</button></span>
       </div>
     </section>
     <section class="stats">
@@ -2025,7 +2077,8 @@ async function viewTree(login, params){
     <p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
   const treeEl = $("#tree");
   $("#t-grade").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; location.hash = "#/tree/" + encodeURIComponent(u.login) + (b.dataset.rg === "1" ? "?rg=1" : ""); };
-  $("#t-share").onclick = () => copy(shareUrl, "Tree link copied");
+  $("#t-share").onclick = () => copy(shareUrl, "Tree link copied", mine ? "My tree of life on kwero" : `@${u.login}'s tree of life on kwero`);
+  if (!mine) friendButton(u);
   // illustrated tree
   const leafColor = s => { const r = artDB.get(String(s.id));
     if (r && r.mode === "feat" && Array.isArray(r.palette)) { const c = r.palette[Number(String(r.grid || "0")[66] || 0)] || r.palette[0]; return `rgb(${c.join(",")})`; }
@@ -2047,6 +2100,100 @@ async function viewTree(login, params){
     if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "tree" && !!$("#tv-card"); };
   treeEl.addEventListener("click", e => { const b = e.target.closest(".reg-row"); if (!b) return; const s = reg[+b.dataset.i];
     openLeaf(s, null, photos[s.id], leafColor(s), u.login, research); });
+  // search the list as you type (name, scientific name or group; accents ignored)
+  const rq = $("#reg-q"); if (rq) rq.oninput = () => { const q = rq.value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); let any = false;
+    treeEl.querySelectorAll(".reg-sec").forEach(sec => { let n = 0; sec.querySelectorAll("li").forEach(li => { const on = !q || li.dataset.q.includes(q); li.hidden = !on; if (on) n++; });
+      sec.hidden = !n; if (n) any = true; });
+    treeEl.querySelector(".reg-none").hidden = any; };
+  // the picture used when this tree's link is shared (only the owner can save it; redone when their species change)
+  if (mine && session && !research && viz) saveTreeCard($("#tv svg"), u, tree.count, counts, data.species);
+}
+
+// Friend button on someone else's tree: kwero players get a friend request; anyone else can be followed by their iNat username
+async function friendButton(u){
+  const box = $("#t-friend"); if (!box) return;
+  if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Add friend</a>`; return; }
+  const p = await profileByLogin(u.login);
+  if (p && p.display_name) { const h = view.querySelector(".thead h1"); if (h) h.innerHTML = `${esc(p.display_name)}'s tree <small class="t-at">@${esc(u.login)}</small>`; }
+  const draw = async () => {
+    if (p && p.id !== session.user.id) {
+      const rel = await relationTo(p.id);
+      const st = !rel ? "none" : rel.status === "accepted" ? "friends" : rel.from_user === session.user.id ? "sent" : "incoming";
+      box.innerHTML = st === "none" ? `<button class="btn small primary" type="button" data-a="add">Add friend</button>`
+        : st === "incoming" ? `<button class="btn small primary" type="button" data-a="add">Accept friend request</button>`
+        : st === "sent" ? `<button class="btn small" type="button" data-a="cancel" title="Tap to cancel the request">Request sent</button>`
+        : `<span class="chip">Friends ✓</span>`;
+      const b = box.querySelector("[data-a]"); if (!b) return;
+      b.onclick = async () => { b.disabled = true;
+        if (b.dataset.a === "add") { const r = await addFriend(p.id); if (r.error) { toast(r.error.message); b.disabled = false; return; } toast(r.now === "friends" ? "You're friends now" : "Friend request sent"); }
+        else await sb.from("friend_requests").delete().eq("id", rel.id);
+        draw(); };
+    } else if (!p) {
+      const { data } = await sb.from("friends").select("inat_login").eq("inat_login", u.login).limit(1), on = !!(data || []).length;
+      box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="@${esc(u.login)} isn't on kwero yet. ${on ? "Tap to unfollow." : "Follow their finds on your Friends page."}">${on ? "Following" : "Follow"}</button>`;
+      const b = box.querySelector("button"); b.onclick = async () => { b.disabled = true;
+        if (on) await sb.from("friends").delete().eq("inat_login", u.login); else { const { error } = await sb.from("friends").upsert({inat_login: u.login}, {onConflict: "owner,inat_login"}); if (error) toast(error.message); else toast("Following @" + u.login); }
+        draw(); };
+    }
+  };
+  draw();
+}
+
+// ---- Share picture: a 1200x630 card of the tree (as it looks right now) for link previews in iMessage, WhatsApp, Slack... ----
+// Drawn in this browser from the tree on screen, then saved to Supabase Storage as trees/<login>.jpg (public); the /t/LOGIN
+// link (api/tree.js) points previews at it.
+const CARD_VERSION = 1;
+function saveTreeCard(svgEl, u, count, counts, species){
+  if (!svgEl || !sb) return;
+  const key = "fd.card.v1:" + u.login.toLowerCase(), sig = CARD_VERSION + ":" + species.map(x => x.id).sort((a, b) => a - b).join(",");
+  const hit = store.get(key); if (hit && hit.sig === sig && Date.now() - hit.t < 7 * 864e5) return;
+  // copy the tree now (before anyone zooms it) with every element's look written in, in the light "paper" theme
+  const root = document.documentElement, prev = root.getAttribute("data-theme"), clone = svgEl.cloneNode(true);
+  const PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "opacity", "font-family", "font-size", "font-weight", "font-style", "display", "visibility"];
+  let pal;
+  root.setAttribute("data-theme", "light");
+  try { const src = [svgEl, ...svgEl.querySelectorAll("*")], dst = [clone, ...clone.querySelectorAll("*")];
+    src.forEach((el, i) => { const d = dst[i]; if (!d || !d.style || el.tagName === "style") return; const cs = getComputedStyle(el); PROPS.forEach(k => d.style.setProperty(k, cs.getPropertyValue(k))); });
+    const rs = getComputedStyle(root), v = n => rs.getPropertyValue(n).trim();
+    pal = {bg: v("--surface"), ink: v("--ink"), muted: v("--muted"), rust: v("--forest"), line: v("--line"), display: v("--display"), body: v("--body")};
+  } finally { if (prev == null) root.removeAttribute("data-theme"); else root.setAttribute("data-theme", prev); }
+  setTimeout(async () => { try {
+    const [W, H] = (svgEl.style.aspectRatio.match(/[\d.]+/g) || [1000, 1000]).map(Number);
+    clone.setAttribute("viewBox", `0 0 ${W} ${H}`); clone.setAttribute("width", W); clone.setAttribute("height", H); clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.removeAttribute("style");
+    clone.querySelectorAll("animateTransform").forEach(a => { a.parentNode.removeAttribute("transform"); a.remove(); });
+    clone.querySelectorAll("title, style").forEach(t => t.remove());
+    // photos inside leaves have to be embedded (an SVG drawn as a picture can't load anything); leaves whose photo can't be fetched keep their color
+    const imgs = [...clone.querySelectorAll("image")];
+    if (imgs.length > 500) imgs.forEach(im => im.remove());
+    else for (let i = 0; i < imgs.length; i += 8) await Promise.all(imgs.slice(i, i + 8).map(async im => {
+      try { const b = await (await fetch(im.getAttribute("href"), {mode: "cors"})).blob();
+        im.setAttribute("href", await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); })); }
+      catch(e) { im.remove(); } }));
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], {type: "image/svg+xml"}));
+    const treeImg = await loadImg(url, false); URL.revokeObjectURL(url);
+    const c = document.createElement("canvas"); c.width = 1200; c.height = 630; const x = c.getContext("2d");
+    x.fillStyle = pal.bg; x.fillRect(0, 0, 1200, 630);
+    // the tree on the right, standing on the bottom edge
+    const bw = 640, bh = 590, k = Math.min(bw / W, bh / H), tw = W * k, th = H * k;
+    x.drawImage(treeImg, 540 + (bw - tw) / 2, 630 - 14 - th, tw, th);
+    // words on the left
+    await Promise.all([`800 40px ${pal.display}`, `800 60px ${pal.display}`, `500 26px ${pal.body}`].map(f => document.fonts.load(f).catch(() => {})));
+    try { const logo = await loadImg("/apple-touch-icon.png", false); x.drawImage(logo, 64, 56, 52, 52); } catch(e) {}
+    x.fillStyle = pal.rust; x.font = `800 40px ${pal.display}`; x.textBaseline = "middle"; x.fillText("kwero", 128, 84);
+    const who = profile?.display_name || "@" + u.login, lines = [], words = `${who}'s tree of life`.split(" ");
+    x.font = `800 60px ${pal.display}`; x.fillStyle = pal.ink; x.textBaseline = "alphabetic";
+    for (const w of words) { const t = lines.length ? lines[lines.length - 1] + " " + w : w; if (lines.length && x.measureText(t).width > 460) lines.push(w); else lines[Math.max(0, lines.length - 1)] = t; }
+    lines.slice(0, 3).forEach((l, i) => x.fillText(l, 64, 220 + i * 66));
+    const y0 = 220 + Math.min(3, lines.length) * 66 + 10;
+    x.font = `500 26px ${pal.body}`; x.fillStyle = pal.muted;
+    x.fillText(`${count.toLocaleString()} species found on iNaturalist`, 64, y0);
+    x.fillText(`${counts.kingdom} kingdoms · ${counts.phylum} phyla · ${counts.class} classes`, 64, y0 + 38);
+    x.fillStyle = pal.rust; x.font = `600 26px ${pal.body}`; x.fillText("Tap to explore the tree →", 64, 566);
+    const blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", .88));
+    const { error } = await sb.storage.from("trees").upload(u.login.toLowerCase() + ".jpg", blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"});
+    if (!error) store.set(key, {sig, t: Date.now()});
+  } catch(e) { /* the link still works, just without a fresh picture */ } }, 50);
 }
 
 // ---------- Router ----------
@@ -2073,6 +2220,7 @@ async function route(){
 }
 // Real league URLs (/l/CODE) exist for link previews; inside the app we use hash routes.
 { const m = location.pathname.match(/^\/l\/([a-z0-9]+)\/?$/i); if (m) history.replaceState(null, "", "/#/l/" + m[1].toLowerCase()); }
+{ const m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/); if (m) history.replaceState(null, "", "/#/tree/" + m[1]); }
 window.addEventListener("hashchange", route);
 (async () => {
   if (sb) {
