@@ -40,11 +40,14 @@ async function loadProfile(){
 }
 function renderNav(){
   const r = location.hash || "#/";
-  const mineTree = r==="#/tree" || (profile?.inat_login && r.toLowerCase().startsWith("#/tree/" + profile.inat_login.toLowerCase()));
-  const link = (h, t) => `<a href="${h}" class="${(h==="#/tree" ? mineTree : (r.startsWith(h) && h!=="#/" || r===h)) ? "on":""}">${t}</a>`;
-  $("#nav").innerHTML = link("#/explore","Explore") + (session
-    ? link("#/tree","My tree") + link("#/me","My leagues") + `<a class="btn primary small" href="#/new">New league</a>`
-    : link("#/login","Sign in") + `<a class="btn primary small" href="#/login?next=new">Start a league</a>`);
+  // three main tabs: Leagues, Tree, Friends (plus your account)
+  const at = (...pre) => pre.some(x => r === x || r.startsWith(x + "/") || r.startsWith(x + "?"));
+  const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
+  $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
+    + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
+    + tab(session ? "#/friends" : "#/login?next=friends", "Friends", at("#/friends"))
+    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
+               : tab("#/login", "Sign in", at("#/login")));
 }
 function requireAuth(next){
   if (session) return true;
@@ -218,6 +221,79 @@ function whatCounts(L){
   return inc + ex;
 }
 function dateText(L){ return L.format==="bigday" ? fmtDate(L.d1) : `${fmtDate(L.d1)} – ${fmtDate(L.d2)}`; }
+// ---------- Leagues tab: your leagues, start one, browse public ones ----------
+async function viewLeagues(){
+  view.innerHTML = `<section class="lhead"><div class="eyebrow">Leagues</div><h1>Your leagues</h1>
+      <div class="row-wrap"><a class="btn primary" href="#/new">Start a league</a><a class="btn" href="#/explore">Browse public leagues</a></div></section>
+    <section class="list" id="mine"><div class="empty">Loading…</div></section>`;
+  const { data: rows, error } = await sb.from("league_members").select("league:leagues(*)").eq("user_id", session.user.id);
+  const box = $("#mine"); if (!box) return;
+  if (error) { box.innerHTML = `<div class="err">${esc(error.message)}</div>`; return; }
+  const leagues = (rows||[]).map(r=>r.league).filter(Boolean).sort((a,b)=>b.created_at.localeCompare(a.created_at));
+  box.innerHTML = leagues.length ? leagues.map(l => leagueItem(l)).join("")
+    : `<div class="empty">You're not in any leagues yet. <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
+}
+
+// ---------- Friends tab: people you follow and people in your leagues, their trees, and what they've found lately ----------
+async function viewFriends(){
+  if (!requireAuth("friends")) return;
+  view.innerHTML = `<section class="lhead"><div class="eyebrow">Friends</div><h1>Friends</h1>
+      <p class="muted" style="margin:0">Follow friends by their iNaturalist username to see their trees and their latest finds. People in your leagues show up here too.</p></section>
+    <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Follow someone<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
+      <button class="btn primary" type="submit">Follow</button></form><div class="err" id="f-err" hidden></div></section>
+    <section class="list" id="f-list"><div class="empty">Loading friends…</div></section>
+    <section class="card"><h2 style="font-size:20px">Latest finds</h2><div id="f-feed" class="feed"><div class="empty">Loading…</div></div>
+      <p class="muted" style="font-size:12px;margin:0">From <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>. Tap a find to open it.</p></section>`;
+  const me = (profile?.inat_login || "").toLowerCase();
+  const load = async () => {
+    const people = new Map();   // login (lowercase) -> {login, name, follow, leagues:[]}
+    const add = (login, name, how, league) => { if (!login) return; const k = login.toLowerCase(); if (k === me) return;
+      const p = people.get(k) || {login, name: name || login, follow: false, leagues: []}; if (how === "follow") p.follow = true;
+      if (league && !p.leagues.includes(league)) p.leagues.push(league); if (name && p.name === p.login) p.name = name; people.set(k, p); };
+    const { data: fol, error: fe } = await sb.from("friends").select("inat_login").order("created_at");
+    if (fe) { $("#f-list").innerHTML = `<div class="err">${esc(fe.message)}</div>`; return; }
+    (fol || []).forEach(r => add(r.inat_login, null, "follow"));
+    const { data: mine } = await sb.from("league_members").select("league_id, league:leagues(name)").eq("user_id", session.user.id);
+    const ids = (mine || []).map(r => r.league_id);
+    if (ids.length) { const { data: mates } = await sb.from("league_members").select("league_id, profile:profiles(display_name, inat_login)").in("league_id", ids);
+      const lname = new Map((mine || []).map(r => [r.league_id, r.league?.name]));
+      (mates || []).forEach(m => add(m.profile?.inat_login, m.profile?.display_name, "league", lname.get(m.league_id))); }
+    const list = [...people.values()].sort((a, b) => (b.follow - a.follow) || a.name.localeCompare(b.name));
+    const box = $("#f-list"); if (!box) return;
+    box.innerHTML = list.length ? list.map(p => `<div class="item friend" data-login="${esc(p.login)}">
+        <div class="f-who"><div class="avatar" data-av>${esc(p.name[0].toUpperCase())}</div><div><h3>${esc(p.name)}</h3>
+          <div class="meta">@${esc(p.login)} · <span data-sp>… species</span>${p.leagues.length ? ` · in ${esc(p.leagues.slice(0, 2).join(", "))}${p.leagues.length > 2 ? " +" + (p.leagues.length - 2) : ""}` : ""}</div></div></div>
+        <div class="row-wrap"><a class="btn small primary" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>${p.follow ? `<button class="btn small" type="button" data-unfollow>Unfollow</button>` : ""}</div></div>`).join("")
+      : `<div class="empty">No friends yet. Follow someone above, or <a href="#/leagues">join a league</a>.</div>`;
+    box.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = async () => { const login = b.closest("[data-login]").dataset.login;
+      await sb.from("friends").delete().eq("inat_login", login); load(); });
+    // their pictures and species counts, then everyone's latest finds
+    for (const p of list) { const row = box.querySelector(`[data-login="${CSS.escape(p.login)}"]`); if (!row) continue;
+      try { const u = await findInatUser(p.login); if (u?.icon_url) row.querySelector("[data-av]").outerHTML = `<img class="avatar" alt="" src="${esc(u.icon_url)}">`;
+        if (u) { const d = await inat("/observations/species_counts", {user_id: u.id, verifiable: "true", per_page: 1}); row.querySelector("[data-sp]").textContent = (d.total_results || 0).toLocaleString() + " species"; }
+        else row.querySelector("[data-sp]").textContent = "not found on iNaturalist"; } catch(e) { row.querySelector("[data-sp]").textContent = ""; } }
+    const feed = $("#f-feed"); if (!feed) return;
+    if (!list.length) { feed.innerHTML = `<div class="empty">Your friends' latest finds will show up here.</div>`; return; }
+    try { const d = await inat("/observations", {user_id: list.slice(0, 40).map(p => p.login).join(","), photos: "true", verifiable: "true", order_by: "created_at", order: "desc", per_page: 30});
+      const obs = d.results || [];
+      feed.innerHTML = obs.length ? obs.map(o => { const t = o.taxon || {}, ph = (o.photos || [])[0], who = people.get(String(o.user?.login || "").toLowerCase());
+        return `<a class="find" href="${esc(o.uri || "https://www.inaturalist.org/observations/" + o.id)}" target="_blank" rel="noopener">
+          ${ph ? `<img alt="" loading="lazy" src="${esc(String(ph.url).replace("/square.", "/small."))}">` : `<div class="ph"></div>`}
+          <div><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b><span>${esc(who ? who.name : "@" + (o.user?.login || ""))}${o.observed_on ? " · " + esc(fmtDate(o.observed_on)) : ""}</span>
+          ${o.place_guess ? `<i>${esc(o.place_guess)}</i>` : ""}</div></a>`; }).join("") : `<div class="empty">No recent finds yet.</div>`;
+    } catch(e) { feed.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; }
+  };
+  $("#f-add").onsubmit = async e => { e.preventDefault(); const err = $("#f-err"); err.hidden = true;
+    const login = $("#f-login").value.trim().replace(/^@/, ""); if (!login) return;
+    let u = null; try { u = await findInatUser(login); } catch(x) {}
+    if (!u) { err.textContent = `No iNaturalist user named "${login}".`; err.hidden = false; return; }
+    if (u.login.toLowerCase() === me) { err.textContent = "That's you!"; err.hidden = false; return; }
+    const { error } = await sb.from("friends").upsert({inat_login: u.login}, {onConflict: "owner,inat_login"});
+    if (error) { err.textContent = error.message; err.hidden = false; return; }
+    $("#f-login").value = ""; toast("Following @" + u.login); load(); };
+  load();
+}
+
 function leagueItem(L, km){
   return `<a class="item" href="#/l/${esc(L.code)}"><div><h3>${esc(L.name)}</h3>
     <div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(dateText(L))}</div></div>
@@ -499,9 +575,9 @@ async function viewLeague(code){
     $("#c-no").onclick = () => $("#l-confirm").innerHTML = ""; $("#c-yes").onclick = fn;
   };
   if ($("#l-leave")) $("#l-leave").onclick = () => confirmBox("Leave this league?", "Leave", async () => {
-    await sb.from("league_members").delete().eq("league_id", L.id).eq("user_id", session.user.id); location.hash = "#/me"; });
+    await sb.from("league_members").delete().eq("league_id", L.id).eq("user_id", session.user.id); location.hash = "#/leagues"; });
   if ($("#l-delete")) $("#l-delete").onclick = () => confirmBox("Delete this league for everyone? This can't be undone.", "Delete", async () => {
-    const { error } = await sb.from("leagues").delete().eq("id", L.id); if (error) return toast(error.message); toast("League deleted"); location.hash = "#/me"; });
+    const { error } = await sb.from("leagues").delete().eq("id", L.id); if (error) return toast(error.message); toast("League deleted"); location.hash = "#/leagues"; });
   let ranked = [], selected = null, filter = "all";
   const unit = FORMATS[L.format].unit;
   const drawBoard = () => {
@@ -1677,6 +1753,12 @@ function treeViz(host, tree, opt){
   const namedKids = d => d.kids.flatMap(k => named(k) ? [k] : namedKids(k));
   const rootKey = String(root.key), lp = treeInfo ? treeInfo.labelPos : new Map();
   const labelInfo = [];
+  // the level of the tree of life a group is at
+  const RANKS_PL = {Domain: "Domains", Kingdom: "Kingdoms", Phylum: "Phyla", Class: "Classes", Order: "Orders", Family: "Families", Genus: "Genera", Clade: "Clades"};
+  const rankOf = d => { if (!d) return ""; const nm = String(d.latin || d.name || "");
+    if (nm === "Life" && d === root) return "";
+    if (["Eukaryota", "Bacteria", "Archaea"].includes(nm)) return "Domain";
+    const r = String(d.rank || ""); return {kingdom: "Kingdom", phylum: "Phylum", class: "Class", order: "Order", family: "Family", genus: "Genus", clade: "Clade"}[r] || ""; };
   const names = d => { const la = String(d.latin || d.name || d.label || ""), en = String(d.label || ""); return [la, en.toLowerCase() === la.toLowerCase() ? "" : en]; };
   const cen = new Map(); leafEls.forEach(l => new Set(l.path).forEach(k => { const c = cen.get(k) || [0, 0, 0]; c[0] += l.bx; c[1] += l.by; c[2]++; cen.set(k, c); }));
   nodeByKey.forEach((d, k) => { if (d === root || String(d.key) !== k) return;
@@ -1761,8 +1843,12 @@ function treeViz(host, tree, opt){
     // where you are: Whole tree > Animals & fungi > Animals
     const trail = []; for (let x = d; x; x = parentN.get(x)) trail.unshift(x); if (trail[0] !== root) trail.unshift(root);
     const cn = x => names(x)[0] || "Whole tree", ct = x => ` title="${esc(x === root ? "The whole tree" + (names(x)[1] ? ": " + names(x)[1] : "") : names(x)[1])}"`;
-    crumbs.innerHTML = trail.map((x, i) => i === trail.length - 1 ? `<b${ct(x)}>${esc(cn(x))}</b>`
-      : `<button type="button" class="tv-crumb" data-k="${esc(String(x.key))}"${ct(x)}>${esc(cn(x))}</button>`).join(`<span aria-hidden="true">›</span>`);
+    // each step names its level of the tree of life (Domain, Kingdom, Phylum, ...), and the end says which level the labels now show
+    const rk = x => { const r = rankOf(x); return r ? `<small class="tv-rank">${esc(r)}</small>` : ""; };
+    const kidRanks = [...new Set([...show].map(k => rankOf(nodeByKey.get(k))))], nextLvl = !show.size ? "" : kidRanks.every(Boolean) && kidRanks.length <= 2 ? kidRanks.map(r => RANKS_PL[r] || r + "s").join(" & ") : "Groups";
+    crumbs.innerHTML = trail.map((x, i) => i === trail.length - 1 ? `<span class="tv-step"${ct(x)}>${rk(x)}<b>${esc(cn(x))}</b></span>`
+      : `<button type="button" class="tv-crumb tv-step" data-k="${esc(String(x.key))}"${ct(x)}>${rk(x)}<span>${esc(cn(x))}</span></button>`).join(`<span class="tv-sep" aria-hidden="true">›</span>`)
+      + (nextLvl ? `<span class="tv-next">Showing <b>${esc(nextLvl.toLowerCase())}</b></span>` : "");
     animateTo(target); return true;
   };
   crumbs.addEventListener("click", e => { const b = e.target.closest("[data-k]"); if (b) focusOn(b.dataset.k); });
@@ -1991,6 +2077,8 @@ async function route(){
     else if (parts[0]==="login") viewLogin(params);
     else if (parts[0]==="me") await viewMe(params);
     else if (parts[0]==="explore") await viewExplore();
+    else if (parts[0]==="leagues") await (session ? viewLeagues() : viewExplore());
+    else if (parts[0]==="friends") await viewFriends();
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
