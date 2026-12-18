@@ -2162,12 +2162,12 @@ function saveTreeCard(svgEl, u, count, counts, species){
     clone.setAttribute("viewBox", `0 0 ${W} ${H}`); clone.setAttribute("width", W); clone.setAttribute("height", H); clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.removeAttribute("style");
     clone.querySelectorAll("animateTransform").forEach(a => { a.parentNode.removeAttribute("transform"); a.remove(); });
-    clone.querySelectorAll("title, style").forEach(t => t.remove());
+    clone.querySelectorAll("title, style, .tv-labels, .tv-domain").forEach(t => t.remove());   // labels would be too small to read in a preview
     // photos inside leaves have to be embedded (an SVG drawn as a picture can't load anything); leaves whose photo can't be fetched keep their color
     const imgs = [...clone.querySelectorAll("image")];
     if (imgs.length > 500) imgs.forEach(im => im.remove());
     else for (let i = 0; i < imgs.length; i += 8) await Promise.all(imgs.slice(i, i + 8).map(async im => {
-      try { const b = await (await fetch(im.getAttribute("href"), {mode: "cors"})).blob();
+      try { const b = await (await fetch(im.getAttribute("href"), {mode: "cors", cache: "no-store"})).blob();   // (the cached copy has no CORS headers)
         im.setAttribute("href", await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); })); }
       catch(e) { im.remove(); } }));
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], {type: "image/svg+xml"}));
