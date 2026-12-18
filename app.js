@@ -45,7 +45,7 @@ function renderNav(){
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
-    + tab(session ? "#/friends" : "#/login?next=friends", "Friends", at("#/friends"))
+    + tab(session ? "#/stream" : "#/login?next=stream", "Stream", at("#/stream", "#/friends"))
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign in", at("#/login")));
 }
@@ -236,56 +236,50 @@ async function viewLeagues(){
     : `<div class="empty">You're not in any leagues yet. <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
 }
 
-// ---------- Friends ----------
-// Two kinds of connection: a FRIEND is another kwero player (request → accept, table friend_requests); someone who isn't on
-// kwero yet can be FOLLOWED by their iNaturalist username (table friends) so their finds still show up.
+// ---------- Tracking ----------
+// One-way, like following: you can TRACK anyone by their iNaturalist username (on kwero or not) and they don't have to track
+// you back. Their sightings flow into your stream; the people tracking you are your TRACKERS. Table `friends` (owner,
+// inat_login); who tracks whom is public, so anyone can see how many trackers someone has.
+const likeEsc = t => String(t).replace(/[\\%_]/g, c => "\\" + c);
 async function profileByLogin(login){
   if (!login) return null;
-  const { data } = await sb.from("profiles").select("id, display_name, inat_login").ilike("inat_login", login.replace(/[\\%_]/g, c => "\\" + c)).limit(1);
+  const { data } = await sb.from("profiles").select("id, display_name, inat_login").ilike("inat_login", likeEsc(login)).limit(1);
   return (data || [])[0] || null;
 }
-async function relationTo(pid){
-  const me = session.user.id;
-  const { data } = await sb.from("friend_requests").select("id, from_user, to_user, status")
-    .or(`and(from_user.eq.${me},to_user.eq.${pid}),and(from_user.eq.${pid},to_user.eq.${me})`).limit(1);
-  return (data || [])[0] || null;
+async function isTracking(login){
+  const { data } = await sb.from("friends").select("inat_login").eq("owner", session.user.id).ilike("inat_login", likeEsc(login)).limit(1);
+  return !!(data || []).length;
 }
-// send a request, or accept theirs if they already asked
-async function addFriend(pid){
-  const rel = await relationTo(pid);
-  if (rel && rel.status === "pending" && rel.to_user === session.user.id) { const { error } = await sb.from("friend_requests").update({status: "accepted"}).eq("id", rel.id); return {error, now: "friends"}; }
-  if (rel) return {error: null, now: rel.status === "accepted" ? "friends" : "sent"};
-  const { error } = await sb.from("friend_requests").insert({to_user: pid}); return {error, now: "sent"};
+const track = login => sb.from("friends").upsert({inat_login: login}, {onConflict: "owner,inat_login"});
+const untrack = login => sb.from("friends").delete().eq("owner", session.user.id).ilike("inat_login", likeEsc(login));
+async function trackCounts(login, pid){
+  const [a, b] = await Promise.all([sb.from("friends").select("owner", {count: "exact", head: true}).ilike("inat_login", likeEsc(login)),
+    pid ? sb.from("friends").select("inat_login", {count: "exact", head: true}).eq("owner", pid) : Promise.resolve(null)]);
+  return {trackers: a.count || 0, tracking: b ? b.count || 0 : null};
 }
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 
-// ---------- Friends tab: the stream ----------
-// Only the observations of people you're connected to (friends on kwero, plus iNaturalist users you follow), newest
-// sighting first. Nothing is recommended or ranked: it's just what they've seen, in date order.
+// ---------- Stream tab ----------
+// Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
+// or ranked: it's just what they've seen, in date order.
 async function viewStream(){
-  if (!requireAuth("friends")) return;
-  view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Friends</div><h1>Stream</h1></div>
-      <a class="btn small" href="#/friends/people" id="s-people">Your friends</a></section>
-    <a class="s-req" id="s-req" href="#/friends/people" hidden></a>
+  if (!requireAuth("stream")) return;
+  view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Stream</div><h1>The stream</h1></div>
+      <a class="btn small" href="#/stream/tracking" id="s-people">Tracking</a></section>
     <section class="stream" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
-  const PF = "id, display_name, inat_login";
-  const [R, F] = await Promise.all([
-    sb.from("friend_requests").select(`status, from_user, to_user, from:profiles!friend_requests_from_user_fkey(${PF}), to:profiles!friend_requests_to_user_fkey(${PF})`),
-    sb.from("friends").select("inat_login")]);
+  const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
   const box = $("#stream"); if (!box) return;
-  if (R.error) { box.innerHTML = `<div class="err">${esc(R.error.message)}</div>`; return; }
-  let incoming = 0;
-  (R.data || []).forEach(r => { const o = r.from_user === meId ? r.to : r.from;
-    if (r.status !== "accepted") { if (r.to_user === meId) incoming++; return; }
-    if (o && o.inat_login) names.set(o.inat_login.toLowerCase(), {login: o.inat_login, name: o.display_name || o.inat_login}); });
-  (F.data || []).forEach(r => { const k = r.inat_login.toLowerCase(); if (!names.has(k)) names.set(k, {login: r.inat_login, name: null}); });
+  if (fe) { box.innerHTML = `<div class="err">${esc(fe.message)}</div>`; return; }
+  (F || []).forEach(r => names.set(r.inat_login.toLowerCase(), {login: r.inat_login, name: null}));
   names.delete(me);
-  const req = $("#s-req"); if (incoming) { req.hidden = false; req.textContent = `${incoming} friend request${incoming === 1 ? "" : "s"} waiting →`; }
-  $("#s-people").textContent = names.size ? `Your friends (${names.size})` : "Your friends";
+  if (names.size) { const { data: P } = await sb.from("profiles").select("display_name, inat_login").in("inat_login", [...names.values()].map(p => p.login));
+    (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (n && p.display_name) n.name = p.display_name; }); }
+  $("#s-people").textContent = names.size ? `Tracking ${names.size}` : "Tracking";
   const friendsN = names.size;
   if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true});   // your own sightings flow by too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your stream is empty</h2>
-      <p class="muted" style="margin:0">Add friends and their sightings from the past month will flow by here, newest first.</p><div><a class="btn primary" href="#/friends/people">Add friends</a></div></div>`; return; }
+      <p class="muted" style="margin:0">Track people and their sightings from the past month will flow by here, newest first.</p><div><a class="btn primary" href="#/stream/tracking">Find people to track</a></div></div>`; return; }
   const logins = [...names.values()].map(p => p.login);
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
   const dayKey = o => String(o.observed_on || "").slice(0, 10);
@@ -330,8 +324,8 @@ async function viewStream(){
         html += post(o).replace('<article class="post', `<article class="post ${side++ % 2 ? "r" : "l"}`); });
       posts.insertAdjacentHTML("beforeend", html); redraw();
       const m = $("#s-more"); if (!obs.length) total = seen;
-      if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/friends/people">Add friends</a> to see theirs too.`}`
-        : `No sightings in the past month${friendsN ? " from you or your friends" : ""}. ${friendsN ? "" : `<a href="#/friends/people">Add friends</a> to see theirs.`}`;
+      if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/stream/tracking">Track people</a> to see theirs too.`}`
+        : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/stream/tracking">Track people</a> to see theirs.`}`;
     } catch(e) { const m = $("#s-more"); if (m) m.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button" id="s-retry">Try again</button>`; const b = $("#s-retry"); if (b) b.onclick = () => { m.textContent = "Loading…"; more(); }; }
     busy = false;
   };
@@ -341,67 +335,55 @@ async function viewStream(){
   const m = $("#s-more"); if (m) io.observe(m);
 }
 
-// the people you're connected to (Friends tab › "Your friends")
-async function viewPeople(){
-  if (!requireAuth("friends/people")) return;
-  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/friends">← Stream</a><h1>Your friends</h1>
-      <p class="muted" style="margin:0">Add friends by their iNaturalist username. If they're on kwero they get a friend request; if not, you'll follow their finds until they join.</p></section>
-    <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Add a friend<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
-      <button class="btn primary" type="submit">Add</button></form><div class="err" id="f-err" hidden></div></section>
-    <section class="card f-req" id="f-req" hidden></section>
-    <section class="list" id="f-list"><div class="empty">Loading friends…</div></section>`;
+// Stream › Tracking: who you track, who tracks you, and people from your leagues
+async function viewTracking(){
+  if (!requireAuth("stream/tracking")) return;
+  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/stream">← The stream</a><h1>Tracking</h1>
+      <p class="muted" style="margin:0">Track anyone by their iNaturalist username and their sightings flow into your stream. It's one-way: they don't have to track you back.</p></section>
+    <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Track someone<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
+      <button class="btn primary" type="submit">Track</button></form><div class="err" id="f-err" hidden></div></section>
+    <section class="list" id="t-mine"><div class="empty">Loading…</div></section>
+    <section class="list" id="t-them"></section>
+    <section class="list" id="t-league"></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase();
+  const row = (p, btn) => `<div class="item friend" data-login="${esc(p.login)}">
+      <div class="f-who"><div class="avatar" data-av>${esc((p.name || p.login || "?")[0].toUpperCase())}</div><div><h3>${esc(p.name || p.login)}</h3>
+        <div class="meta">@${esc(p.login)} · <span data-sp>… species</span></div></div></div>
+      <div class="row-wrap"><a class="btn small" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>${btn}</div></div>`;
+  const fill = async box => { for (const el of box.querySelectorAll("[data-login]")) { const login = el.dataset.login;
+      try { const u = await findInatUser(login); if (!document.body.contains(el)) return;
+        if (u?.icon_url) el.querySelector("[data-av]").outerHTML = `<img class="avatar" alt="" src="${esc(u.icon_url)}">`;
+        el.querySelector("[data-sp]").textContent = u ? (await inat("/observations/species_counts", {user_id: u.id, verifiable: "true", per_page: 1})).total_results.toLocaleString() + " species" : "not found on iNaturalist";
+      } catch(e) { const sp = el.querySelector("[data-sp]"); if (sp) sp.textContent = ""; } } };
   const load = async () => {
-    const people = new Map();   // key -> {login, name, pid, rel, relId, follow, leagues}
-    const add = (o) => { const k = o.login ? o.login.toLowerCase() : "u:" + o.pid; if (k === me || o.pid === meId) return;
-      const p = people.get(k) || {login: o.login || "", name: o.name || o.login || "Player", pid: null, rel: null, relId: null, follow: false, leagues: []};
-      if (o.pid) p.pid = o.pid; if (o.rel) { p.rel = o.rel; p.relId = o.relId; } if (o.follow) p.follow = true;
-      if (o.league && !p.leagues.includes(o.league)) p.leagues.push(o.league); if (o.name && (p.name === p.login || p.name === "Player")) p.name = o.name; people.set(k, p); };
-    const PF = "id, display_name, inat_login";
-    const [R, F, M] = await Promise.all([
-      sb.from("friend_requests").select(`id, status, from_user, to_user, from:profiles!friend_requests_from_user_fkey(${PF}), to:profiles!friend_requests_to_user_fkey(${PF})`),
-      sb.from("friends").select("inat_login").order("created_at"),
-      sb.from("league_members").select("league_id, league:leagues(name)").eq("user_id", meId)]);
-    if (R.error) { $("#f-list").innerHTML = `<div class="err">${esc(R.error.message)}</div>`; return; }
-    (R.data || []).forEach(r => { const o = r.from_user === meId ? r.to : r.from; if (!o) return;
-      add({login: o.inat_login, name: o.display_name, pid: o.id, relId: r.id, rel: r.status === "accepted" ? "friend" : r.from_user === meId ? "sent" : "incoming"}); });
-    (F.data || []).forEach(r => add({login: r.inat_login, follow: true}));
-    const ids = (M.data || []).map(r => r.league_id);
-    if (ids.length) { const { data: mates } = await sb.from("league_members").select(`league_id, user_id, profile:profiles(${PF})`).in("league_id", ids);
-      const lname = new Map((M.data || []).map(r => [r.league_id, r.league?.name]));
-      (mates || []).forEach(m => add({login: m.profile?.inat_login, name: m.profile?.display_name, pid: m.user_id, league: lname.get(m.league_id)})); }
-    const all = [...people.values()], rank = p => p.rel === "friend" ? 0 : p.rel === "sent" ? 1 : p.follow ? 2 : 3;
-    // friend requests waiting for you
-    const inc = all.filter(p => p.rel === "incoming"), reqBox = $("#f-req"); if (!reqBox) return;
-    reqBox.hidden = !inc.length;
-    reqBox.innerHTML = inc.length ? `<h2 style="font-size:20px">Friend requests</h2>` + inc.map(p => `<div class="friend f-row" data-rel="${esc(p.relId)}">
-        <div class="f-who"><div class="avatar">${esc(p.name[0].toUpperCase())}</div><div><h3>${esc(p.name)}</h3><div class="meta">${p.login ? "@" + esc(p.login) : ""}</div></div></div>
-        <div class="row-wrap">${p.login ? `<a class="btn small" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>` : ""}<button class="btn small primary" type="button" data-accept>Accept</button><button class="btn small" type="button" data-decline>Decline</button></div></div>`).join("") : "";
-    reqBox.querySelectorAll("[data-accept]").forEach(b => b.onclick = async () => { const { error } = await sb.from("friend_requests").update({status: "accepted"}).eq("id", b.closest("[data-rel]").dataset.rel); if (error) return toast(error.message); toast("You're friends now"); load(); });
-    reqBox.querySelectorAll("[data-decline]").forEach(b => b.onclick = async () => { await sb.from("friend_requests").delete().eq("id", b.closest("[data-rel]").dataset.rel); load(); });
-    const list = all.filter(p => p.rel !== "incoming").sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-    const box = $("#f-list"); if (!box) return;
-    const tag = p => p.rel === "friend" ? "Friend" : p.rel === "sent" ? "Request sent" : p.follow ? "Following" : p.leagues.length ? "In your league" : "";
-    const btns = p => (p.login ? `<a class="btn small primary" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>` : "")
-      + (p.rel === "friend" ? `<button class="btn small" type="button" data-unfriend>Unfriend</button>`
-        : p.rel === "sent" ? `<button class="btn small" type="button" data-unfriend>Cancel request</button>`
-        : p.pid ? `<button class="btn small" type="button" data-addf>Add friend</button>` : "")
-      + (p.follow ? `<button class="btn small" type="button" data-unfollow>Unfollow</button>` : "");
-    box.innerHTML = list.length ? list.map(p => `<div class="item friend" data-key="${esc(p.login || "u:" + p.pid)}" data-login="${esc(p.login)}" data-pid="${esc(p.pid || "")}" data-rel="${esc(p.relId || "")}">
-        <div class="f-who"><div class="avatar" data-av>${esc(p.name[0].toUpperCase())}</div><div><h3>${esc(p.name)} ${tag(p) ? `<span class="f-tag">${tag(p)}</span>` : ""}</h3>
-          <div class="meta">${p.login ? "@" + esc(p.login) + ` · <span data-sp>… species</span>` : "No iNaturalist username yet"}${p.leagues.length ? ` · in ${esc(p.leagues.slice(0, 2).join(", "))}${p.leagues.length > 2 ? " +" + (p.leagues.length - 2) : ""}` : ""}</div></div></div>
-        <div class="row-wrap">${btns(p)}</div></div>`).join("")
-      : `<div class="empty">No friends yet. Add someone above, or <a href="#/leagues">join a league</a>.</div>`;
-    box.querySelectorAll("[data-unfollow]").forEach(b => b.onclick = async () => { await sb.from("friends").delete().eq("inat_login", b.closest("[data-login]").dataset.login); load(); });
-    box.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = async () => { await sb.from("friend_requests").delete().eq("id", b.closest("[data-rel]").dataset.rel); load(); });
-    box.querySelectorAll("[data-addf]").forEach(b => b.onclick = async () => { const r = await addFriend(b.closest("[data-pid]").dataset.pid);
-      if (r.error) return toast(r.error.message); toast(r.now === "friends" ? "You're friends now" : "Friend request sent"); load(); });
-    // their pictures and species counts
-    const withLogin = list.filter(p => p.login);
-    for (const p of withLogin) { const row = box.querySelector(`[data-key="${CSS.escape(p.login)}"]`); if (!row) continue;
-      try { const u = await findInatUser(p.login); if (u?.icon_url) row.querySelector("[data-av]").outerHTML = `<img class="avatar" alt="" src="${esc(u.icon_url)}">`;
-        if (u) { const d = await inat("/observations/species_counts", {user_id: u.id, verifiable: "true", per_page: 1}); row.querySelector("[data-sp]").textContent = (d.total_results || 0).toLocaleString() + " species"; }
-        else row.querySelector("[data-sp]").textContent = "not found on iNaturalist"; } catch(e) { const sp = row.querySelector("[data-sp]"); if (sp) sp.textContent = ""; } }
+    const [F, T, M] = await Promise.all([
+      sb.from("friends").select("inat_login").eq("owner", meId).order("created_at", {ascending: false}),
+      me ? sb.from("friends").select("owner").ilike("inat_login", likeEsc(me)) : Promise.resolve({data: []}),
+      sb.from("league_members").select("league_id").eq("user_id", meId)]);
+    if (F.error) { $("#t-mine").innerHTML = `<div class="err">${esc(F.error.message)}</div>`; return; }
+    const mine = (F.data || []).map(r => r.inat_login), tracked = new Set(mine.map(l => l.toLowerCase()));
+    // names for everyone involved, from kwero profiles
+    const trackerIds = (T.data || []).map(r => r.owner).filter(id => id !== meId);
+    const leagueIds = (M.data || []).map(r => r.league_id);
+    const [PM, PT, LM] = await Promise.all([
+      mine.length ? sb.from("profiles").select("display_name, inat_login").in("inat_login", mine) : Promise.resolve({data: []}),
+      trackerIds.length ? sb.from("profiles").select("id, display_name, inat_login").in("id", trackerIds) : Promise.resolve({data: []}),
+      leagueIds.length ? sb.from("league_members").select("profile:profiles(display_name, inat_login)").in("league_id", leagueIds) : Promise.resolve({data: []})]);
+    const nm = new Map((PM.data || []).map(p => [String(p.inat_login).toLowerCase(), p.display_name]));
+    const box1 = $("#t-mine"), box2 = $("#t-them"), box3 = $("#t-league"); if (!box1) return;
+    box1.innerHTML = `<h2 class="t-h">You track <span>${mine.length}</span></h2>` + (mine.length ? mine.map(l => row({login: l, name: nm.get(l.toLowerCase())}, `<button class="btn small" type="button" data-untrack>Untrack</button>`)).join("")
+      : `<div class="empty">You're not tracking anyone yet. Add someone above.</div>`);
+    const trackers = (PT.data || []).filter(p => p.inat_login);
+    box2.innerHTML = `<h2 class="t-h">Your trackers <span>${trackerIds.length}</span></h2>` + (trackers.length ? trackers.map(p => row({login: p.inat_login, name: p.display_name},
+        tracked.has(p.inat_login.toLowerCase()) ? `<span class="chip">Tracking ✓</span>` : `<button class="btn small primary" type="button" data-track>Track back</button>`)).join("")
+      : `<div class="empty">Nobody's tracking you yet. Share your tree to get some trackers.</div>`);
+    const seenL = new Set(), mates = [];
+    (LM.data || []).forEach(m => { const l = m.profile?.inat_login, k = String(l || "").toLowerCase(); if (!l || k === me || tracked.has(k) || seenL.has(k)) return; seenL.add(k); mates.push({login: l, name: m.profile.display_name}); });
+    box3.innerHTML = mates.length ? `<h2 class="t-h">From your leagues</h2>` + mates.map(p => row(p, `<button class="btn small primary" type="button" data-track>Track</button>`)).join("") : "";
+    view.querySelectorAll("[data-untrack]").forEach(b => b.onclick = async () => { b.disabled = true; await untrack(b.closest("[data-login]").dataset.login); load(); });
+    view.querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { b.disabled = true; const l = b.closest("[data-login]").dataset.login, { error } = await track(l);
+      if (error) { toast(error.message); b.disabled = false; return; } toast("Tracking @" + l); load(); });
+    for (const bx of [box1, box2, box3]) await fill(bx);
   };
   $("#f-add").onsubmit = async e => { e.preventDefault(); const err = $("#f-err"); err.hidden = true;
     const say = m => { err.textContent = m; err.hidden = false; };
@@ -409,12 +391,8 @@ async function viewPeople(){
     let u = null; try { u = await findInatUser(login); } catch(x) {}
     if (!u) return say(`No iNaturalist user named "${login}".`);
     if (u.login.toLowerCase() === me) return say("That's you!");
-    const p = await profileByLogin(u.login);
-    if (p && p.id !== meId) { const r = await addFriend(p.id); if (r.error) return say(r.error.message);
-      toast(r.now === "friends" ? `You and ${p.display_name || "@" + u.login} are friends now` : `Friend request sent to ${p.display_name || "@" + u.login}`); }
-    else { const { error } = await sb.from("friends").upsert({inat_login: u.login}, {onConflict: "owner,inat_login"}); if (error) return say(error.message);
-      toast(`@${u.login} isn't on kwero yet, so you're following their finds`); }
-    $("#f-login").value = ""; load(); };
+    const { error } = await track(u.login); if (error) return say(error.message);
+    $("#f-login").value = ""; toast("Tracking @" + u.login); load(); };
   load();
 }
 
@@ -2190,32 +2168,22 @@ async function viewTree(login, params){
   if (mine && session && !research && viz) saveTreeCard($("#tv svg"), u, tree.count, counts, data.species);
 }
 
-// Friend button on someone else's tree: kwero players get a friend request; anyone else can be followed by their iNat username
+// On someone else's tree: their trackers count and a Track button (one-way; they don't have to track you back)
 async function friendButton(u){
   const box = $("#t-friend"); if (!box) return;
-  if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Add friend</a>`; return; }
-  const p = await profileByLogin(u.login);
-  if (p && p.display_name) { const h = view.querySelector(".thead h1"); if (h) h.innerHTML = `${esc(p.display_name)}'s tree <small class="t-at">@${esc(u.login)}</small>`; }
-  const draw = async () => {
-    if (p && p.id !== session.user.id) {
-      const rel = await relationTo(p.id);
-      const st = !rel ? "none" : rel.status === "accepted" ? "friends" : rel.from_user === session.user.id ? "sent" : "incoming";
-      box.innerHTML = st === "none" ? `<button class="btn small primary" type="button" data-a="add">Add friend</button>`
-        : st === "incoming" ? `<button class="btn small primary" type="button" data-a="add">Accept friend request</button>`
-        : st === "sent" ? `<button class="btn small" type="button" data-a="cancel" title="Tap to cancel the request">Request sent</button>`
-        : `<span class="chip">Friends ✓</span>`;
-      const b = box.querySelector("[data-a]"); if (!b) return;
-      b.onclick = async () => { b.disabled = true;
-        if (b.dataset.a === "add") { const r = await addFriend(p.id); if (r.error) { toast(r.error.message); b.disabled = false; return; } toast(r.now === "friends" ? "You're friends now" : "Friend request sent"); }
-        else await sb.from("friend_requests").delete().eq("id", rel.id);
-        draw(); };
-    } else if (!p) {
-      const { data } = await sb.from("friends").select("inat_login").eq("inat_login", u.login).limit(1), on = !!(data || []).length;
-      box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="@${esc(u.login)} isn't on kwero yet. ${on ? "Tap to unfollow." : "Follow their finds on your Friends page."}">${on ? "Following" : "Follow"}</button>`;
-      const b = box.querySelector("button"); b.onclick = async () => { b.disabled = true;
-        if (on) await sb.from("friends").delete().eq("inat_login", u.login); else { const { error } = await sb.from("friends").upsert({inat_login: u.login}, {onConflict: "owner,inat_login"}); if (error) toast(error.message); else toast("Following @" + u.login); }
-        draw(); };
-    }
+  const p = sb ? await profileByLogin(u.login) : null, h = view.querySelector(".thead h1"), sub = view.querySelector(".thead p");
+  if (p && p.display_name && h) h.innerHTML = `${esc(p.display_name)}'s tree <small class="t-at">@${esc(u.login)}</small>`;
+  const counts = async () => { try { const c = await trackCounts(u.login, p && p.id);
+    if (sub) { let el = view.querySelector(".t-counts"); if (!el) { el = document.createElement("p"); el.className = "t-counts"; sub.after(el); }
+      el.textContent = plural(c.trackers, "tracker") + (c.tracking != null ? ` · tracking ${c.tracking.toLocaleString()}` : ""); } } catch(e) {} };
+  counts();
+  if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Track</a>`; return; }
+  const draw = async () => { const on = await isTracking(u.login);
+    box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="${on ? "Tap to stop tracking" : "Their sightings will flow into your stream"}">${on ? "Tracking ✓" : "Track"}</button>`;
+    const b = box.querySelector("button"); b.onclick = async () => { b.disabled = true;
+      const { error } = on ? await untrack(u.login) : await track(u.login);
+      if (error) toast(error.message); else if (!on) toast("Tracking @" + u.login + ". Their sightings will flow into your stream.");
+      draw(); counts(); };
   };
   draw();
 }
@@ -2280,7 +2248,7 @@ async function route(){
     else if (parts[0]==="me") await viewMe(params);
     else if (parts[0]==="explore") await viewExplore();
     else if (parts[0]==="leagues") await (session ? viewLeagues() : viewExplore());
-    else if (parts[0]==="friends") await (parts[1] === "people" ? viewPeople() : viewStream());
+    else if (parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
