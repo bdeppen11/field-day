@@ -282,35 +282,61 @@ async function viewStream(){
   names.delete(me);
   const req = $("#s-req"); if (incoming) { req.hidden = false; req.textContent = `${incoming} friend request${incoming === 1 ? "" : "s"} waiting →`; }
   $("#s-people").textContent = names.size ? `Your friends (${names.size})` : "Your friends";
+  const friendsN = names.size;
+  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true});   // your own sightings flow by too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your stream is empty</h2>
-      <p class="muted" style="margin:0">Add friends and their sightings will show up here, newest first.</p><div><a class="btn primary" href="#/friends/people">Add friends</a></div></div>`; return; }
+      <p class="muted" style="margin:0">Add friends and their sightings from the past month will flow by here, newest first.</p><div><a class="btn primary" href="#/friends/people">Add friends</a></div></div>`; return; }
   const logins = [...names.values()].map(p => p.login);
-  const when = o => { const d = o.time_observed_at || o.observed_on; if (!d) return "";
-    const t = new Date(d), days = Math.floor((Date.now() - t) / 864e5);
-    return days < 1 ? "Today" : days < 2 ? "Yesterday" : days < 7 ? days + " days ago" : fmtDate(String(o.observed_on || d).slice(0, 10)); };
+  const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
+  const dayKey = o => String(o.observed_on || "").slice(0, 10);
+  const dayLabel = k => { const t = new Date(k + "T12:00:00"), now = new Date(); now.setHours(12, 0, 0, 0); const days = Math.round((now - t) / 864e5);
+    return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? t.toLocaleDateString(undefined, {weekday: "long"}) : t.toLocaleDateString(undefined, {month: "short", day: "numeric"}); };
+  const clock = o => o.time_observed_at ? new Date(o.time_observed_at).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}) : "";
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
-    const name = (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
+    const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<div class="avatar">${esc((name || "?")[0].toUpperCase())}</div>`;
-    return `<article class="post">
+    const meta = [clock(o), o.place_guess].filter(Boolean).join(" · ");
+    return `<article class="post${who?.me ? " mine" : ""}">
       <header class="post-h"><a href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}</a>
-        <div><a class="post-who" href="#/tree/${encodeURIComponent(login)}">${esc(name)}</a><span>${esc(when(o))}${o.place_guess ? " · " + esc(o.place_guess) : ""}</span></div></header>
+        <div><a class="post-who" href="#/tree/${encodeURIComponent(login)}">${esc(name)}</a>${meta ? `<span>${esc(meta)}</span>` : ""}</div></header>
       ${ph ? `<a class="post-ph" href="${esc(url)}" target="_blank" rel="noopener"><img alt="${esc(cap(t.preferred_common_name || t.name || "Observation"))}" loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">${n} photos</span>` : ""}</a>` : ""}
       <div class="post-b"><a href="${esc(url)}" target="_blank" rel="noopener"><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b></a>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
         ${o.quality_grade === "research" ? `<span class="post-rg">✓ Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="post-q">Needs ID</span>` : ""}</div></article>`; };
-  let page = 1, total = Infinity, busy = false, seen = 0;
-  box.innerHTML = `<div id="s-posts"></div><div class="empty" id="s-more">Loading…</div>`;
+  let page = 1, total = Infinity, busy = false, seen = 0, lastDay = null, side = 0;
+  box.classList.add("river");
+  box.innerHTML = `<div id="s-posts"><svg class="s-river" aria-hidden="true"></svg></div><div class="empty s-end" id="s-more">Loading…</div>`;
+  const posts = $("#s-posts"), svg = posts.querySelector(".s-river");
+  // the river: one meandering stream down the page, drawn to the column's current height; posts sit on alternating banks
+  const drawRiver = () => {
+    const W = posts.clientWidth, H = posts.scrollHeight; if (!W || !H) return;
+    const wide = W >= 700, cx = wide ? W / 2 : 21, A = wide ? 26 : 7, ww = wide ? 54 : 22;
+    const xAt = y => cx + A * Math.sin(y / 260 + .6) + A * .45 * Math.sin(y / 97 + 1.7);
+    let d = ""; for (let y = -10; y <= H + 10; y += 14) d += (d ? "L" : "M") + xAt(y).toFixed(1) + " " + y;
+    const lines = [-.28, .05, .3].map((f, i) => { let p = ""; for (let y = -10; y <= H + 10; y += 14) p += (p ? "L" : "M") + (xAt(y) + f * ww).toFixed(1) + " " + y;
+      return `<path class="s-cur s-cur${i}" d="${p}"/>`; }).join("");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+    svg.innerHTML = `<path class="s-bank" d="${d}" style="stroke-width:${ww + 10}"/><path class="s-water" d="${d}" style="stroke-width:${ww}"/>${lines}`;
+    // pebbles (day markers) sit in the water wherever the river is at their height
+    posts.querySelectorAll(".s-day").forEach(el => { const y = el.offsetTop + el.offsetHeight / 2; el.style.setProperty("--rx", (xAt(y) - (wide ? W / 2 : 21)).toFixed(1) + "px"); });
+  };
+  let rt = 0; const redraw = () => { cancelAnimationFrame(rt); rt = requestAnimationFrame(drawRiver); };
+  const ro = new ResizeObserver(() => { if (!document.body.contains(posts)) return ro.disconnect(); redraw(); }); ro.observe(posts);
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
-    try { const d = await inat("/observations", {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: 20, page});
+    try { const d = await inat("/observations", {user_id: logins.join(","), photos: "true", verifiable: "true", d1: since, order_by: "observed_on", order: "desc", per_page: 20, page});
       total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
-      $("#s-posts").insertAdjacentHTML("beforeend", obs.map(post).join(""));
-      const m = $("#s-more"); if (m) m.textContent = seen >= total || !obs.length ? (seen ? "You're all caught up." : "No sightings yet from the people you follow.") : "";
-      if (!obs.length) total = seen;
+      let html = "";
+      obs.forEach(o => { const k = dayKey(o); if (k !== lastDay) { html += `<div class="s-day"><span>${esc(dayLabel(k))}</span></div>`; lastDay = k; }
+        html += post(o).replace('<article class="post', `<article class="post ${side++ % 2 ? "r" : "l"}`); });
+      posts.insertAdjacentHTML("beforeend", html); redraw();
+      const m = $("#s-more"); if (!obs.length) total = seen;
+      if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/friends/people">Add friends</a> to see theirs too.`}`
+        : `No sightings in the past month${friendsN ? " from you or your friends" : ""}. ${friendsN ? "" : `<a href="#/friends/people">Add friends</a> to see theirs.`}`;
     } catch(e) { const m = $("#s-more"); if (m) m.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button" id="s-retry">Try again</button>`; const b = $("#s-retry"); if (b) b.onclick = () => { m.textContent = "Loading…"; more(); }; }
     busy = false;
   };
   await more();
-  // keep loading older sightings as you scroll down
+  // keep loading older sightings (back to a month ago) as you scroll down
   const io = new IntersectionObserver(es => { if (!document.body.contains(box)) return io.disconnect(); if (es.some(e => e.isIntersecting)) more(); }, {rootMargin: "800px"});
   const m = $("#s-more"); if (m) io.observe(m);
 }
