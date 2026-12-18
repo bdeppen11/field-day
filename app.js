@@ -258,16 +258,72 @@ async function addFriend(pid){
   const { error } = await sb.from("friend_requests").insert({to_user: pid}); return {error, now: "sent"};
 }
 
-async function viewFriends(){
+// ---------- Friends tab: the stream ----------
+// Only the observations of people you're connected to (friends on kwero, plus iNaturalist users you follow), newest
+// sighting first. Nothing is recommended or ranked: it's just what they've seen, in date order.
+async function viewStream(){
   if (!requireAuth("friends")) return;
-  view.innerHTML = `<section class="lhead"><div class="eyebrow">Friends</div><h1>Friends</h1>
+  view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Friends</div><h1>Stream</h1></div>
+      <a class="btn small" href="#/friends/people" id="s-people">Your friends</a></section>
+    <a class="s-req" id="s-req" href="#/friends/people" hidden></a>
+    <section class="stream" id="stream"><div class="empty">Loading…</div></section>`;
+  const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
+  const PF = "id, display_name, inat_login";
+  const [R, F] = await Promise.all([
+    sb.from("friend_requests").select(`status, from_user, to_user, from:profiles!friend_requests_from_user_fkey(${PF}), to:profiles!friend_requests_to_user_fkey(${PF})`),
+    sb.from("friends").select("inat_login")]);
+  const box = $("#stream"); if (!box) return;
+  if (R.error) { box.innerHTML = `<div class="err">${esc(R.error.message)}</div>`; return; }
+  let incoming = 0;
+  (R.data || []).forEach(r => { const o = r.from_user === meId ? r.to : r.from;
+    if (r.status !== "accepted") { if (r.to_user === meId) incoming++; return; }
+    if (o && o.inat_login) names.set(o.inat_login.toLowerCase(), {login: o.inat_login, name: o.display_name || o.inat_login}); });
+  (F.data || []).forEach(r => { const k = r.inat_login.toLowerCase(); if (!names.has(k)) names.set(k, {login: r.inat_login, name: null}); });
+  names.delete(me);
+  const req = $("#s-req"); if (incoming) { req.hidden = false; req.textContent = `${incoming} friend request${incoming === 1 ? "" : "s"} waiting →`; }
+  $("#s-people").textContent = names.size ? `Your friends (${names.size})` : "Your friends";
+  if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your stream is empty</h2>
+      <p class="muted" style="margin:0">Add friends and their sightings will show up here, newest first.</p><div><a class="btn primary" href="#/friends/people">Add friends</a></div></div>`; return; }
+  const logins = [...names.values()].map(p => p.login);
+  const when = o => { const d = o.time_observed_at || o.observed_on; if (!d) return "";
+    const t = new Date(d), days = Math.floor((Date.now() - t) / 864e5);
+    return days < 1 ? "Today" : days < 2 ? "Yesterday" : days < 7 ? days + " days ago" : fmtDate(String(o.observed_on || d).slice(0, 10)); };
+  const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
+    const name = (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
+    const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<div class="avatar">${esc((name || "?")[0].toUpperCase())}</div>`;
+    return `<article class="post">
+      <header class="post-h"><a href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}</a>
+        <div><a class="post-who" href="#/tree/${encodeURIComponent(login)}">${esc(name)}</a><span>${esc(when(o))}${o.place_guess ? " · " + esc(o.place_guess) : ""}</span></div></header>
+      ${ph ? `<a class="post-ph" href="${esc(url)}" target="_blank" rel="noopener"><img alt="${esc(cap(t.preferred_common_name || t.name || "Observation"))}" loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">${n} photos</span>` : ""}</a>` : ""}
+      <div class="post-b"><a href="${esc(url)}" target="_blank" rel="noopener"><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b></a>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
+        ${o.quality_grade === "research" ? `<span class="post-rg">✓ Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="post-q">Needs ID</span>` : ""}</div></article>`; };
+  let page = 1, total = Infinity, busy = false, seen = 0;
+  box.innerHTML = `<div id="s-posts"></div><div class="empty" id="s-more">Loading…</div>`;
+  const more = async () => {
+    if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
+    try { const d = await inat("/observations", {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: 20, page});
+      total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
+      $("#s-posts").insertAdjacentHTML("beforeend", obs.map(post).join(""));
+      const m = $("#s-more"); if (m) m.textContent = seen >= total || !obs.length ? (seen ? "You're all caught up." : "No sightings yet from the people you follow.") : "";
+      if (!obs.length) total = seen;
+    } catch(e) { const m = $("#s-more"); if (m) m.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button" id="s-retry">Try again</button>`; const b = $("#s-retry"); if (b) b.onclick = () => { m.textContent = "Loading…"; more(); }; }
+    busy = false;
+  };
+  await more();
+  // keep loading older sightings as you scroll down
+  const io = new IntersectionObserver(es => { if (!document.body.contains(box)) return io.disconnect(); if (es.some(e => e.isIntersecting)) more(); }, {rootMargin: "800px"});
+  const m = $("#s-more"); if (m) io.observe(m);
+}
+
+// the people you're connected to (Friends tab › "Your friends")
+async function viewPeople(){
+  if (!requireAuth("friends/people")) return;
+  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/friends">← Stream</a><h1>Your friends</h1>
       <p class="muted" style="margin:0">Add friends by their iNaturalist username. If they're on kwero they get a friend request; if not, you'll follow their finds until they join.</p></section>
     <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Add a friend<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
       <button class="btn primary" type="submit">Add</button></form><div class="err" id="f-err" hidden></div></section>
     <section class="card f-req" id="f-req" hidden></section>
-    <section class="list" id="f-list"><div class="empty">Loading friends…</div></section>
-    <section class="card"><h2 style="font-size:20px">Latest finds</h2><div id="f-feed" class="feed"><div class="empty">Loading…</div></div>
-      <p class="muted" style="font-size:12px;margin:0">From <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>. Tap a find to open it.</p></section>`;
+    <section class="list" id="f-list"><div class="empty">Loading friends…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase();
   const load = async () => {
     const people = new Map();   // key -> {login, name, pid, rel, relId, follow, leagues}
@@ -314,22 +370,12 @@ async function viewFriends(){
     box.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = async () => { await sb.from("friend_requests").delete().eq("id", b.closest("[data-rel]").dataset.rel); load(); });
     box.querySelectorAll("[data-addf]").forEach(b => b.onclick = async () => { const r = await addFriend(b.closest("[data-pid]").dataset.pid);
       if (r.error) return toast(r.error.message); toast(r.now === "friends" ? "You're friends now" : "Friend request sent"); load(); });
-    // their pictures and species counts, then everyone's latest finds
+    // their pictures and species counts
     const withLogin = list.filter(p => p.login);
     for (const p of withLogin) { const row = box.querySelector(`[data-key="${CSS.escape(p.login)}"]`); if (!row) continue;
       try { const u = await findInatUser(p.login); if (u?.icon_url) row.querySelector("[data-av]").outerHTML = `<img class="avatar" alt="" src="${esc(u.icon_url)}">`;
         if (u) { const d = await inat("/observations/species_counts", {user_id: u.id, verifiable: "true", per_page: 1}); row.querySelector("[data-sp]").textContent = (d.total_results || 0).toLocaleString() + " species"; }
         else row.querySelector("[data-sp]").textContent = "not found on iNaturalist"; } catch(e) { const sp = row.querySelector("[data-sp]"); if (sp) sp.textContent = ""; } }
-    const feed = $("#f-feed"); if (!feed) return;
-    if (!withLogin.length) { feed.innerHTML = `<div class="empty">Your friends' latest finds will show up here.</div>`; return; }
-    try { const d = await inat("/observations", {user_id: withLogin.slice(0, 40).map(p => p.login).join(","), photos: "true", verifiable: "true", order_by: "created_at", order: "desc", per_page: 30});
-      const obs = d.results || [];
-      feed.innerHTML = obs.length ? obs.map(o => { const t = o.taxon || {}, ph = (o.photos || [])[0], who = people.get(String(o.user?.login || "").toLowerCase());
-        return `<a class="find" href="${esc(o.uri || "https://www.inaturalist.org/observations/" + o.id)}" target="_blank" rel="noopener">
-          ${ph ? `<img alt="" loading="lazy" src="${esc(String(ph.url).replace("/square.", "/small."))}">` : `<div class="ph"></div>`}
-          <div><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b><span>${esc(who ? who.name : "@" + (o.user?.login || ""))}${o.observed_on ? " · " + esc(fmtDate(o.observed_on)) : ""}</span>
-          ${o.place_guess ? `<i>${esc(o.place_guess)}</i>` : ""}</div></a>`; }).join("") : `<div class="empty">No recent finds yet.</div>`;
-    } catch(e) { feed.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; }
   };
   $("#f-add").onsubmit = async e => { e.preventDefault(); const err = $("#f-err"); err.hidden = true;
     const say = m => { err.textContent = m; err.hidden = false; };
@@ -2208,7 +2254,7 @@ async function route(){
     else if (parts[0]==="me") await viewMe(params);
     else if (parts[0]==="explore") await viewExplore();
     else if (parts[0]==="leagues") await (session ? viewLeagues() : viewExplore());
-    else if (parts[0]==="friends") await viewFriends();
+    else if (parts[0]==="friends") await (parts[1] === "people" ? viewPeople() : viewStream());
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
