@@ -303,7 +303,10 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 #s-more{text-align:center}
 /* the stream as a river: one meandering stream down the page, posts on alternating banks, days as pebbles */
 .stream.river{max-width:920px}
-#s-posts{position:relative;container-type:inline-size;display:flex;flex-direction:column;gap:20px;padding:4px 0 8px}
+#s-posts{position:relative;container-type:inline-size;padding:4px 0 8px}
+.s-cols{position:relative;z-index:1;display:grid;grid-template-columns:1fr;padding-left:48px;align-items:start}
+.s-col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.s-col:empty{display:none}
 .s-river{position:absolute;left:0;top:0;z-index:0;pointer-events:none;overflow:visible}
 .s-bank,.s-water,.s-cur{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .s-bank{stroke:var(--water-bank)}
@@ -313,16 +316,14 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .s-cur2{stroke-dasharray:4 32;animation-duration:2s}
 @keyframes s-flow{to{stroke-dashoffset:-72}}
 @media (prefers-reduced-motion:reduce){.s-cur{animation:none}}
-#s-posts .post{position:relative;z-index:1;margin-left:48px}
-.s-day{position:relative;z-index:1;margin-left:48px;margin-bottom:-6px}
-.s-day span{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font:700 12px/1.3 var(--body);letter-spacing:.02em;color:var(--ink);box-shadow:0 1px 0 var(--line)}
+.s-pebbles{position:absolute;inset:0;z-index:2;pointer-events:none}
+.s-pebbles span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;padding:4px 11px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font:700 12px/1.3 var(--body);color:var(--ink);box-shadow:0 2px 0 var(--water-bank)}
+.post-ph img{height:auto}
 @container (min-width:700px){
-  #s-posts .post{width:calc(50% - 46px);margin-left:0}
-  #s-posts .post.l{align-self:flex-start}
-  #s-posts .post.r{align-self:flex-end}
-  #s-posts .post + .post{margin-top:-120px}
+  .s-cols{grid-template-columns:1fr 1fr;column-gap:120px;padding-left:0}
+  .s-col:empty{display:flex}
+  .s-col:last-child{padding-top:90px}
   #s-posts .post-ph img{max-height:62vh}
-  .s-day{align-self:center;margin:4px 0 0;transform:translateX(var(--rx,0px))}
 }
 .s-end{text-align:center;max-width:600px;margin:0 auto}
 /* tracking */

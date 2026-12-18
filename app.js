@@ -289,29 +289,37 @@ async function viewStream(){
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<div class="avatar">${esc((name || "?")[0].toUpperCase())}</div>`;
-    const meta = [clock(o), o.place_guess].filter(Boolean).join(" · ");
-    return `<article class="post${who?.me ? " mine" : ""}">
+    const meta = [dayLabel(dayKey(o)), clock(o), o.place_guess].filter(Boolean).join(" · "), dim = ph && ph.original_dimensions;
+    return `<article class="post${who?.me ? " mine" : ""}" data-day="${esc(dayKey(o))}">
       <header class="post-h"><a href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}</a>
         <div><a class="post-who" href="#/tree/${encodeURIComponent(login)}">${esc(name)}</a>${meta ? `<span>${esc(meta)}</span>` : ""}</div></header>
-      ${ph ? `<a class="post-ph" href="${esc(url)}" target="_blank" rel="noopener"><img alt="${esc(cap(t.preferred_common_name || t.name || "Observation"))}" loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">${n} photos</span>` : ""}</a>` : ""}
+      ${ph ? `<a class="post-ph" href="${esc(url)}" target="_blank" rel="noopener"><img alt="${esc(cap(t.preferred_common_name || t.name || "Observation"))}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">${n} photos</span>` : ""}</a>` : ""}
       <div class="post-b"><a href="${esc(url)}" target="_blank" rel="noopener"><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b></a>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
         ${o.quality_grade === "research" ? `<span class="post-rg">✓ Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="post-q">Needs ID</span>` : ""}</div></article>`; };
-  let page = 1, total = Infinity, busy = false, seen = 0, lastDay = null, side = 0;
+  let page = 1, total = Infinity, busy = false, seen = 0, wideNow = null;
   box.classList.add("river");
-  box.innerHTML = `<div id="s-posts"><svg class="s-river" aria-hidden="true"></svg></div><div class="empty s-end" id="s-more">Loading…</div>`;
-  const posts = $("#s-posts"), svg = posts.querySelector(".s-river");
-  // the river: one meandering stream down the page, drawn to the column's current height; posts sit on alternating banks
+  box.innerHTML = `<div id="s-posts"><svg class="s-river" aria-hidden="true"></svg><div class="s-cols"><div class="s-col"></div><div class="s-col"></div></div><div class="s-pebbles" aria-hidden="true"></div></div><div class="empty s-end" id="s-more">Loading…</div>`;
+  const posts = $("#s-posts"), svg = posts.querySelector(".s-river"), cols = posts.querySelectorAll(".s-col"), pebbles = posts.querySelector(".s-pebbles"), all = [];
+  const isWide = () => posts.clientWidth >= 700;
+  // posts go on whichever bank is shorter so far (newest first), so the two banks fill evenly beside the river
+  const place = el => { const w = isWide(); (w && cols[1].offsetHeight < cols[0].offsetHeight ? cols[1] : cols[0]).appendChild(el); };
+  const relayout = () => { wideNow = isWide(); all.forEach(el => el.remove()); all.forEach(place); };
+  // the river: one meandering stream down the middle (down the left edge on a phone), drawn to the column's current height
   const drawRiver = () => {
     const W = posts.clientWidth, H = posts.scrollHeight; if (!W || !H) return;
-    const wide = W >= 700, cx = wide ? W / 2 : 21, A = wide ? 26 : 7, ww = wide ? 54 : 22;
-    const xAt = y => cx + A * Math.sin(y / 260 + .6) + A * .45 * Math.sin(y / 97 + 1.7);
-    let d = ""; for (let y = -10; y <= H + 10; y += 14) d += (d ? "L" : "M") + xAt(y).toFixed(1) + " " + y;
-    const lines = [-.28, .05, .3].map((f, i) => { let p = ""; for (let y = -10; y <= H + 10; y += 14) p += (p ? "L" : "M") + (xAt(y) + f * ww).toFixed(1) + " " + y;
-      return `<path class="s-cur s-cur${i}" d="${p}"/>`; }).join("");
+    if (wideNow !== null && wideNow !== isWide()) relayout();
+    const wide = isWide(), cx = wide ? W / 2 : 21, A = wide ? 17 : 6, ww = wide ? 50 : 22;
+    const xAt = y => cx + A * Math.sin(y / 230 + .6) + A * .5 * Math.sin(y / 89 + 1.7);
+    const path = f => { let p = ""; for (let y = -10; y <= H + 10; y += 12) p += (p ? "L" : "M") + (xAt(y) + f * ww).toFixed(1) + " " + y; return p; };
+    const d = path(0);
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
-    svg.innerHTML = `<path class="s-bank" d="${d}" style="stroke-width:${ww + 10}"/><path class="s-water" d="${d}" style="stroke-width:${ww}"/>${lines}`;
-    // pebbles (day markers) sit in the water wherever the river is at their height
-    posts.querySelectorAll(".s-day").forEach(el => { const y = el.offsetTop + el.offsetHeight / 2; el.style.setProperty("--rx", (xAt(y) - (wide ? W / 2 : 21)).toFixed(1) + "px"); });
+    svg.innerHTML = `<path class="s-bank" d="${d}" style="stroke-width:${ww + 10}"/><path class="s-water" d="${d}" style="stroke-width:${ww}"/>`
+      + [-.28, .05, .3].map((f, i) => `<path class="s-cur s-cur${i}" d="${path(f)}"/>`).join("");
+    // a pebble in the water where each day begins
+    let html = "", lastY = -99, lastDay = null;
+    if (wide) all.forEach(el => { const k = el.dataset.day; if (k === lastDay) return; lastDay = k; const y = el.offsetTop + 22;
+      if (y - lastY < 34) return; lastY = y; html += `<span style="left:${xAt(y).toFixed(1)}px;top:${y}px">${esc(dayLabel(k))}</span>`; });
+    pebbles.innerHTML = html;
   };
   let rt = 0; const redraw = () => { cancelAnimationFrame(rt); rt = requestAnimationFrame(drawRiver); };
   const ro = new ResizeObserver(() => { if (!document.body.contains(posts)) return ro.disconnect(); redraw(); }); ro.observe(posts);
@@ -319,10 +327,9 @@ async function viewStream(){
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
     try { const d = await inat("/observations", {user_id: logins.join(","), photos: "true", verifiable: "true", d1: since, order_by: "observed_on", order: "desc", per_page: 20, page});
       total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
-      let html = "";
-      obs.forEach(o => { const k = dayKey(o); if (k !== lastDay) { html += `<div class="s-day"><span>${esc(dayLabel(k))}</span></div>`; lastDay = k; }
-        html += post(o).replace('<article class="post', `<article class="post ${side++ % 2 ? "r" : "l"}`); });
-      posts.insertAdjacentHTML("beforeend", html); redraw();
+      if (wideNow === null) wideNow = isWide();
+      obs.forEach(o => { const t = document.createElement("template"); t.innerHTML = post(o).trim(); const el = t.content.firstElementChild; all.push(el); place(el); });
+      redraw();
       const m = $("#s-more"); if (!obs.length) total = seen;
       if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/stream/tracking">Track people</a> to see theirs too.`}`
         : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/stream/tracking">Track people</a> to see theirs.`}`;
