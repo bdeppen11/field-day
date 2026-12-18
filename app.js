@@ -45,7 +45,7 @@ function renderNav(){
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
-    + tab(session ? "#/stream" : "#/login?next=stream", "Stream", at("#/stream", "#/friends"))
+    + tab(session ? "#/feed" : "#/login?next=feed", "Feed", at("#/feed", "#/stream", "#/friends"))
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign in", at("#/login")));
 }
@@ -238,7 +238,7 @@ async function viewLeagues(){
 
 // ---------- Tracking ----------
 // One-way, like following: you can TRACK anyone by their iNaturalist username (on kwero or not) and they don't have to track
-// you back. Their sightings flow into your stream; the people tracking you are your TRACKERS. Table `friends` (owner,
+// you back. Their sightings show up in your feed; the people tracking you are your TRACKERS. Table `friends` (owner,
 // inat_login); who tracks whom is public, so anyone can see how many trackers someone has.
 const likeEsc = t => String(t).replace(/[\\%_]/g, c => "\\" + c);
 async function profileByLogin(login){
@@ -259,14 +259,15 @@ async function trackCounts(login, pid){
 }
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 
-// ---------- Stream tab ----------
+// ---------- Feed tab ----------
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
-// or ranked: it's just what they've seen, in date order.
+// or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
+const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid" d="M2 12c2.6-4.4 6.1-6.6 10-6.6S19.4 7.6 22 12c-2.6 4.4-6.1 6.6-10 6.6S4.6 16.4 2 12Z"/><circle class="e-iris" cx="12" cy="12" r="3.6"/></svg>`;
 async function viewStream(){
-  if (!requireAuth("stream")) return;
-  view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Stream</div><h1>The stream</h1></div>
-      <a class="btn small" href="#/stream/tracking" id="s-people">Tracking</a></section>
-    <section class="stream" id="stream"><div class="empty">Loading…</div></section>`;
+  if (!requireAuth("feed")) return;
+  view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Feed</div><h1>Feed</h1></div>
+      <a class="btn small" href="#/feed/tracking" id="s-people">Tracking</a></section>
+    <section class="feed-col" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
   const box = $("#stream"); if (!box) return;
@@ -277,9 +278,9 @@ async function viewStream(){
     (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (n && p.display_name) n.name = p.display_name; }); }
   $("#s-people").textContent = names.size ? `Tracking ${names.size}` : "Tracking";
   const friendsN = names.size;
-  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true});   // your own sightings flow by too
-  if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your stream is empty</h2>
-      <p class="muted" style="margin:0">Track people and their sightings from the past month will flow by here, newest first.</p><div><a class="btn primary" href="#/stream/tracking">Find people to track</a></div></div>`; return; }
+  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true});   // your own sightings show up too
+  if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your feed is empty</h2>
+      <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find people to track</a></div></div>`; return; }
   const logins = [...names.values()].map(p => p.login);
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
   const dayKey = o => String(o.observed_on || "").slice(0, 10);
@@ -289,50 +290,41 @@ async function viewStream(){
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<div class="avatar">${esc((name || "?")[0].toUpperCase())}</div>`;
-    const meta = [dayLabel(dayKey(o)), clock(o), o.place_guess].filter(Boolean).join(" · "), dim = ph && ph.original_dimensions;
-    return `<article class="post${who?.me ? " mine" : ""}" data-day="${esc(dayKey(o))}">
+    const when = [dayLabel(dayKey(o)), clock(o)].filter(Boolean).join(" · "), dim = ph && ph.original_dimensions;
+    return `<article class="post" data-obs="${o.id}">
       <header class="post-h"><a href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}</a>
-        <div><a class="post-who" href="#/tree/${encodeURIComponent(login)}">${esc(name)}</a>${meta ? `<span>${esc(meta)}</span>` : ""}</div></header>
-      ${ph ? `<a class="post-ph" href="${esc(url)}" target="_blank" rel="noopener"><img alt="${esc(cap(t.preferred_common_name || t.name || "Observation"))}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">${n} photos</span>` : ""}</a>` : ""}
-      <div class="post-b"><a href="${esc(url)}" target="_blank" rel="noopener"><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b></a>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
+        <div><a class="post-who" href="#/tree/${encodeURIComponent(login)}">${esc(name)}</a><span>${esc(when)}${o.place_guess ? " · " + esc(o.place_guess) : ""}</span></div></header>
+      ${ph ? `<div class="post-ph"><img alt="${esc(cap(t.preferred_common_name || t.name || "Observation"))}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span></div>` : ""}
+      <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span>
+        <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">Open on iNaturalist</a></div>
+      <div class="post-b"><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
         ${o.quality_grade === "research" ? `<span class="post-rg">✓ Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="post-q">Needs ID</span>` : ""}</div></article>`; };
-  let page = 1, total = Infinity, busy = false, seen = 0, wideNow = null;
-  box.classList.add("river");
-  box.innerHTML = `<div id="s-posts"><svg class="s-river" aria-hidden="true"></svg><div class="s-cols"><div class="s-col"></div><div class="s-col"></div></div><div class="s-pebbles" aria-hidden="true"></div></div><div class="empty s-end" id="s-more">Loading…</div>`;
-  const posts = $("#s-posts"), svg = posts.querySelector(".s-river"), cols = posts.querySelectorAll(".s-col"), pebbles = posts.querySelector(".s-pebbles"), all = [];
-  const isWide = () => posts.clientWidth >= 700;
-  // posts go on whichever bank is shorter so far (newest first), so the two banks fill evenly beside the river
-  const place = el => { const w = isWide(); (w && cols[1].offsetHeight < cols[0].offsetHeight ? cols[1] : cols[0]).appendChild(el); };
-  const relayout = () => { wideNow = isWide(); all.forEach(el => el.remove()); all.forEach(place); };
-  // the river: one meandering stream down the middle (down the left edge on a phone), drawn to the column's current height
-  const drawRiver = () => {
-    const W = posts.clientWidth, H = posts.scrollHeight; if (!W || !H) return;
-    if (wideNow !== null && wideNow !== isWide()) relayout();
-    const wide = isWide(), cx = wide ? W / 2 : 21, A = wide ? 17 : 6, ww = wide ? 50 : 22;
-    const xAt = y => cx + A * Math.sin(y / 230 + .6) + A * .5 * Math.sin(y / 89 + 1.7);
-    const path = f => { let p = ""; for (let y = -10; y <= H + 10; y += 12) p += (p ? "L" : "M") + (xAt(y) + f * ww).toFixed(1) + " " + y; return p; };
-    const d = path(0);
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
-    svg.innerHTML = `<path class="s-bank" d="${d}" style="stroke-width:${ww + 10}"/><path class="s-water" d="${d}" style="stroke-width:${ww}"/>`
-      + [-.28, .05, .3].map((f, i) => `<path class="s-cur s-cur${i}" d="${path(f)}"/>`).join("");
-    // a pebble in the water where each day begins
-    let html = "", lastY = -99, lastDay = null;
-    if (wide) all.forEach(el => { const k = el.dataset.day; if (k === lastDay) return; lastDay = k; const y = el.offsetTop + 22;
-      if (y - lastY < 34) return; lastY = y; html += `<span style="left:${xAt(y).toFixed(1)}px;top:${y}px">${esc(dayLabel(k))}</span>`; });
-    pebbles.innerHTML = html;
-  };
-  let rt = 0; const redraw = () => { cancelAnimationFrame(rt); rt = requestAnimationFrame(drawRiver); };
-  const ro = new ResizeObserver(() => { if (!document.body.contains(posts)) return ro.disconnect(); redraw(); }); ro.observe(posts);
+  // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
+  const eyes = new Map();   // obs id -> Set of user ids
+  const paintEye = el => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(), mine = set.has(meId), b = el.querySelector(".eye");
+    b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Good eye!" : "Good eye";
+    el.querySelector(".eye-n").textContent = set.size ? `${set.size} good eye${set.size === 1 ? "" : "s"}` : ""; };
+  const toggleEye = async (el, forceOn) => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(); eyes.set(id, set);
+    const on = !set.has(meId); if (forceOn && !on) return; if (on) set.add(meId); else set.delete(meId); paintEye(el);
+    if (on) { const pop = el.querySelector(".post-pop"); if (pop) { pop.classList.remove("go"); void pop.offsetWidth; pop.classList.add("go"); } }
+    const { error } = on ? await sb.from("good_eyes").insert({obs_id: id}) : await sb.from("good_eyes").delete().eq("owner", meId).eq("obs_id", id);
+    if (error && !/duplicate/i.test(error.message)) { if (on) set.delete(meId); else set.add(meId); paintEye(el); toast(error.message); } };
+  let page = 1, total = Infinity, busy = false, seen = 0;
+  box.innerHTML = `<div id="s-posts"></div><div class="empty s-end" id="s-more">Loading…</div>`;
+  const posts = $("#s-posts");
+  posts.addEventListener("click", e => { const b = e.target.closest(".eye"); if (b) toggleEye(b.closest(".post")); });
+  posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
     try { const d = await inat("/observations", {user_id: logins.join(","), photos: "true", verifiable: "true", d1: since, order_by: "observed_on", order: "desc", per_page: 20, page});
       total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
-      if (wideNow === null) wideNow = isWide();
-      obs.forEach(o => { const t = document.createElement("template"); t.innerHTML = post(o).trim(); const el = t.content.firstElementChild; all.push(el); place(el); });
-      redraw();
+      posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
+      if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
+        (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
+        obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); }); }
       const m = $("#s-more"); if (!obs.length) total = seen;
-      if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/stream/tracking">Track people</a> to see theirs too.`}`
-        : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/stream/tracking">Track people</a> to see theirs.`}`;
+      if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Track people</a> to see theirs too.`}`
+        : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Track people</a> to see theirs.`}`;
     } catch(e) { const m = $("#s-more"); if (m) m.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button" id="s-retry">Try again</button>`; const b = $("#s-retry"); if (b) b.onclick = () => { m.textContent = "Loading…"; more(); }; }
     busy = false;
   };
@@ -342,11 +334,11 @@ async function viewStream(){
   const m = $("#s-more"); if (m) io.observe(m);
 }
 
-// Stream › Tracking: who you track, who tracks you, and people from your leagues
+// Feed › Tracking: who you track, who tracks you, and people from your leagues
 async function viewTracking(){
-  if (!requireAuth("stream/tracking")) return;
-  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/stream">← The stream</a><h1>Tracking</h1>
-      <p class="muted" style="margin:0">Track anyone by their iNaturalist username and their sightings flow into your stream. It's one-way: they don't have to track you back.</p></section>
+  if (!requireAuth("feed/tracking")) return;
+  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/feed">← Feed</a><h1>Tracking</h1>
+      <p class="muted" style="margin:0">Track anyone by their iNaturalist username and their sightings show up in your feed. It's one-way: they don't have to track you back.</p></section>
     <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Track someone<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
       <button class="btn primary" type="submit">Track</button></form><div class="err" id="f-err" hidden></div></section>
     <section class="list" id="t-mine"><div class="empty">Loading…</div></section>
@@ -2186,10 +2178,10 @@ async function friendButton(u){
   counts();
   if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Track</a>`; return; }
   const draw = async () => { const on = await isTracking(u.login);
-    box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="${on ? "Tap to stop tracking" : "Their sightings will flow into your stream"}">${on ? "Tracking ✓" : "Track"}</button>`;
+    box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="${on ? "Tap to stop tracking" : "Their sightings will show up in your feed"}">${on ? "Tracking ✓" : "Track"}</button>`;
     const b = box.querySelector("button"); b.onclick = async () => { b.disabled = true;
       const { error } = on ? await untrack(u.login) : await track(u.login);
-      if (error) toast(error.message); else if (!on) toast("Tracking @" + u.login + ". Their sightings will flow into your stream.");
+      if (error) toast(error.message); else if (!on) toast("Tracking @" + u.login + ". Their sightings will show up in your feed.");
       draw(); counts(); };
   };
   draw();
@@ -2255,7 +2247,7 @@ async function route(){
     else if (parts[0]==="me") await viewMe(params);
     else if (parts[0]==="explore") await viewExplore();
     else if (parts[0]==="leagues") await (session ? viewLeagues() : viewExplore());
-    else if (parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
+    else if (parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
