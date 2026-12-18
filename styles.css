@@ -245,3 +245,14 @@ nav a.acct.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--forest);background:
 .find span{display:block;font-size:12px;color:var(--muted)}
 .find i{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .find:hover b{color:var(--forest)}
+/* tree page list: a plain alphabetical register */
+.register{gap:0;padding:6px 18px 14px}
+.reg-l{font:700 13px/1 var(--display);color:var(--forest);letter-spacing:.04em;margin:14px 0 4px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.reg-list{list-style:none;margin:0;padding:0;columns:2 300px;column-gap:28px}
+.reg-list li{break-inside:avoid}
+.reg-row{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:baseline;gap:8px;padding:3px 0;font-size:14px;line-height:1.35;cursor:pointer;color:var(--ink)}
+.reg-row:hover .reg-n,.reg-row:focus-visible .reg-n{color:var(--forest);text-decoration:underline;text-underline-offset:2px}
+.reg-row:focus-visible{outline:2px solid var(--forest);outline-offset:2px;border-radius:4px}
+.reg-n{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reg-row i{flex:1;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reg-g{flex:none;margin-left:auto;font-size:11px;color:var(--muted)}

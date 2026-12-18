@@ -1987,25 +1987,18 @@ async function viewTree(login, params){
   (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
   classes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   await loadArtRows([...data.species.map(s => s.id), ...nodes.keys()]);
-  const small = tree.count <= 30;
-  const branchHTML = (n, depth) => [...n.kids.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).map((k, _, sibs) => {
-    const open = depth < 2 || small || (depth > 2 && (sibs.length === 1 || k.count <= 2));  // skip clicking through tiny branches
-    return `<details class="br" data-id="${k.id}"${open ? " open" : ""}><summary><span class="car" aria-hidden="true"></span><span class="sil" data-sil="${esc(k.name)}" data-node="${k.id}"></span>
-      <span class="bt"><b>${esc(cap(k.common || k.name))}</b><i>${esc(k.name)}</i></span><span class="rk">${esc(k.rank)}</span><span class="ct" title="${k.count} species">${k.count}</span></summary>
-      <div class="bk">${open ? inner(k, depth+1) : ""}</div></details>`; }).join("");
   const artMode = "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
-  const artHTML = s => { const p = photos[s.id];
-    return artMode === "photo" && p
-      ? `<a class="art photo" href="https://www.inaturalist.org/observations/${p.o}" target="_blank" rel="noopener" title="See this observation on iNaturalist"><img alt="" loading="lazy" src="${esc(p.u)}"></a>`
-      : `<div class="art" data-sil="${esc(s.sil.join("|"))}" data-tx="${s.id}" data-cp="${esc(s.cp.join("|"))}" data-plant="${s.plant ? 1 : 0}" data-animal="${s.animal ? 1 : 0}"></div>`; };
-  const creditHTML = s => { const p = photos[s.id];
-    return `<small class="credit">${artMode === "photo" && p ? "Photo by " + esc(p.by || "@" + u.login) : ""}</small>`; };
-  const leafHTML = list => list.length ? `<div class="leaves">${list.sort((a, b) => (a.common || a.sci).localeCompare(b.common || b.sci)).map(s => `<figure class="leaf">
-      ${artHTML(s)}
-      <a href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">${esc(cap(s.common || s.sci))}</a><i>${esc(s.sci)} · ${s.n} obs</i>
-      ${creditHTML(s)}
-    </figure>`).join("")}</div>` : "";
-  const inner = (n, depth) => branchHTML(n, depth) + leafHTML(n.sp);
+  // the list: a plain alphabetical register of every species (tap a name for its card)
+  const groupOf = s => { const anc = details[s.id]?.anc || [];
+    const a = anc.find(x => x.rank === "class") || anc.find(x => x.rank === "phylum") || anc.find(x => x.rank === "kingdom"); return a ? cap(a.common || a.name) : ""; };
+  const nameOf = s => cap(s.common || s.sci || "");
+  const reg = data.species.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, {sensitivity: "base"}) || String(a.sci).localeCompare(String(b.sci)));
+  const letterOf = s => { const c = nameOf(s).normalize("NFD")[0] || "#"; return /[a-z]/i.test(c) ? c.toUpperCase() : "#"; };
+  const registerHTML = () => { let html = "", last = null;
+    reg.forEach((s, i) => { const L = letterOf(s); if (L !== last) { if (last !== null) html += `</ul>`; html += `<h3 class="reg-l">${L}</h3><ul class="reg-list">`; last = L; }
+      const g = groupOf(s);
+      html += `<li><button type="button" class="reg-row" data-i="${i}"><span class="reg-n">${esc(nameOf(s))}</span>${s.common && s.common.toLowerCase() !== String(s.sci).toLowerCase() ? `<i>${esc(s.sci)}</i>` : ""}<span class="reg-g">${esc(g)}</span></button></li>`; });
+    return html + (last !== null ? `</ul>` : ""); };
   const shareUrl = location.origin + "/#/tree/" + encodeURIComponent(u.login);
   view.innerHTML = `
     <section class="lhead">
@@ -2026,15 +2019,10 @@ async function viewTree(login, params){
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole tree</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div></section>` : ""}
-    <section class="card tree" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? branchHTML(tree, 0) + (tree.sp.length ? `<details class="br" open><summary><span class="car"></span><span class="sil"></span><span class="bt"><b>Not yet placed</b><i>Couldn't load these from iNaturalist</i></span><span></span><span class="ct">${tree.sp.length}</span></summary><div class="bk">${leafHTML(tree.sp)}</div></details>` : "")
+    <section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
-    <p class="muted" style="font-size:12px;text-align:center">Sightings from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a>.
-      Photos are the player's own iNaturalist observations (tap one to open it). Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a> (CC0 / CC BY; artist credit on each card), colored from each species' iNaturalist photos. Where a species has no silhouette yet, the closest relative stands in.</p>`;
+    <p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
   const treeEl = $("#tree");
-  const fill = det => { const b = det.querySelector(":scope > .bk"); const info = nodes.get(det.dataset.id);
-    if (info && b && !b.childElementCount) { b.innerHTML = inner(info.node, info.depth+1); watchArt(b); } };
-  treeEl.addEventListener("toggle", e => { if (e.target.open && e.target.dataset.id) fill(e.target); }, true);
-  watchArt(view);
   $("#t-grade").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; location.hash = "#/tree/" + encodeURIComponent(u.login) + (b.dataset.rg === "1" ? "?rg=1" : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied");
   // illustrated tree
@@ -2056,12 +2044,8 @@ async function viewTree(login, params){
   $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
     $("#t-view").querySelectorAll(".tab").forEach(t => t.setAttribute("aria-pressed", t === b));
     if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "tree" && !!$("#tv-card"); };
-  view.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
-    if (viz && !$("#tv-card").hidden) { viz.zoomTo(b.dataset.go); $("#tv-card").scrollIntoView({behavior:"smooth", block:"start"}); return; }
-    const info = nodes.get(b.dataset.go); if (!info) return; let det = null;
-    for (const id of info.path) { det = treeEl.querySelector(`details[data-id="${id}"]`); if (!det) return; det.open = true; fill(det); }
-    det.scrollIntoView({behavior:"smooth", block:"start"}); det.querySelector("summary").focus({preventScroll:true});
-  });
+  treeEl.addEventListener("click", e => { const b = e.target.closest(".reg-row"); if (!b) return; const s = reg[+b.dataset.i];
+    openLeaf(s, null, photos[s.id], leafColor(s), u.login, research); });
 }
 
 // ---------- Router ----------
