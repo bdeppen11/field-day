@@ -1990,14 +1990,15 @@ async function viewTree(login, params){
   const artMode = "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
   // the list: a plain alphabetical register of every species (tap a name for its card)
   const groupOf = s => { const anc = details[s.id]?.anc || [];
-    const a = anc.find(x => x.rank === "class") || anc.find(x => x.rank === "phylum") || anc.find(x => x.rank === "kingdom"); return a ? cap(a.common || a.name) : ""; };
-  const nameOf = s => cap(s.common || s.sci || "");
+    const a = anc.find(x => x.rank === "class") || anc.find(x => x.rank === "phylum") || anc.find(x => x.rank === "kingdom"); return a ? up1(a.common || a.name) : ""; };
+  const up1 = t => String(t || "").replace(/^./, c => c.toUpperCase());   // keep iNaturalist's own casing ("Frogs and toads", not "Frogs And Toads")
+  const nameOf = s => s.common ? up1(s.common) : String(s.sci || "");
   const reg = data.species.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, {sensitivity: "base"}) || String(a.sci).localeCompare(String(b.sci)));
   const letterOf = s => { const c = nameOf(s).normalize("NFD")[0] || "#"; return /[a-z]/i.test(c) ? c.toUpperCase() : "#"; };
   const registerHTML = () => { let html = "", last = null;
     reg.forEach((s, i) => { const L = letterOf(s); if (L !== last) { if (last !== null) html += `</ul>`; html += `<h3 class="reg-l">${L}</h3><ul class="reg-list">`; last = L; }
       const g = groupOf(s);
-      html += `<li><button type="button" class="reg-row" data-i="${i}"><span class="reg-n">${esc(nameOf(s))}</span>${s.common && s.common.toLowerCase() !== String(s.sci).toLowerCase() ? `<i>${esc(s.sci)}</i>` : ""}<span class="reg-g">${esc(g)}</span></button></li>`; });
+      html += `<li><button type="button" class="reg-row" data-i="${i}"><span class="reg-n">${s.common ? esc(nameOf(s)) : `<i>${esc(nameOf(s))}</i>`}</span>${s.common && s.common.toLowerCase() !== String(s.sci).toLowerCase() ? `<i>${esc(s.sci)}</i>` : ""}<span class="reg-g" title="${esc(g)}">${esc(g)}</span></button></li>`; });
     return html + (last !== null ? `</ul>` : ""); };
   const shareUrl = location.origin + "/#/tree/" + encodeURIComponent(u.login);
   view.innerHTML = `

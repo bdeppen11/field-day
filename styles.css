@@ -255,4 +255,5 @@ nav a.acct.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--forest);background:
 .reg-row:focus-visible{outline:2px solid var(--forest);outline-offset:2px;border-radius:4px}
 .reg-n{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reg-row i{flex:1;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.reg-g{flex:none;margin-left:auto;font-size:11px;color:var(--muted)}
+.reg-g{flex:0 1 auto;max-width:40%;margin-left:auto;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reg-n i{color:var(--ink);font-size:14px}
