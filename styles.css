@@ -268,3 +268,12 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .f-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .f-req{gap:10px}
 .t-at{font:500 14px/1 var(--body);color:var(--muted);letter-spacing:0;margin-left:6px;white-space:nowrap}
+/* leaf card: the species' line of descent, Domain → species */
+.lb-lin{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px;line-height:1.3}
+.lb-lin li{display:contents}
+.lb-lin small{font:600 10px/1.3 var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding-top:2px}
+.lb-lin b{font-weight:600}
+.lb-lin b.it{font-style:italic}
+.lb-lin i{font-style:normal;color:var(--muted);margin-left:6px;font-size:12px}
+.lb-lin li:last-child b{color:var(--forest)}
+.lb-facts{margin-top:14px}

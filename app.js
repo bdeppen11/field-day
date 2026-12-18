@@ -1961,8 +1961,20 @@ async function playerPhotos(login, research, ids, onProgress){
 
 // Tapping a leaf: it grows into a big leaf (the player's own photo inside it) with the facts of that sighting and links to iNaturalist.
 // Tap the big leaf to see the whole photo.
-function openLeaf(s, from, p, color, login, research){
+// a species' full line of descent, Domain down to species, for the leaf card
+function lineageOf(s, anc){
+  anc = anc || []; const k = anc.find(a => a.rank === "kingdom"), out = [];
+  if (k && ["Bacteria", "Archaea"].includes(k.name)) out.push({rank: "Domain", name: k.name, common: k.common});
+  else if (k && k.name !== "Viruses") out.push({rank: "Domain", name: "Eukaryota", common: "Complex life"});
+  anc.forEach(a => { if (a.rank === "kingdom" && out[0] && out[0].name === a.name) return; out.push({rank: cap(a.rank), name: a.name, common: a.common}); });
+  const sci = String(s.sci || ""), sp = sci.includes(" ");
+  if (sp) out.push({rank: "Genus", name: sci.split(" ")[0], italic: true});
+  out.push({rank: sp ? "Species" : "Taxon", name: sci, common: s.common, italic: sp});
+  return out;
+}
+function openLeaf(s, from, p, color, login, research, anc){
   document.querySelector(".leafbox")?.remove();
+  const lin = lineageOf(s, anc);
   const LP = "M0 0 C50 -20 45 -80 0 -100 C-45 -80 -50 -20 0 0Z", name = cap(s.common || s.sci);
   const big = p ? p.u.replace("/medium.", "/large.") : null;
   const box = document.createElement("div"); box.className = "leafbox"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", name);
@@ -1977,6 +1989,7 @@ function openLeaf(s, from, p, color, login, research){
     </div>
     <div class="lb-info">
       <div class="lb-name">${esc(name)}</div><div class="lb-sci">${esc(s.sci)}</div>
+      <ol class="lb-lin" aria-label="Line of descent">${lin.map(x => `<li><small>${esc(x.rank)}</small><span><b${x.italic ? ` class="it"` : ""}>${esc(x.name)}</b>${x.common && x.rank !== "Species" && x.common.toLowerCase() !== x.name.toLowerCase() ? `<i>${esc(cap(x.common))}</i>` : ""}</span></li>`).join("")}</ol>
       <dl class="lb-facts"><dt>Observed</dt><dd data-f="date">…</dd><dt>Status</dt><dd data-f="grade">…</dd><dt>Where</dt><dd data-f="place">…</dd>
         <dt>Your sightings</dt><dd>${s.n} observation${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
       <div class="lb-links"><a class="btn primary small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist</a>
@@ -2064,10 +2077,6 @@ async function viewTree(login, params){
         <span class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share tree</button></span>
       </div>
     </section>
-    <section class="stats">
-      <div class="stat"><b>${tree.count}</b><span>Species</span></div>
-      ${TREE_RANKS.map(r => `<div class="stat"><b>${counts[r]}</b><span>${RANK_LABEL[r]}</span></div>`).join("")}
-    </section>
     ${tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole tree</button></span></div>
@@ -2090,7 +2099,7 @@ async function viewTree(login, params){
     isNew: s => !!seen && !seen.has(s.id),
     photoOf: s => artMode === "photo" && photos[s.id] ? photos[s.id].u.replace("/medium.", "/small.") : null,
     colorOf: leafColor,
-    onLeaf: (s, from) => openLeaf(s, from, photos[s.id], leafColor(s), u.login, research)
+    onLeaf: (s, from) => openLeaf(s, from, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc)
   }) : null;
   store.set(seenKey, data.species.map(s => s.id));
   if (newOnes.length && viz && viewMode === "tree") toast(newOnes.length === 1 ? `A new leaf: ${cap(newOnes[0].common || newOnes[0].sci)}` : `${newOnes.length} new leaves since you last looked`);
@@ -2099,7 +2108,7 @@ async function viewTree(login, params){
     $("#t-view").querySelectorAll(".tab").forEach(t => t.setAttribute("aria-pressed", t === b));
     if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "tree" && !!$("#tv-card"); };
   treeEl.addEventListener("click", e => { const b = e.target.closest(".reg-row"); if (!b) return; const s = reg[+b.dataset.i];
-    openLeaf(s, null, photos[s.id], leafColor(s), u.login, research); });
+    openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); });
   // search the list as you type (name, scientific name or group; accents ignored)
   const rq = $("#reg-q"); if (rq) rq.oninput = () => { const q = rq.value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); let any = false;
     treeEl.querySelectorAll(".reg-sec").forEach(sec => { let n = 0; sec.querySelectorAll("li").forEach(li => { const on = !q || li.dataset.q.includes(q); li.hidden = !on; if (on) n++; });
@@ -2139,10 +2148,10 @@ async function friendButton(u){
   draw();
 }
 
-// ---- Share picture: a 1200x630 card of the tree (as it looks right now) for link previews in iMessage, WhatsApp, Slack... ----
+// ---- Share picture: a 600x315 card of the tree (as it looks right now) for link previews in iMessage, WhatsApp, Slack... ----
 // Drawn in this browser from the tree on screen, then saved to Supabase Storage as trees/<login>.jpg (public); the /t/LOGIN
 // link (api/tree.js) points previews at it.
-const CARD_VERSION = 1;
+const CARD_VERSION = 2;
 function saveTreeCard(svgEl, u, count, counts, species){
   if (!svgEl || !sb) return;
   const key = "fd.card.v1:" + u.login.toLowerCase(), sig = CARD_VERSION + ":" + species.map(x => x.id).sort((a, b) => a - b).join(",");
@@ -2172,24 +2181,13 @@ function saveTreeCard(svgEl, u, count, counts, species){
       catch(e) { im.remove(); } }));
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], {type: "image/svg+xml"}));
     const treeImg = await loadImg(url, false); URL.revokeObjectURL(url);
-    const c = document.createElement("canvas"); c.width = 1200; c.height = 630; const x = c.getContext("2d");
-    x.fillStyle = pal.bg; x.fillRect(0, 0, 1200, 630);
-    // the tree on the right, standing on the bottom edge
-    const bw = 640, bh = 590, k = Math.min(bw / W, bh / H), tw = W * k, th = H * k;
-    x.drawImage(treeImg, 540 + (bw - tw) / 2, 630 - 14 - th, tw, th);
-    // words on the left
-    await Promise.all([`800 40px ${pal.display}`, `800 60px ${pal.display}`, `500 26px ${pal.body}`].map(f => document.fonts.load(f).catch(() => {})));
-    try { const logo = await loadImg("/apple-touch-icon.png", false); x.drawImage(logo, 64, 56, 52, 52); } catch(e) {}
-    x.fillStyle = pal.rust; x.font = `800 40px ${pal.display}`; x.textBaseline = "middle"; x.fillText("kwero", 128, 84);
-    const who = profile?.display_name || "@" + u.login, lines = [], words = `${who}'s tree of life`.split(" ");
-    x.font = `800 60px ${pal.display}`; x.fillStyle = pal.ink; x.textBaseline = "alphabetic";
-    for (const w of words) { const t = lines.length ? lines[lines.length - 1] + " " + w : w; if (lines.length && x.measureText(t).width > 460) lines.push(w); else lines[Math.max(0, lines.length - 1)] = t; }
-    lines.slice(0, 3).forEach((l, i) => x.fillText(l, 64, 220 + i * 66));
-    const y0 = 220 + Math.min(3, lines.length) * 66 + 10;
-    x.font = `500 26px ${pal.body}`; x.fillStyle = pal.muted;
-    x.fillText(`${count.toLocaleString()} species found on iNaturalist`, 64, y0);
-    x.fillText(`${counts.kingdom} kingdoms · ${counts.phylum} phyla · ${counts.class} classes`, 64, y0 + 38);
-    x.fillStyle = pal.rust; x.font = `600 26px ${pal.body}`; x.fillText("Tap to explore the tree →", 64, 566);
+    // a small card: the tree, and the username in small type
+    const CW = 600, CH = 315, c = document.createElement("canvas"); c.width = CW; c.height = CH; const x = c.getContext("2d");
+    x.fillStyle = pal.bg; x.fillRect(0, 0, CW, CH);
+    const bw = CW - 40, bh = CH - 18, k = Math.min(bw / W, bh / H), tw = W * k, th = H * k;
+    x.drawImage(treeImg, (CW - tw) / 2, CH - 6 - th, tw, th);
+    await document.fonts.load(`600 15px ${pal.body}`).catch(() => {});
+    x.font = `600 15px ${pal.body}`; x.fillStyle = pal.muted; x.textBaseline = "top"; x.fillText("@" + u.login, 16, 14);
     const blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", .88));
     const { error } = await sb.storage.from("trees").upload(u.login.toLowerCase() + ".jpg", blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"});
     if (!error) store.set(key, {sig, t: Date.now()});
