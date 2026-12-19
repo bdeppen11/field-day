@@ -267,7 +267,9 @@ async function viewStream(){
   if (!requireAuth("feed")) return;
   view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Feed</div><h1>Feed</h1></div>
       <a class="btn small" href="#/feed/tracking" id="s-people">Tracking</a></section>
-    <section class="feed-col" id="stream"><div class="empty">Loading…</div></section>`;
+    <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
+  if (!document.querySelector("link[data-hand]")) document.head.insertAdjacentHTML("beforeend",   // handwriting for the journal
+    `<link rel="stylesheet" data-hand href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap">`);
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
   const box = $("#stream"); if (!box) return;
@@ -287,18 +289,23 @@ async function viewStream(){
   const dayLabel = k => { const t = new Date(k + "T12:00:00"), now = new Date(); now.setHours(12, 0, 0, 0); const days = Math.round((now - t) / 864e5);
     return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? t.toLocaleDateString(undefined, {weekday: "long"}) : t.toLocaleDateString(undefined, {month: "short", day: "numeric"}); };
   const clock = o => o.time_observed_at ? new Date(o.time_observed_at).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}) : "";
+  // each sighting is a journal entry: the date in handwriting, the photo taped onto the page, the species written underneath
+  const longDay = k => { const t = new Date(k + "T12:00:00"), lbl = dayLabel(k), d = t.toLocaleDateString(undefined, {month: "short", day: "numeric"});
+    return lbl === "Today" || lbl === "Yesterday" ? `${lbl}, ${d}` : t.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"}); };
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
-    const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<div class="avatar">${esc((name || "?")[0].toUpperCase())}</div>`;
-    const when = [dayLabel(dayKey(o)), clock(o)].filter(Boolean).join(" · "), dim = ph && ph.original_dimensions;
-    return `<article class="post" data-obs="${o.id}">
-      <header class="post-h"><a href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}</a>
-        <div><a class="post-who" href="#/tree/${encodeURIComponent(login)}">${esc(name)}</a><span>${esc(when)}${o.place_guess ? " · " + esc(o.place_guess) : ""}</span></div></header>
-      ${ph ? `<div class="post-ph"><img alt="${esc(cap(t.preferred_common_name || t.name || "Observation"))}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span></div>` : ""}
+    const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<span class="avatar">${esc((name || "?")[0].toUpperCase())}</span>`;
+    const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown");
+    const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="e-stamp q">Needs ID</span>` : "";
+    return `<article class="post entry" data-obs="${o.id}">
+      <div class="e-head"><span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}
+        <a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span>${esc(name)}</span></a></div>
+      ${ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : ""}
+      <div class="e-note"><b class="e-sp">${esc(sp)}</b>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
+        ${o.place_guess ? `<div class="e-where">${esc(o.place_guess)}</div>` : ""}
+        ${ph ? "" : stamp}</div>
       <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span>
-        <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">Open on iNaturalist</a></div>
-      <div class="post-b"><b>${esc(cap(t.preferred_common_name || t.name || "Unknown"))}</b>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
-        ${o.quality_grade === "research" ? `<span class="post-rg">✓ Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="post-q">Needs ID</span>` : ""}</div></article>`; };
+        <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">Open on iNaturalist</a></div></article>`; };
   // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
   const eyes = new Map();   // obs id -> Set of user ids
   const paintEye = el => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(), mine = set.has(meId), b = el.querySelector(".eye");
