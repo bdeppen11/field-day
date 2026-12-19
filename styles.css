@@ -464,3 +464,24 @@ nav a.acct img{width:100%;height:100%;border-radius:50%;object-fit:cover;display
 @media (max-width:560px){.me-links{flex-direction:row;flex-wrap:wrap;gap:6px 14px}}
 .me-v-photo{width:130px}
 .acct-av{width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:var(--forest);font:800 15px/1 var(--display)}
+/* the paged journal on your profile: page number and page turning at the foot of the page */
+.journal .j-posts{transform-origin:50% 50%}
+.j-pager{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 18px;min-height:calc(var(--g) * 2);margin-top:var(--g);padding-top:6px;border-top:1.4px dashed rgba(74,66,58,.35)}
+.j-turn{border:0;background:none;padding:4px 2px;font:600 24px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--forest);cursor:pointer}
+.j-turn:disabled{color:var(--muted);opacity:.4;cursor:default}
+.j-turn:not(:disabled):hover{text-decoration:underline;text-underline-offset:4px}
+.j-pno{font:500 26px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--ink)}
+.j-pno b{font-weight:700}
+.j-go{flex-direction:row;align-items:center;gap:8px;flex-basis:100%;justify-content:center}
+.j-go label{flex-direction:row;align-items:center;gap:8px;font:500 22px/1 Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--muted)}
+.j-go input{width:72px;padding:2px 6px;border:0;border-bottom:1.5px solid rgba(74,66,58,.5);border-radius:0;background:transparent;font:600 22px/1.2 Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--ink);text-align:center}
+.j-go button{border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 12px;font:700 13px/1 var(--body);color:var(--forest);cursor:pointer}
+/* turning a page: the old page swings away, the next one swings in */
+.j-posts.j-out-back{animation:jOutBack .23s ease-in forwards}
+.j-posts.j-out-fwd{animation:jOutFwd .23s ease-in forwards}
+.j-posts.j-in-back{animation:jInBack .35s ease-out}
+.j-posts.j-in-fwd{animation:jInFwd .35s ease-out}
+@keyframes jOutBack{to{opacity:0;transform:perspective(1600px) translateX(60px) rotateY(-28deg)}}
+@keyframes jOutFwd{to{opacity:0;transform:perspective(1600px) translateX(-60px) rotateY(28deg)}}
+@keyframes jInBack{from{opacity:0;transform:perspective(1600px) translateX(-60px) rotateY(28deg)}}
+@keyframes jInFwd{from{opacity:0;transform:perspective(1600px) translateX(60px) rotateY(-28deg)}}

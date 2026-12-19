@@ -244,7 +244,7 @@ async function viewMe(params){
     else { $("#p-adjbox").hidden = true; drawView(); } };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
-  if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true,
+  if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true, paged: 2,
     names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
     end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."});
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
@@ -503,18 +503,44 @@ function mountJournal(box, opt){
     inp.disabled = false; if (error) return toast(error.message);
     inp.value = ""; f.closest(".post").querySelector(".c-list").insertAdjacentHTML("beforeend", commentLi(data)); resnap(); });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
+  const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) q.d1 = since; return inat("/observations", q); };
+  const addObs = async obs => {   // write entries onto the page, then fill in descriptions, good eyes and comments
+    posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
+    obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintDesc(el); });
+    snap();
+    if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
+      (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
+      obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); });
+      loadComments(obs.map(o => o.id)); loadNotes(obs); } };
+  // A paged journal (your profile): a few entries per page, numbered like a real notebook (page 1 = your first sightings, the
+  // last page = the latest). It opens on the last page; flip back for older ones, or jump straight to a page number.
+  if (opt.paged) { const per = opt.paged; let pages = 0, cur = 0, busyP = false;
+    posts.insertAdjacentHTML("afterend", `<nav class="j-pager" hidden aria-label="Journal pages"><button type="button" class="j-turn" data-d="-1">‹ Flip back</button>
+      <span class="j-pno">Page <b></b> of <span></span></span><button type="button" class="j-turn" data-d="1">Flip forward ›</button>
+      <form class="j-go"><label>Go to page <input type="number" min="1" inputmode="numeric" aria-label="Page number"></label><button type="submit">Go</button></form></nav>`);
+    const pager = box.querySelector(".j-pager"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const paint = () => { pager.hidden = pages < 1; pager.querySelector(".j-pno b").textContent = cur; pager.querySelector(".j-pno span").textContent = pages;
+      pager.querySelector('[data-d="-1"]').disabled = cur <= 1; pager.querySelector('[data-d="1"]').disabled = cur >= pages;
+      const inp = pager.querySelector("input"); inp.max = pages; inp.placeholder = cur; };
+    const show = async (p, dir) => { p = Math.max(1, Math.min(pages || 1, Math.round(p))); if (busyP || (p === cur && pages)) return; busyP = true;
+      try { if (!still && cur) { posts.className = "j-posts j-out" + (dir < 0 ? "-back" : "-fwd"); await sleep(230); }
+        const d = await fetchObs(per, pages ? pages - p + 1 : 1);
+        if (!pages) { pages = Math.ceil(Math.min(d.total_results || 0, 10000) / per); p = Math.max(1, pages); }   // the newest sightings are the last page
+        posts.innerHTML = ""; cur = p; await addObs((d.results || []).slice().reverse());   // oldest at the top of the page, like writing it down
+        if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => posts.className = "j-posts", 400); } else posts.className = "j-posts";
+        endEl.innerHTML = pages ? "" : opt.end(0); paint(); resnap();
+        if (dir && box.getBoundingClientRect().top < 0) box.scrollIntoView({behavior: still ? "auto" : "smooth", block: "start"});
+      } catch(e) { posts.className = "j-posts"; endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span>`; }
+      busyP = false; };
+    pager.addEventListener("click", e => { const b = e.target.closest(".j-turn"); if (b && !b.disabled) show(cur + +b.dataset.d, +b.dataset.d); });
+    pager.querySelector(".j-go").addEventListener("submit", e => { e.preventDefault(); const inp = pager.querySelector("input"), p = +inp.value; inp.value = ""; if (p) show(p, p < cur ? -1 : 1); });
+    show(1, 0);
+    return {resnap}; }
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
-    try { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: 20, page}; if (since) q.d1 = since;
-      const d = await inat("/observations", q);
+    try { const d = await fetchObs(20, page);
       total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
-      posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
-      obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintDesc(el); });
-      snap();
-      if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
-        (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
-        obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); });
-        loadComments(obs.map(o => o.id)); loadNotes(obs); }
+      await addObs(obs);
       if (!obs.length) total = seen;
       endEl.innerHTML = seen < total ? "" : opt.end(seen);
     } catch(e) { endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button">Try Again</button>`; const b = endEl.querySelector("button"); if (b) b.onclick = () => { endEl.textContent = "Loading…"; more(); }; }
