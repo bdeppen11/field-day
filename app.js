@@ -176,58 +176,30 @@ function viewLogin(params){
 }
 
 // a person's photo: the one they added to kwero, else their iNaturalist photo, else their initial
-// ---- Profile photo shapes: chunky animal and plant silhouettes the photo is cropped to (a 100x100 drawing used as a mask) ----
-// Each is mostly one big solid body, so a face or a photo still reads inside it; small features (ears, beaks, fins) just say what it is.
-const AVATAR_SHAPES = (() => {
-  const E = (cx, cy, rx, ry, r = 0) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${r ? ` transform="rotate(${r} ${cx} ${cy})"` : ""}/>`;
-  const C = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`;
-  const P = pts => `<polygon points="${pts}"/>`;
-  const D = d => `<path d="${d}"/>`;
-  const S = (d, w) => `<path d="${d}" fill="none" stroke="#000" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
-  const R = (x, y, w, h, rx) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
-  const ring = (cx, cy, n, r1, r2, a0 = 0, from = 0, to = 360) => {   // a spiky or wavy outline
-    const pts = []; for (let i = 0; i <= n; i++) { const a = (from + (to - from) * i / n + a0) * Math.PI / 180, r = i % 2 ? r2 : r1;
-      pts.push((cx + Math.sin(a) * r).toFixed(1) + "," + (cy - Math.cos(a) * r).toFixed(1)); } return pts.join(" "); };
-  const petals = (n, R0, r, cy = 50) => Array.from({length: n}, (_, i) => { const a = i / n * Math.PI * 2; return C((50 + Math.sin(a) * R0).toFixed(1), (cy - Math.cos(a) * R0).toFixed(1), r); }).join("");
-  const S0 = {
-    circle:   ["Circle", C(50, 50, 48)],
-    owl:      ["Owl", E(50, 57, 40, 41) + P("12,30 18,3 40,20") + P("88,30 82,3 60,20")],
-    fox:      ["Fox", D("M6 6 L38 28 L62 28 L94 6 L88 50 Q80 78 50 96 Q20 78 12 50 Z")],
-    bear:     ["Bear", C(50, 56, 40) + C(18, 20, 15) + C(82, 20, 15)],
-    rabbit:   ["Rabbit", C(50, 66, 33) + E(34, 28, 12, 27, -12) + E(66, 28, 12, 27, 12)],
-    frog:     ["Frog", E(50, 62, 46, 33) + C(25, 30, 16) + C(75, 30, 16)],
-    turtle:   ["Turtle", E(50, 52, 35, 32) + E(50, 13, 11, 12) + E(17, 27, 10, 8, -40) + E(83, 27, 10, 8, 40) + E(19, 79, 10, 8, 40) + E(81, 79, 10, 8, -40) + P("44,82 56,82 50,97")],
-    fish:     ["Fish", E(42, 50, 38, 31) + P("68,50 98,18 92,50 98,82") + P("30,22 48,8 58,24")],
-    whale:    ["Whale", E(44, 60, 42, 30) + D("M74 50 Q86 40 84 22 L98 10 Q96 26 98 40 L88 32 Q90 52 80 66 Z")],
-    songbird: ["Songbird", E(46, 60, 36, 29, -18) + C(68, 34, 22) + P("86,28 99,34 86,42") + P("20,64 2,86 10,92 32,76")],
-    duck:     ["Duck", E(46, 68, 44, 27) + C(66, 32, 22) + E(91, 38, 9, 6)],
-    penguin:  ["Penguin", E(50, 52, 31, 44) + E(20, 58, 9, 24, 18) + E(80, 58, 9, 24, -18) + E(38, 95, 11, 5) + E(62, 95, 11, 5)],
-    butterfly:["Butterfly", E(28, 33, 25, 28, -22) + E(72, 33, 25, 28, 22) + E(31, 72, 19, 22, 20) + E(69, 72, 19, 22, -20) + E(50, 52, 7, 38)],
-    ladybug:  ["Ladybug", C(50, 57, 41) + E(50, 15, 19, 12)],
-    bee:      ["Bee", E(50, 62, 34, 32) + E(28, 26, 15, 21, -28) + E(72, 26, 15, 21, 28) + P("42,90 58,90 50,99")],
-    snail:    ["Snail", C(58, 44, 36) + D("M2 90 Q6 70 28 70 L86 70 Q98 72 99 90 Z") + S("M16 72 L10 50 M24 70 L24 50", 6)],
-    hedgehog: ["Hedgehog", P(ring(50, 60, 26, 46, 34, 0, -100, 100)) + E(50, 70, 44, 26) + E(88, 72, 11, 9)],
-    mouse:    ["Mouse", E(56, 66, 38, 26) + C(38, 26, 16) + P("2,72 24,54 26,84") + S("M90 70 Q100 52 88 40", 6)],
-    deer:     ["Deer", E(50, 62, 24, 34) + E(20, 44, 16, 9, -28) + E(80, 44, 16, 9, 28) + S("M38 30 L28 6 M31 16 L18 12 M62 30 L72 6 M69 16 L82 12", 9)],
-    elephant: ["Elephant", C(50, 42, 28) + E(17, 44, 17, 26) + E(83, 44, 17, 26) + S("M50 58 Q50 86 62 92", 16)],
-    octopus:  ["Octopus", E(50, 38, 36, 34) + S("M22 58 Q12 80 20 94 M38 64 Q34 84 40 96 M62 64 Q66 84 60 96 M78 58 Q88 80 80 94", 12)],
-    crab:     ["Crab", E(50, 62, 34, 24) + C(14, 26, 13) + C(86, 26, 13) + S("M28 52 L16 34 M72 52 L84 34 M22 70 L6 80 M78 70 L94 80 M28 80 L16 94 M72 80 L84 94", 8)],
-    bat:      ["Bat", D("M50 26 Q62 20 70 30 Q84 18 99 22 Q94 44 98 66 Q86 58 78 68 Q70 58 60 72 L50 82 L40 72 Q30 58 22 68 Q14 58 2 66 Q6 44 1 22 Q16 18 30 30 Q38 20 50 26 Z") + P("38,30 40,14 48,26") + P("62,30 60,14 52,26")],
-    squirrel: ["Squirrel", E(68, 36, 26, 32, 18) + E(42, 68, 26, 26) + C(34, 34, 16) + P("30,20 34,6 42,22")],
-    scallop:  ["Scallop", P("50,96 " + ring(50, 58, 14, 46, 40, 0, -78, 78)) + R(32, 84, 36, 14, 4)],
-    mushroom: ["Mushroom", D("M4 52 Q6 6 50 6 Q94 6 96 52 Z") + R(34, 46, 32, 50, 12)],
-    oakleaf:  ["Oak Leaf", C(50, 26, 20) + C(28, 40, 16) + C(72, 40, 16) + C(32, 62, 17) + C(68, 62, 17) + C(50, 72, 20) + E(50, 48, 22, 30) + S("M50 86 L50 99", 7)],
-    mapleleaf:["Maple Leaf", P("50,2 60,24 72,16 70,40 94,30 86,52 98,58 74,72 78,84 54,78 54,99 46,99 46,78 22,84 26,72 2,58 14,52 6,30 30,40 28,16 40,24") + C(50, 54, 22)],
-    acorn:    ["Acorn", E(50, 64, 31, 34) + D("M10 38 Q14 14 50 14 Q86 14 90 38 Z") + R(45, 2, 10, 16, 4)],
-    pine:     ["Pine Tree", P("50,2 80,36 66,36 88,64 70,64 96,88 4,88 30,64 12,64 34,36 20,36") + R(41, 84, 18, 15, 3)],
-    cactus:   ["Cactus", R(35, 6, 30, 94, 15) + S("M24 66 L18 66 Q12 66 12 58 L12 34 M76 54 L82 54 Q88 54 88 46 L88 24", 16) + R(20, 56, 22, 16, 6) + R(58, 44, 22, 16, 6)],
-    tulip:    ["Tulip", D("M18 14 L34 26 L50 8 L66 26 L82 14 Q90 56 50 66 Q10 56 18 14 Z") + S("M50 62 L50 98", 9) + E(66, 84, 16, 7, -35)],
-    clover:   ["Clover", C(32, 34, 23) + C(68, 34, 23) + C(50, 64, 23) + S("M54 80 Q60 92 72 98", 8)],
-    daisy:    ["Daisy", petals(10, 32, 16) + C(50, 50, 30)],
-  };
-  return S0;
-})();
-const shapeMask = k => "url('data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${AVATAR_SHAPES[k][1]}</svg>`).replace(/'/g, "%27") + "')";
+// ---- Profile photo shapes: real organism silhouettes from PhyloPic (the same drawings as the field art on the tree) ----
+// The photo is cut to the silhouette with a CSS mask. Picked for big, solid bodies so a photo still reads inside them.
+// [label, PhyloPic image id, credit (only for CC BY drawings; the rest are public domain)]
+const AVATAR_SHAPES = {
+  circle: ["Circle"],
+  owl: ["Owl", "54236b89-b197-4918-b9c8-92f576505c4f"], kestrel: ["Kestrel", "5294c8e0-8d86-4d76-859f-49a74dfe629a"], robin: ["Robin", "7be55586-e993-4eb3-88a0-9ec7a2ba0c7d"],
+  cardinal: ["Cardinal", "c0b1a522-8d0d-4dbb-86f7-93072a19d69d"], bluejay: ["Blue Jay", "a88fd916-4a0f-49f9-a418-fc47da7fd66a"], duck: ["Mallard", "d20848dc-7587-4a4e-8abd-3cc69c7a0f23"],
+  penguin: ["Penguin", "f2e02022-2700-484d-a66d-b2a900030371"],
+  fox: ["Fox", "a1116e25-7b50-4666-bef5-de18b6e2778c"], coyote: ["Coyote", "5a0398e3-a455-4ca6-ba86-cf3f1b25977a"], bear: ["Bear", "c7fbe213-1eac-4f81-80d0-674c3bd2d6b0"],
+  bobcat: ["Bobcat", "ab6cfd4f-aef7-40fa-b5a5-1b79b7d112aa"], raccoon: ["Raccoon", "52193065-f85e-4e4d-a677-11d08aed8c2e"], squirrel: ["Squirrel", "d02f50ba-af71-4997-860a-ff11e8d1cbcc"],
+  rabbit: ["Rabbit", "1e15411c-5394-4a9d-a209-76c8ac0c331d"], mouse: ["Mouse", "dd0a795e-4be3-4f99-a084-2427c1319d31"], hedgehog: ["Hedgehog", "049203c6-9bcd-4345-a47f-19eb2cce2792"],
+  deer: ["Deer", "5294755c-e43a-45b9-84c7-2a7069b6de1d"], moose: ["Moose", "1a20a65d-1342-4833-a9dd-1611b9fb383c"], bison: ["Bison", "dbf2f035-6c04-4c4f-a9aa-f01a1e35ea9c"],
+  elephant: ["Elephant", "2a070808-0874-409d-81c0-d0c1995e54bb"], koala: ["Koala", "0904270e-b105-46e0-b81f-c4911d47d467"], bat: ["Fruit Bat", "940f9ad9-9993-4981-8590-d601595a0a12"],
+  otter: ["Otter", "d3882718-65d6-43ce-9a25-90d1c583f2fc"],
+  turtle: ["Sea Turtle", "09e1c81c-459f-4b44-b475-546380fa1998"], frog: ["Frog", "6440f20b-da7b-4caf-bafb-60861e46af63"], salamander: ["Axolotl", "99c89d19-488d-496a-9fb9-cf4f76da7297"],
+  chameleon: ["Chameleon", "afd50683-ae9f-456e-86cb-2a0a109f97f3"], sunfish: ["Sunfish", "986a42ec-51f6-4c0e-9e62-2fcbad2657c3"], seahorse: ["Seahorse", "07f0b41f-b065-4083-a941-76fe202653d7"],
+  octopus: ["Octopus", "f400b519-3564-4183-b4bd-c3b922cc7c5e"], crab: ["Blue Crab", "7197c71a-0653-4e82-bcbb-b156c150826a"], starfish: ["Starfish", "a409939b-2260-40c6-a4b7-1f527dd27fed"],
+  scallop: ["Scallop", "3f29d01d-6e0a-427f-94ff-d49bf529f04f"], snail: ["Snail", "d8f236a7-e36b-4313-9162-8f2dead31a8a"],
+  butterfly: ["Monarch", "e6705593-91ba-4b6e-9dfd-515005e35fc6"], bumblebee: ["Bumblebee", "2bd1e8b6-d616-4c50-a352-7a6e61271c61"],
+  ladybug: ["Ladybug", "984448b7-2ada-4e49-aaf1-3dcb7b056532", "Melissa Broussard"], beetle: ["Stag Beetle", "883c41b1-19de-4cc5-9a56-d70894b18ba5", "Maxime Dahirel"],
+  mushroom: ["Mushroom", "c511abe7-208f-4d69-b18b-9f7aa521abed"], oak: ["Oak", "32072712-0b24-4847-a552-ef8057ec05ec"], maple: ["Maple", "6f9b61fd-3856-4c7d-b591-96c61b638db6"],
+  pine: ["Pine", "9872213f-fefd-4946-b80e-3dbb6cd1793d"],
+};
+const shapeMask = k => `url('${silSrc("https://images.phylopic.org/images/" + AVATAR_SHAPES[k][1] + "/vector.svg")}')`;
 const shapeOf = k => k && k !== "circle" && AVATAR_SHAPES[k] ? k : null;
 // a person's photo (theirs on kwero, else their iNaturalist one, else their initial), cut to the animal or plant shape they picked
 const avatarHTML = (url, name, cls = "avatar", shape) => { const k = shapeOf(shape), m = k ? ` style="--m:${shapeMask(k)}"` : "", c = cls + (k ? " shaped" : "");
@@ -266,7 +238,7 @@ async function viewMe(params){
             <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
           </div>
         </div>
-        <div class="me-shapes" id="p-shapes" hidden><div class="me-shapes-h"><b>Pick your shape</b><span class="hint">Your photo is cut to it everywhere it shows.</span></div><div class="me-shape-grid" role="radiogroup" aria-label="Photo shape"></div></div>
+        <div class="me-shapes" id="p-shapes" hidden><div class="me-shapes-h"><b>Pick your shape</b><span class="hint">Your photo is cut to it everywhere it shows.</span></div><p class="hint me-credit">Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a>: public domain, except Ladybug by Melissa Broussard and Stag Beetle by Maxime Dahirel (CC BY).</p><div class="me-shape-grid" role="radiogroup" aria-label="Photo shape"></div></div>
         <div class="err" id="p-err" hidden></div>
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><span class="muted" id="p-status"></span></div>
       </form>
