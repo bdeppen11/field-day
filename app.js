@@ -381,7 +381,7 @@ function mountJournal(box, opt){
         if (side && side.getBoundingClientRect().top > r.top + 20) {   // stacked (phone): the details start under the photo, so land them on a line
           const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
           f.style.marginBottom = up(b) + "px"; } }
-      if (body) { body.style.marginBottom = "0px"; body.style.marginBottom = up(body.getBoundingClientRect().bottom - o0) + "px"; }
+      if (body) { body.style.paddingBottom = "0px"; body.style.paddingBottom = up(body.getBoundingClientRect().bottom - o0) + "px"; }   // padding, not margin (a margin would leak out of the entry)
       el.style.paddingBottom = "0px"; const eb = el.getBoundingClientRect().bottom - o0; el.style.paddingBottom = up(eb) + "px"; }); };
   let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };
   window.addEventListener("resize", resnap); if (document.fonts) document.fonts.ready.then(resnap);
