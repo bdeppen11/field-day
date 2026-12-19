@@ -46,8 +46,8 @@ function renderNav(){
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
     + tab(session ? "#/feed" : "#/login?next=feed", "Feed", at("#/feed", "#/stream", "#/friends"))
-    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
-               : tab("#/login", "Sign in", at("#/login")));
+    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? `<img alt="" src="${esc(profile.avatar_url)}">` : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
+               : tab("#/login", "Sign In", at("#/login")));
 }
 function requireAuth(next){
   if (session) return true;
@@ -114,19 +114,19 @@ function score(fmt, players){
 
 // ---------- Views ----------
 function viewSetup(){
-  view.innerHTML = `<div class="card"><h2>Almost there</h2><p>kwero isn't connected to its database yet. Add the Supabase project URL and publishable key to <code>config.js</code>.</p></div>`;
+  view.innerHTML = `<div class="card"><h2>Almost There</h2><p>kwero isn't connected to its database yet. Add the Supabase project URL and publishable key to <code>config.js</code>.</p></div>`;
 }
 
 function viewHome(){
   view.innerHTML = `
   <section class="hero">
     <div class="eyebrow">Friendly competition, outdoors</div>
-    <h1>Make nature a game with your friends.</h1>
+    <h1>Make Nature a Game With Your Friends.</h1>
     <p>kwero (from Latin <i>quaero</i>, “I seek”) turns your iNaturalist sightings into leagues. Pick what counts (all birds, just warblers, fish, mushrooms, anything) and a date range, invite your group chat, and watch the leaderboard update as everyone gets outside.</p>
-    <div class="row-wrap"><a class="btn primary" href="${session ? "#/new" : "#/login?next=new"}">Start a league</a><a class="btn" href="#/explore">Browse public leagues</a></div>
+    <div class="row-wrap"><a class="btn primary" href="${session ? "#/new" : "#/login?next=new"}">Start a League</a><a class="btn" href="#/explore">Browse Public Leagues</a></div>
   </section>
   <section class="card">
-    <h2>How it works</h2>
+    <h2>How It Works</h2>
     <ol class="steps">
       <li><b>Log sightings in iNaturalist</b> like you normally would: snap a photo, upload it.</li>
       <li><b>Link your iNaturalist username</b> to your kwero account. No extra logging.</li>
@@ -138,7 +138,7 @@ function viewHome(){
     ${Object.values(FORMATS).map(f=>`<div class="feature"><h3>${f.label}</h3><p>${f.blurb}</p></div>`).join("")}
   </section>
   <section class="card">
-    <h2>What can count</h2>
+    <h2>What Can Count</h2>
     <p class="muted" style="margin:0">Anything in iNaturalist's tree of life. Mix and match groups, leave some out, and limit to a place.</p>
     <div class="row-wrap">${["All birds","Warblers","Owls + hawks","Fish","Oaks","Mushrooms","Butterflies","Birds, minus gulls","Anything in Massachusetts"].map(x=>`<span class="chip">${x}</span>`).join("")}</div>
   </section>`;
@@ -150,12 +150,12 @@ function viewLogin(params){
   let mode = "signin";
   const draw = () => {
     view.innerHTML = `<div class="card" style="max-width:440px;width:100%;margin:24px auto 0">
-      <h2>${mode==="signin" ? "Sign in" : "Create your account"}</h2>
+      <h2>${mode==="signin" ? "Sign In" : "Create Your Account"}</h2>
       <form id="authForm">
         <label for="a-email">Email<input id="a-email" type="email" autocomplete="email" required></label>
         <label for="a-pass">Password<input id="a-pass" type="password" minlength="6" autocomplete="${mode==="signin"?"current-password":"new-password"}" required></label>
         <div class="err" id="a-err" hidden></div>
-        <button class="btn primary" type="submit">${mode==="signin" ? "Sign in" : "Create account"}</button>
+        <button class="btn primary" type="submit">${mode==="signin" ? "Sign In" : "Create Account"}</button>
       </form>
       <p class="muted" style="margin:0">${mode==="signin" ? "New here?" : "Already have an account?"} <a href="#" id="a-switch">${mode==="signin" ? "Create an account" : "Sign in"}</a></p>
     </div>`;
@@ -175,51 +175,84 @@ function viewLogin(params){
   draw();
 }
 
+// a person's photo: the one they added to kwero, else their iNaturalist photo, else their initial
+const avatarHTML = (url, name, cls = "avatar") => url ? `<img class="${cls}" alt="" src="${esc(url)}">` : `<span class="${cls}">${esc(((name || "?").trim()[0] || "?").toUpperCase())}</span>`;
+// shrink a chosen picture to a 400x400 square JPEG (centre crop)
+async function squareJpeg(file, S = 400){
+  const url = URL.createObjectURL(file); try { const im = await loadImg(url, false), m = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement("canvas"); c.width = c.height = S;
+    c.getContext("2d").drawImage(im, (im.naturalWidth - m) / 2, (im.naturalHeight - m) / 2, m, m, 0, 0, S, S);
+    return await new Promise(ok => c.toBlob(ok, "image/jpeg", .88)); } finally { URL.revokeObjectURL(url); }
+}
+const isActive = L => !L.d2 || L.d2 >= today();
+async function myLeagues(){
+  const { data: rows, error } = await sb.from("league_members").select("league:leagues(*)").eq("user_id", session.user.id);
+  if (error) throw error;
+  return (rows || []).map(r => r.league).filter(Boolean).sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
 async function viewMe(params){
   if (!requireAuth("me")) return;
   const next = params.get("next");
+  let photo = profile?.avatar_url || null;
   view.innerHTML = `<div class="card">
-      <div class="row-wrap" style="justify-content:space-between"><h2>Your profile</h2><button class="btn small" id="signout" type="button">Sign out</button></div>
+      <div class="row-wrap" style="justify-content:space-between"><h2>Your Profile</h2><button class="btn small" id="signout" type="button">Sign Out</button></div>
       <form id="pForm">
-        <div class="two">
-          <label for="p-name">Display name<input id="p-name" maxlength="40" required value="${esc(profile?.display_name)}"></label>
-          <label for="p-inat">iNaturalist username <span class="hint">From your iNaturalist profile link</span><input id="p-inat" autocomplete="off" value="${esc(profile?.inat_login || "")}" placeholder="e.g. birdnerd22"></label>
+        <div class="me-top">
+          <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
+            <label class="btn small me-up" for="p-file">${photo ? "Change Photo" : "Add Photo"}<input id="p-file" type="file" accept="image/*" hidden></label>
+            <button class="btn small" type="button" id="p-rm"${photo ? "" : " hidden"}>Remove</button></div>
+          <div class="me-fields">
+            <div class="two">
+              <label for="p-name">Display name<input id="p-name" maxlength="40" required value="${esc(profile?.display_name)}"></label>
+              <label for="p-inat">iNaturalist username <span class="hint">From your iNaturalist profile link</span><input id="p-inat" autocomplete="off" value="${esc(profile?.inat_login || "")}" placeholder="e.g. birdnerd22"></label>
+            </div>
+            <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
+          </div>
         </div>
         <div class="err" id="p-err" hidden></div>
-        <div class="row-wrap"><button class="btn primary" type="submit">Save profile</button><span class="muted" id="p-status"></span></div>
+        <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><span class="muted" id="p-status"></span></div>
       </form>
     </div>
-    <section class="list" id="mine"><h2>Your active leagues</h2><div class="empty">Loading…</div></section>
-    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Your journal</h2><p class="muted" style="margin:0">Every sighting of yours with a photo. Your iNaturalist description shows by default; tap <b>Add a description</b> or <b>Edit description</b> to write your own.</p></section>
-    <section class="feed-col journal" id="me-journal"></section>` : ""}`;
+    <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
+    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
   if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true,
-    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true}]]),
+    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
     end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."});
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   $("#signout").onclick = async () => { await sb.auth.signOut(); session = null; profile = null; location.hash = "#/"; };
+  // your photo: saved straight away (avatars/<your id>.jpg), so it shows on your tree page and next to your posts
+  const setPhoto = async url => { const { error } = await sb.from("profiles").update({avatar_url: url}).eq("id", session.user.id); if (error) throw error;
+    photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av");
+    $(".me-up").firstChild.textContent = photo ? "Change Photo" : "Add Photo"; $("#p-rm").hidden = !photo; };
+  $("#p-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; $("#p-status").textContent = "Saving photo…";
+    try { const blob = await squareJpeg(f), path = session.user.id + ".jpg";
+      const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"}); if (error) throw error;
+      await setPhoto(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now()); $("#p-status").textContent = "Photo saved."; }
+    catch(x) { $("#p-status").textContent = ""; const err = $("#p-err"); err.textContent = "Couldn't save your photo: " + errMsg(x); err.hidden = false; } };
+  $("#p-rm").onclick = async () => { try { await sb.storage.from("avatars").remove([session.user.id + ".jpg"]); await setPhoto(null); $("#p-status").textContent = "Photo removed."; }
+    catch(x) { const err = $("#p-err"); err.textContent = errMsg(x); err.hidden = false; } };
   $("#pForm").onsubmit = async e => {
     e.preventDefault();
     const err = $("#p-err"); err.hidden = true;
-    const name = $("#p-name").value.trim(), login = $("#p-inat").value.trim().replace(/^@/,"");
+    const name = $("#p-name").value.trim(), login = $("#p-inat").value.trim().replace(/^@/,""), bio = $("#p-bio").value.trim();
     let canonical = null;
     if (login) {
       $("#p-status").textContent = "Checking iNaturalist…";
       try { const u = await findInatUser(login); if (!u) { err.textContent = `No iNaturalist user named "${login}".`; err.hidden = false; $("#p-status").textContent=""; return; } canonical = u.login; }
       catch(x){ err.textContent = "Couldn't reach iNaturalist. Try again in a moment."; err.hidden = false; return; }
     }
-    const { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical}).eq("id", session.user.id);
+    let { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null}).eq("id", session.user.id);
+    if (error && /bio/.test(error.message)) ({ error } = await sb.from("profiles").update({display_name:name, inat_login:canonical}).eq("id", session.user.id));   // (before profile_extras.sql has been run)
     if (error) { err.textContent = error.message; err.hidden = false; return; }
-    await loadProfile(); $("#p-status").textContent = "Saved.";
+    await loadProfile(); renderNav(); $("#p-status").textContent = "Saved.";
     if (next) location.hash = "#/" + next;
   };
-  const { data: rows, error } = await sb.from("league_members").select("league:leagues(*)").eq("user_id", session.user.id);
-  const box = $("#mine");
-  if (!box) return;
-  if (error) { box.innerHTML = `<h2>Your active leagues</h2><div class="err">${esc(error.message)}</div>`; return; }
-  const all = (rows||[]).map(r=>r.league).filter(Boolean), leagues = all.filter(l => !l.d2 || l.d2 >= today()).sort((a,b)=>b.created_at.localeCompare(a.created_at));   // still running
-  box.innerHTML = `<h2>Your active leagues</h2>` + (leagues.length ? leagues.map(l => leagueItem(l)).join("")
-    : `<div class="empty">${all.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`)
-    + (all.length > leagues.length ? `<a class="hint" href="#/leagues">All your leagues (${all.length}) →</a>` : "");
+  const box = $("#mine"); let leagues;
+  try { leagues = await myLeagues(); } catch(x) { if (box) box.querySelector(".empty").outerHTML = `<div class="err">${esc(errMsg(x))}</div>`; return; }
+  if (!box || !document.body.contains(box)) return;
+  const act = leagues.filter(isActive);
+  box.querySelector(".empty").outerHTML = act.length ? act.map(l => leagueItem(l)).join("")
+    : `<div class="empty">${leagues.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
 }
 
 function whatCounts(L){
@@ -230,17 +263,18 @@ function whatCounts(L){
 function dateText(L){ return L.format==="bigday" ? fmtDate(L.d1) : `${fmtDate(L.d1)} – ${fmtDate(L.d2)}`; }
 // ---------- Leagues tab: your leagues, start one, browse public ones ----------
 // switch between your own leagues and the public ones
-const leagueTabs = on => session ? `<div class="tabs" role="tablist"><a class="tab" href="#/leagues" role="tab" aria-pressed="${on === "mine"}">Your leagues</a><a class="tab" href="#/explore" role="tab" aria-pressed="${on === "public"}">Public leagues</a></div>` : "";
-async function viewLeagues(){
-  view.innerHTML = `<section class="lhead">${leagueTabs("mine")}<h1>Your leagues</h1>
-      <div class="row-wrap"><a class="btn primary" href="#/new">Start a league</a></div></section>
+const leagueTabs = on => session ? `<div class="tabs" role="tablist"><a class="tab" href="#/leagues" role="tab" aria-pressed="${on === "mine"}">Your Leagues</a><a class="tab" href="#/explore" role="tab" aria-pressed="${on === "public"}">Public Leagues</a></div>` : "";
+async function viewLeagues(past){
+  view.innerHTML = `<section class="lhead">${leagueTabs("mine")}<h1>${past ? "Past Leagues" : "Active Leagues"}</h1>
+      <div class="row-wrap"><a class="btn primary" href="#/new">Start a League</a>${past ? `<a class="btn" href="#/leagues">Active Leagues</a>` : `<a class="btn" href="#/leagues/past">Past Leagues</a>`}</div></section>
     <section class="list" id="mine"><div class="empty">Loading…</div></section>`;
-  const { data: rows, error } = await sb.from("league_members").select("league:leagues(*)").eq("user_id", session.user.id);
+  let leagues; try { leagues = await myLeagues(); } catch(e) { const b = $("#mine"); if (b) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
   const box = $("#mine"); if (!box) return;
-  if (error) { box.innerHTML = `<div class="err">${esc(error.message)}</div>`; return; }
-  const leagues = (rows||[]).map(r=>r.league).filter(Boolean).sort((a,b)=>b.created_at.localeCompare(a.created_at));
-  box.innerHTML = leagues.length ? leagues.map(l => leagueItem(l)).join("")
-    : `<div class="empty">You're not in any leagues yet. <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
+  const list = leagues.filter(l => past ? !isActive(l) : isActive(l));
+  if (past) list.sort((a, b) => String(b.d2).localeCompare(String(a.d2)));   // most recently ended first
+  box.innerHTML = list.length ? list.map(l => leagueItem(l)).join("")
+    : past ? `<div class="empty">No past leagues yet. Leagues show up here once their end date has passed.</div>`
+    : `<div class="empty">${leagues.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
 }
 
 // ---------- Tracking ----------
@@ -250,7 +284,7 @@ async function viewLeagues(){
 const likeEsc = t => String(t).replace(/[\\%_]/g, c => "\\" + c);
 async function profileByLogin(login){
   if (!login) return null;
-  const { data } = await sb.from("profiles").select("id, display_name, inat_login").ilike("inat_login", likeEsc(login)).limit(1);
+  const { data } = await sb.from("profiles").select("*").ilike("inat_login", likeEsc(login)).limit(1);
   return (data || [])[0] || null;
 }
 async function isTracking(login){
@@ -281,13 +315,13 @@ async function viewStream(){
   if (fe) { box.innerHTML = `<div class="err">${esc(fe.message)}</div>`; return; }
   (F || []).forEach(r => names.set(r.inat_login.toLowerCase(), {login: r.inat_login, name: null}));
   names.delete(me);
-  if (names.size) { const { data: P } = await sb.from("profiles").select("display_name, inat_login").in("inat_login", [...names.values()].map(p => p.login));
-    (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (n && p.display_name) n.name = p.display_name; }); }
+  if (names.size) { const { data: P } = await sb.from("profiles").select("*").in("inat_login", [...names.values()].map(p => p.login));
+    (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; }); }
   $("#s-people").textContent = names.size ? `Tracking ${names.size}` : "Tracking";
   const friendsN = names.size;
-  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true});   // your own sightings show up too
-  if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your feed is empty</h2>
-      <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find people to track</a></div></div>`; return; }
+  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
+  if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your Feed Is Empty</h2>
+      <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find People to Track</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
   mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since,
     end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Track people</a> to see theirs too.`}`
@@ -315,7 +349,7 @@ function mountJournal(box, opt){
   // the photo on the left and its details beside it (like the leaf card), with the poster's own description and the comments
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
-    const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<span class="avatar">${esc((name || "?")[0].toUpperCase())}</span>`;
+    const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name);
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
@@ -338,10 +372,10 @@ function mountJournal(box, opt){
   // the description: the poster's note on kwero if they wrote one, otherwise their iNaturalist description; they can edit it here
   const paintDesc = el => { const d = byObs.get(+el.dataset.obs), box2 = el.querySelector(".e-desc"); if (!d || !box2) return;
     const text = d.note != null ? d.note : d.inatDesc;
-    box2.innerHTML = (text ? `<p class="d-text"><span>${esc(text)}</span></p>` : "") + (d.mine ? `<button class="d-edit" type="button">${text ? "Edit description" : "Add a description"}</button>` : ""); };
+    box2.innerHTML = (text ? `<p class="d-text"><span>${esc(text)}</span></p>` : "") + (d.mine ? `<button class="d-edit" type="button">${text ? "Edit Description" : "Add a Description"}</button>` : ""); };
   const editDesc = el => { const d = byObs.get(+el.dataset.obs), b = el.querySelector(".e-desc"), text = d.note != null ? d.note : d.inatDesc;
     b.innerHTML = `<textarea class="d-in" maxlength="2000" rows="${Math.max(2, Math.min(8, Math.ceil((text.length || 1) / 38)))}" aria-label="Description">${esc(text)}</textarea>
-      <div class="d-btns"><button class="d-save" type="button">Save</button><button class="d-cancel" type="button">Cancel</button>${d.note != null && d.inatDesc ? `<button class="d-reset" type="button">Use my iNaturalist description</button>` : ""}</div>`;
+      <div class="d-btns"><button class="d-save" type="button">Save</button><button class="d-cancel" type="button">Cancel</button>${d.note != null && d.inatDesc ? `<button class="d-reset" type="button">Use My iNaturalist Description</button>` : ""}</div>`;
     const ta = b.querySelector(".d-in"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); resnap(); };
   const saveDesc = async (el, reset) => { const d = byObs.get(+el.dataset.obs), b = el.querySelector(".e-desc"), val = reset ? "" : b.querySelector(".d-in").value.trim();
     const { error } = reset || val === d.inatDesc ? await sb.from("post_notes").delete().eq("owner", meId).eq("obs_id", d.o.id)
@@ -424,7 +458,7 @@ function mountJournal(box, opt){
         loadComments(obs.map(o => o.id)); loadNotes(obs); }
       if (!obs.length) total = seen;
       endEl.innerHTML = seen < total ? "" : opt.end(seen);
-    } catch(e) { endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button">Try again</button>`; const b = endEl.querySelector("button"); if (b) b.onclick = () => { endEl.textContent = "Loading…"; more(); }; }
+    } catch(e) { endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button">Try Again</button>`; const b = endEl.querySelector("button"); if (b) b.onclick = () => { endEl.textContent = "Loading…"; more(); }; }
     busy = false;
   };
   more();
@@ -470,15 +504,15 @@ async function viewTracking(){
       leagueIds.length ? sb.from("league_members").select("profile:profiles(display_name, inat_login)").in("league_id", leagueIds) : Promise.resolve({data: []})]);
     const nm = new Map((PM.data || []).map(p => [String(p.inat_login).toLowerCase(), p.display_name]));
     const box1 = $("#t-mine"), box2 = $("#t-them"), box3 = $("#t-league"); if (!box1) return;
-    box1.innerHTML = `<h2 class="t-h">You track <span>${mine.length}</span></h2>` + (mine.length ? mine.map(l => row({login: l, name: nm.get(l.toLowerCase())}, `<button class="btn small" type="button" data-untrack>Untrack</button>`)).join("")
+    box1.innerHTML = `<h2 class="t-h">You Track <span>${mine.length}</span></h2>` + (mine.length ? mine.map(l => row({login: l, name: nm.get(l.toLowerCase())}, `<button class="btn small" type="button" data-untrack>Untrack</button>`)).join("")
       : `<div class="empty">You're not tracking anyone yet. Add someone above.</div>`);
     const trackers = (PT.data || []).filter(p => p.inat_login);
-    box2.innerHTML = `<h2 class="t-h">Your trackers <span>${trackerIds.length}</span></h2>` + (trackers.length ? trackers.map(p => row({login: p.inat_login, name: p.display_name},
-        tracked.has(p.inat_login.toLowerCase()) ? `<span class="chip">Tracking ✓</span>` : `<button class="btn small primary" type="button" data-track>Track back</button>`)).join("")
+    box2.innerHTML = `<h2 class="t-h">Your Trackers <span>${trackerIds.length}</span></h2>` + (trackers.length ? trackers.map(p => row({login: p.inat_login, name: p.display_name},
+        tracked.has(p.inat_login.toLowerCase()) ? `<span class="chip">Tracking ✓</span>` : `<button class="btn small primary" type="button" data-track>Track Back</button>`)).join("")
       : `<div class="empty">Nobody's tracking you yet. Share your tree to get some trackers.</div>`);
     const seenL = new Set(), mates = [];
     (LM.data || []).forEach(m => { const l = m.profile?.inat_login, k = String(l || "").toLowerCase(); if (!l || k === me || tracked.has(k) || seenL.has(k)) return; seenL.add(k); mates.push({login: l, name: m.profile.display_name}); });
-    box3.innerHTML = mates.length ? `<h2 class="t-h">From your leagues</h2>` + mates.map(p => row(p, `<button class="btn small primary" type="button" data-track>Track</button>`)).join("") : "";
+    box3.innerHTML = mates.length ? `<h2 class="t-h">From Your Leagues</h2>` + mates.map(p => row(p, `<button class="btn small primary" type="button" data-track>Track</button>`)).join("") : "";
     view.querySelectorAll("[data-untrack]").forEach(b => b.onclick = async () => { b.disabled = true; await untrack(b.closest("[data-login]").dataset.login); load(); });
     view.querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { b.disabled = true; const l = b.closest("[data-login]").dataset.login, { error } = await track(l);
       if (error) { toast(error.message); b.disabled = false; return; } toast("Tracking @" + l); load(); });
@@ -498,7 +532,7 @@ async function viewTracking(){
 function leagueItem(L, km){
   return `<a class="item" href="#/l/${esc(L.code)}"><div><h3>${esc(L.name)}</h3>
     <div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(dateText(L))}</div></div>
-    <span class="chip${L.visibility==="public"?"":" gold"}">${km === 0 ? "You're in this area" : km != null ? (km < 10 ? km.toFixed(1) : Math.round(km)) + " km away" : L.visibility==="public"?"Public":"Private"}</span></a>`;
+    <span class="row-wrap" style="flex:none">${!isActive(L) && km == null ? `<span class="chip ended">Ended</span>` : ""}<span class="chip${L.visibility==="public"?"":" gold"}">${km === 0 ? "You're in this area" : km != null ? (km < 10 ? km.toFixed(1) : Math.round(km)) + " km away" : L.visibility==="public"?"Public":"Private"}</span></span></a>`;
 }
 
 const haversine = (a, b) => { const R = 6371, r = x => x*Math.PI/180, dLat = r(b.lat-a.lat), dLng = r(b.lng-a.lng);
@@ -518,14 +552,14 @@ function leagueCenter(L){
   return c && c.lat != null ? c : null;
 }
 async function viewExplore(){
-  view.innerHTML = `<section class="list">${session ? leagueTabs("public") : `<div class="eyebrow">Explore</div>`}<h1 style="font-size:32px">Public leagues</h1>
+  view.innerHTML = `<section class="list">${session ? leagueTabs("public") : `<div class="eyebrow">Explore</div>`}<h1 style="font-size:32px">Public Leagues</h1>
     <div class="card" style="padding:14px;gap:10px">
       <div class="two">
         <label for="x-q">Search<input id="x-q" placeholder="League name, group or place: warblers, Boston…" autocomplete="off"></label>
         <label for="x-fmt">Format<select id="x-fmt"><option value="">Any format</option>${Object.entries(FORMATS).map(([k,f])=>`<option value="${k}">${f.label}</option>`).join("")}</select></label>
       </div>
       <div class="row-wrap">
-        <button class="btn small" id="x-near" type="button">Near me</button>
+        <button class="btn small" id="x-near" type="button">Near Me</button>
         <label style="flex-direction:row;align-items:center;gap:6px" for="x-dist">within<select id="x-dist" style="width:auto"><option value="25">25 km</option><option value="50" selected>50 km</option><option value="100">100 km</option><option value="250">250 km</option><option value="1000">1,000 km</option></select></label>
         <label class="check" for="x-any"><input type="checkbox" id="x-any" checked> Include leagues open anywhere</label>
         <span class="hint" id="x-status"></span>
@@ -549,8 +583,8 @@ async function viewExplore(){
     if (me) {
       const near = withDist.filter(x => x.km != null && x.km <= maxKm).sort((a,b) => a.km - b.km);
       const open = withDist.filter(x => !x.c);
-      html += `<h2 style="font-size:18px">Near you</h2>` + (near.length ? near.map(x => leagueItem(x.L, x.km)).join("") : `<div class="empty">No location-based leagues within ${maxKm} km.</div>`);
-      if (any) html += `<h2 style="font-size:18px">Open anywhere</h2>` + (open.length ? open.map(x => leagueItem(x.L)).join("") : `<div class="empty">None match.</div>`);
+      html += `<h2 style="font-size:18px">Near You</h2>` + (near.length ? near.map(x => leagueItem(x.L, x.km)).join("") : `<div class="empty">No location-based leagues within ${maxKm} km.</div>`);
+      if (any) html += `<h2 style="font-size:18px">Open Anywhere</h2>` + (open.length ? open.map(x => leagueItem(x.L)).join("") : `<div class="empty">None match.</div>`);
     } else {
       html = withDist.filter(x => any || x.c).map(x => leagueItem(x.L)).join("") || `<div class="empty">No leagues match your filters.</div>`;
     }
@@ -630,7 +664,7 @@ function viewNew(){
   const st = {taxa:[{id:3,name:"Birds"}], exclude:[], place:null, patch:null};
   const yr = today().slice(0,4);
   view.innerHTML = `<div class="card">
-    <div class="eyebrow">New league</div><h1 style="font-size:30px">Set up your league</h1>
+    <div class="eyebrow">New league</div><h1 style="font-size:30px">Set Up Your League</h1>
     <form id="nForm">
       <label for="n-name">League name<input id="n-name" maxlength="60" required placeholder="Weekend Warblers"></label>
       <label for="n-desc">Description <span class="hint">Optional</span><textarea id="n-desc" maxlength="280" placeholder="House rules, trash talk, prizes…"></textarea></label>
@@ -648,7 +682,7 @@ function viewNew(){
         <b>Where <span class="hint">(optional)</span></b>
         <div class="row-wrap" id="n-where"></div>
         <div class="search"><input id="n-place" placeholder="Limit to a place: Massachusetts, Middlesex County, Acadia…" autocomplete="off"><div class="results" id="n-place-r" hidden></div></div>
-        <div class="row-wrap"><button type="button" class="btn small" id="n-patch">Center on my location</button><button type="button" class="btn small" id="n-pick">Pick a spot on a map</button>
+        <div class="row-wrap"><button type="button" class="btn small" id="n-patch">Center on My Location</button><button type="button" class="btn small" id="n-pick">Pick a Spot on a Map</button>
           <label style="flex-direction:row;align-items:center;gap:6px" for="n-radius">Radius<input id="n-radius" type="number" min="0.5" max="50" step="0.5" value="5" style="width:80px"> km</label></div>
         <p class="hint" style="margin:0">A patch is one fixed circle that applies to everyone in the league.</p>
         <div id="n-map" class="map" hidden></div><p class="hint" id="n-maphint" style="margin:0" hidden>Tap the map to move the center.</p>
@@ -666,7 +700,7 @@ function viewNew(){
       <label for="n-max">Member limit <span class="hint">Leave blank for no limit</span><input id="n-max" type="number" min="2" max="10000" step="1" placeholder="No limit" style="max-width:180px"></label>
       <label for="n-pass" id="n-passw">Password <span class="hint">Optional extra lock for private leagues</span><input id="n-pass" type="text" autocomplete="off" maxlength="40"></label>
       <div class="err" id="n-err" hidden></div>
-      <button class="btn primary" type="submit">Create league</button>
+      <button class="btn primary" type="submit">Create League</button>
     </form></div>`;
   const drawChips = () => {
     $("#n-chips").innerHTML = st.taxa.map((t,i)=>`<span class="chip">${esc(t.name)}<button type="button" aria-label="Remove" data-rm="t${i}">×</button></span>`).join("")
@@ -747,11 +781,11 @@ async function viewLeague(code){
         <span class="chip">${members.length}${L.max_members ? " / " + L.max_members : ""} member${members.length===1&&!L.max_members?"":"s"}</span>
       </div>
       <div class="row-wrap">
-        ${isMember ? `<button class="btn primary" id="l-invite" type="button">Copy invite link</button>` : session
-          ? `<button class="btn primary" id="l-join" type="button">Join league</button>` : `<a class="btn primary" href="#/login?next=${encodeURIComponent("l/"+L.code)}">Sign in to join</a>`}
+        ${isMember ? `<button class="btn primary" id="l-invite" type="button">Copy Invite Link</button>` : session
+          ? `<button class="btn primary" id="l-join" type="button">Join League</button>` : `<a class="btn primary" href="#/login?next=${encodeURIComponent("l/"+L.code)}">Sign In to Join</a>`}
         <button class="btn" id="l-refresh" type="button">Refresh</button>
         ${isMember && !isOwner ? `<button class="btn danger" id="l-leave" type="button">Leave</button>` : ""}
-        ${isOwner ? `<a class="btn" href="#/l/${esc(L.code)}/edit">Edit league</a><button class="btn danger" id="l-delete" type="button">Delete league</button>` : ""}
+        ${isOwner ? `<a class="btn" href="#/l/${esc(L.code)}/edit">Edit League</a><button class="btn danger" id="l-delete" type="button">Delete League</button>` : ""}
       </div>
       ${L.patch ? `<div id="l-map" class="map" aria-label="Map of the league patch"></div><p class="hint" style="margin:0">Only sightings inside the circle (${L.patch.radius_km} km) count.</p>` : ""}
       <div id="l-confirm"></div>
@@ -759,7 +793,7 @@ async function viewLeague(code){
     <section class="board" id="board"></section>
     <section class="card" id="ledger" hidden>
       <div class="row-wrap" style="justify-content:space-between"><h2 id="ledgerTitle" style="font-size:20px"></h2>
-        <div class="tabs" id="ledgerTabs"><button class="tab" type="button" data-f="all" aria-pressed="true">All</button><button class="tab" type="button" data-f="only" aria-pressed="false">Only them</button></div></div>
+        <div class="tabs" id="ledgerTabs"><button class="tab" type="button" data-f="all" aria-pressed="true">All</button><button class="tab" type="button" data-f="only" aria-pressed="false">Only Them</button></div></div>
       <div class="species" id="species"></div>
     </section>
     <p class="muted" style="font-size:12px;text-align:center">Data from <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>. New sightings can take a few minutes to appear.</p>`;
@@ -801,7 +835,7 @@ async function viewLeague(code){
     const list = p.species.filter(s => filter==="all" || s.only).sort((a,b)=>(b.only-a.only)||(b.pts-a.pts)||a.common.localeCompare(b.common));
     $("#species").innerHTML = list.length ? list.map(s => `<a class="sp" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">
       ${s.photo?`<img src="${esc(s.photo)}" alt="" loading="lazy">`:`<div class="ph"></div>`}
-      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} obs`}</span>${s.only?`<span class="only">Only them</span>`:""}</div></a>`).join("")
+      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} obs`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
       : `<div class="empty">${filter==="only" ? "Nothing only this player has yet." : "No species yet. Time to get outside."}</div>`;
   };
   $("#ledgerTabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; filter = b.dataset.f;
@@ -822,12 +856,12 @@ async function viewEdit(code){
   view.innerHTML = `<div class="empty">Loading…</div>`;
   const { data: L } = await sb.from("leagues").select("*").eq("code", code).maybeSingle();
   if (!L || L.owner_id !== session.user.id) {
-    view.innerHTML = `<div class="card"><h2>Only the league owner can edit this league</h2><p><a href="#/l/${esc(code)}">Back to the league</a></p></div>`; return;
+    view.innerHTML = `<div class="card"><h2>Only the League Owner Can Edit This League</h2><p><a href="#/l/${esc(code)}">Back to the league</a></p></div>`; return;
   }
   const { data: mem } = await sb.from("league_members").select("user_id, profile:profiles(display_name, inat_login)").eq("league_id", L.id);
   const others = (mem||[]).filter(m => m.user_id !== L.owner_id);
   view.innerHTML = `<div class="card">
-    <div class="eyebrow">Edit league</div><h1 style="font-size:30px">${esc(L.name)}</h1>
+    <div class="eyebrow">Edit League</div><h1 style="font-size:30px">${esc(L.name)}</h1>
     <form id="eForm">
       <label for="e-name">League name<input id="e-name" maxlength="60" required value="${esc(L.name)}"></label>
       <label for="e-desc">Description<textarea id="e-desc" maxlength="280">${esc(L.description)}</textarea></label>
@@ -844,7 +878,7 @@ async function viewEdit(code){
         ${L.has_password ? `<label class="check" for="e-nopass"><input type="checkbox" id="e-nopass"> Remove the password</label>` : ""}
       </div>
       <div class="err" id="e-err" hidden></div>
-      <div class="row-wrap"><button class="btn primary" type="submit">Save changes</button><a class="btn" href="#/l/${esc(code)}">Cancel</a></div>
+      <div class="row-wrap"><button class="btn primary" type="submit">Save Changes</button><a class="btn" href="#/l/${esc(code)}">Cancel</a></div>
     </form>
     <p class="hint" style="margin:0">Format, dates, what counts and location are locked once a league starts, so the rules stay fair for everyone.</p>
   </div>
@@ -880,15 +914,15 @@ async function viewEdit(code){
 async function viewJoin(code){
   const { data } = await sb.rpc("league_by_code", {p_code:code});
   const L = data && data[0];
-  if (!L) { view.innerHTML = `<div class="card"><h2>League not found</h2><p class="muted">Check the invite link, or ask the league creator for a new one.</p></div>`; return; }
+  if (!L) { view.innerHTML = `<div class="card"><h2>League Not Found</h2><p class="muted">Check the invite link, or ask the league creator for a new one.</p></div>`; return; }
   view.innerHTML = `<div class="card" style="max-width:520px;width:100%;margin:24px auto 0">
     <div class="eyebrow">You're invited</div><h1 style="font-size:30px">${esc(L.name)}</h1>
     ${L.description?`<p class="muted" style="margin:0">${esc(L.description)}</p>`:""}
     <div class="row-wrap"><span class="chip">${esc(FORMATS[L.format]?.label)}</span><span class="chip">${esc(whatCounts(L))}</span><span class="chip">${esc(dateText(L))}</span><span class="chip">${L.member_count}${L.max_members ? " / " + L.max_members : ""} member${L.member_count==1&&!L.max_members?"":"s"}</span></div>
     ${L.max_members && L.member_count >= L.max_members ? `<p class="err" style="margin:0">This league is full.</p>` : ""}
     ${session ? `<form id="jForm">${L.has_password?`<label for="j-pass">League password<input id="j-pass" required autocomplete="off"></label>`:""}
-      <div class="err" id="j-err" hidden></div><button class="btn primary" type="submit">Join league</button></form>`
-      : `<a class="btn primary" href="#/login?next=${encodeURIComponent("l/"+code)}">Sign in to join</a>`}
+      <div class="err" id="j-err" hidden></div><button class="btn primary" type="submit">Join League</button></form>`
+      : `<a class="btn primary" href="#/login?next=${encodeURIComponent("l/"+code)}">Sign In to Join</a>`}
   </div>`;
   if ($("#jForm")) $("#jForm").onsubmit = async e => {
     e.preventDefault();
@@ -2142,7 +2176,7 @@ function openLeaf(s, from, p, color, login, research, anc){
       <dl class="lb-facts"><dt>Observed</dt><dd data-f="date">…</dd><dt>Status</dt><dd data-f="grade">…</dd><dt>Where</dt><dd data-f="place">…</dd>
         <dt>Your sightings</dt><dd>${s.n} observation${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
       <div class="lb-links"><a class="btn primary small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist</a>
-        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About this species</a></div>
+        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species</a></div>
       ${p && p.by ? `<p class="lb-credit">Photo by ${esc(p.by)}</p>` : ""}
     </div></div>`;
   document.body.appendChild(box);
@@ -2179,22 +2213,22 @@ function openLeaf(s, from, p, color, login, research, anc){
 async function viewTree(login, params){
   if (!login) {
     if (!requireAuth("tree")) return;
-    view.innerHTML = `<div class="card"><h2>Your tree of life</h2><p class="muted" style="margin:0">Link your iNaturalist username to grow your tree.</p><div><a class="btn primary" href="#/me?next=tree">Link iNaturalist</a></div></div>`;
+    view.innerHTML = `<div class="card"><h2>Your Tree of Life</h2><p class="muted" style="margin:0">Link your iNaturalist username to grow your tree.</p><div><a class="btn primary" href="#/me?next=tree">Link iNaturalist</a></div></div>`;
     return;
   }
   const research = params.get("rg") === "1";
   const mine = profile?.inat_login && profile.inat_login.toLowerCase() === login.toLowerCase();
-  view.innerHTML = `<section class="lhead"><div class="eyebrow">Tree of life</div><h1>${mine ? "Your tree" : "@" + esc(login) + "'s tree"}</h1>
+  view.innerHTML = `<section class="lhead"><div class="eyebrow">Tree of life</div><h1>${mine ? "Your Tree" : "@" + esc(login) + "'s Tree"}</h1>
     <p class="muted" id="t-status" style="margin:0">Reading sightings from iNaturalist…</p></section>`;
   let data;
   try {
     data = await lifeList(login, research, (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Reading sightings from iNaturalist… ${n} of ${total} species`; });
-    if (!data) { view.innerHTML = `<div class="card"><h2>No iNaturalist user named @${esc(login)}</h2><p class="muted" style="margin:0">Check the username on their iNaturalist profile.</p></div>`; return; }
+    if (!data) { view.innerHTML = `<div class="card"><h2>No iNaturalist User Named @${esc(login)}</h2><p class="muted" style="margin:0">Check the username on their iNaturalist profile.</p></div>`; return; }
     var details = await taxonDetails(data.species.map(s => s.id), (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Placing species on the tree… ${n} of ${total}`; });
     var photos = {};
     try { photos = await playerPhotos(login, research, data.species.map(s => s.id), n => { const st = $("#t-status"); if (st) st.textContent = `Gathering photos… ${n} species`; }); } catch(e) {}
   } catch(e) {
-    view.innerHTML = `<div class="card"><h2>Couldn't reach iNaturalist</h2><p class="err">${esc(errMsg(e))}</p><div><button class="btn" type="button" onclick="location.reload()">Try again</button></div></div>`; return;
+    view.innerHTML = `<div class="card"><h2>Couldn't Reach iNaturalist</h2><p class="err">${esc(errMsg(e))}</p><div><button class="btn" type="button" onclick="location.reload()">Try Again</button></div></div>`; return;
   }
   const u = data.user, tree = buildTree(data.species, details);
   const nodes = new Map(), counts = {kingdom:0, phylum:0, class:0, order:0, family:0}, classes = [];
@@ -2218,17 +2252,17 @@ async function viewTree(login, params){
   view.innerHTML = `
     <section class="lhead">
       <div class="eyebrow">Tree of life</div>
-      <div class="thead">${u.icon_url ? `<img class="avatar" src="${esc(u.icon_url)}" alt="">` : `<div class="avatar">${esc(u.login[0].toUpperCase())}</div>`}
-        <div><h1>${mine ? "Your tree" : "@" + esc(u.login) + "'s tree"}</h1><p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
+      <div class="thead">${avatarHTML((mine && profile?.avatar_url) || u.icon_url, u.login)}
+        <div><h1>${mine ? "Your Tree" : "@" + esc(u.login) + "'s Tree"}</h1>${mine && profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
       <div class="row-wrap" style="justify-content:space-between">
-        <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
+        <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All Verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research Grade</button></div>
         <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
-        <span class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share tree</button></span>
+        <span class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share Tree</button></span>
       </div>
     </section>
     ${tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
-        <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole tree</button></span></div>
+        <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole Tree</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div></section>` : ""}
     <section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
@@ -2271,7 +2305,9 @@ async function viewTree(login, params){
 async function friendButton(u){
   const box = $("#t-friend"); if (!box) return;
   const p = sb ? await profileByLogin(u.login) : null, h = view.querySelector(".thead h1"), sub = view.querySelector(".thead p");
-  if (p && p.display_name && h) h.innerHTML = `${esc(p.display_name)}'s tree <small class="t-at">@${esc(u.login)}</small>`;
+  if (p && p.display_name && h) h.innerHTML = `${esc(p.display_name)}'s Tree <small class="t-at">@${esc(u.login)}</small>`;
+  if (p && p.avatar_url) { const a = view.querySelector(".thead .avatar"); if (a) a.outerHTML = avatarHTML(p.avatar_url, p.display_name); }   // the photo they chose on kwero
+  if (p && p.bio && h) h.insertAdjacentHTML("afterend", `<p class="t-bio">${esc(p.bio)}</p>`);
   const counts = async () => { try { const c = await trackCounts(u.login, p && p.id);
     if (sub) { let el = view.querySelector(".t-counts"); if (!el) { el = document.createElement("p"); el.className = "t-counts"; sub.after(el); }
       el.textContent = plural(c.trackers, "tracker") + (c.tracking != null ? ` · tracking ${c.tracking.toLocaleString()}` : ""); } } catch(e) {} };
@@ -2347,14 +2383,14 @@ async function route(){
     else if (parts[0]==="login") viewLogin(params);
     else if (parts[0]==="me") await viewMe(params);
     else if (parts[0]==="explore") await viewExplore();
-    else if (parts[0]==="leagues") await (session ? viewLeagues() : viewExplore());
+    else if (parts[0]==="leagues") await (session ? viewLeagues(parts[1] === "past") : viewExplore());
     else if (parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
     else if (parts[0]==="l" && parts[1]) await viewLeague(parts[1].toLowerCase());
     else viewHome();
-  } catch(e){ view.innerHTML = `<div class="card"><h2>Something went wrong</h2><p class="err">${esc(errMsg(e))}</p></div>`; }
+  } catch(e){ view.innerHTML = `<div class="card"><h2>Something Went Wrong</h2><p class="err">${esc(errMsg(e))}</p></div>`; }
 }
 // Real league URLs (/l/CODE) exist for link previews; inside the app we use hash routes.
 { const m = location.pathname.match(/^\/l\/([a-z0-9]+)\/?$/i); if (m) history.replaceState(null, "", "/#/l/" + m[1].toLowerCase()); }
