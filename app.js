@@ -237,8 +237,10 @@ async function viewMe(params){
   const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
       <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
+        ${profile?.inat_login ? `<a class="t-counts me-counts" href="#/me/following" id="p-counts">Followers · Following</a>` : ""}
         <div><button class="btn small primary" type="button" id="p-edit">Edit</button>${profile?.inat_login ? ` <a class="btn small" href="#/tree">See your tree</a>` : ""}</div></div>`;
-    $("#p-edit").onclick = () => editMode(true); };
+    $("#p-edit").onclick = () => editMode(true);
+    if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
   const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on;
     if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
     else { $("#p-adjbox").hidden = true; drawView(); } };
@@ -365,8 +367,7 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-heart" d="M12 20.5s-7.6-4.6-9.3-9.2C1.5 8 3.4 4.6 6.8 4.3c2.1-.2 3.9 1 5.2 2.8 1.3-1.8 3.1-3 5.2-2.8 3.4.3 5.3 3.7 4.1 7-1.7 4.6-9.3 9.2-9.3 9.2Z"/></svg>`;   // the Like button's heart
 async function viewStream(){
   if (!requireAuth("feed")) return;
-  view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1>
-      <a class="btn small" href="#/feed/tracking" id="s-people">Following</a></section>
+  view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
@@ -376,15 +377,14 @@ async function viewStream(){
   names.delete(me);
   if (names.size) { const { data: P } = await sb.from("profiles").select("*").in("inat_login", [...names.values()].map(p => p.login));
     (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; }); }
-  $("#s-people").textContent = names.size ? `Following ${names.size}` : "Following";
   const friendsN = names.size;
   if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your Feed Is Empty</h2>
-      <p class="muted" style="margin:0">Follow people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find People to Follow</a></div></div>`; return; }
+      <p class="muted" style="margin:0">Follow people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/me/following">Find People to Follow</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
   mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true,
-    end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Follow people</a> to see theirs too.`}`
-      : `No sightings in the past month${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Follow people</a> to see theirs.`}`});
+    end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/me/following">Follow people</a> to see theirs too.`}`
+      : `No sightings in the past month${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/me/following">Follow people</a> to see theirs.`}`});
 }
 
 // ---- The journal: sightings as notebook entries (used by the Feed and by your Journal on your profile page) ----
@@ -574,8 +574,8 @@ function mountJournal(box, opt){
 
 // Feed › Tracking: who you track, who tracks you, and people from your leagues
 async function viewTracking(){
-  if (!requireAuth("feed/tracking")) return;
-  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/feed">← Peer Review</a><h1>Following</h1>
+  if (!requireAuth("me/following")) return;
+  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/me">← Your Profile</a><h1>Following</h1>
       <p class="muted" style="margin:0">Follow anyone by their iNaturalist username and their sightings show up in Peer Review. They don't have to follow you back.</p></section>
     <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Follow someone<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
       <button class="btn primary" type="submit">Follow</button></form><div class="err" id="f-err" hidden></div></section>
@@ -584,9 +584,9 @@ async function viewTracking(){
     <section class="list" id="t-league"></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase();
   const row = (p, btn) => `<div class="item friend" data-login="${esc(p.login)}">
-      <div class="f-who"><div class="avatar" data-av>${esc((p.name || p.login || "?")[0].toUpperCase())}</div><div><h3>${esc(p.name || p.login)}</h3>
-        <div class="meta">@${esc(p.login)} · <span data-sp>… species</span></div></div></div>
-      <div class="row-wrap"><a class="btn small" href="#/tree/${encodeURIComponent(p.login)}">Tree</a>${btn}</div></div>`;
+      <a class="f-who" href="#/tree/${encodeURIComponent(p.login)}" title="See ${esc(p.name || p.login)}'s profile"><div class="avatar" data-av>${esc((p.name || p.login || "?")[0].toUpperCase())}</div><div><h3>${esc(p.name || p.login)}</h3>
+        <div class="meta">@${esc(p.login)} · <span data-sp>… species</span></div></div></a>
+      <div class="row-wrap">${btn}</div></div>`;
   const fill = async box => { for (const el of box.querySelectorAll("[data-login]")) { const login = el.dataset.login;
       try { const u = await findInatUser(login); if (!document.body.contains(el)) return;
         if (u?.icon_url) el.querySelector("[data-av]").outerHTML = `<img class="avatar" alt="" src="${esc(u.icon_url)}">`;
@@ -2339,7 +2339,7 @@ async function viewTree(login, params){
   (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
   classes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   await loadArtRows([...data.species.map(s => s.id), ...nodes.keys()]);
-  const artMode = "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
+  const artMode = "photo", viewMode = "tree";   // always open on the tree (List is one tap away)
   // the list: a plain alphabetical register of every species (tap a name for its card)
   const groupOf = s => { const anc = details[s.id]?.anc || [];
     const a = anc.find(x => x.rank === "class") || anc.find(x => x.rank === "phylum") || anc.find(x => x.rank === "kingdom"); return a ? up1(a.common || a.name) : ""; };
@@ -2355,13 +2355,17 @@ async function viewTree(login, params){
   const shareUrl = location.origin + "/t/" + encodeURIComponent(u.login);   // /t/LOGIN: a link with a picture of the tree in its preview
   view.innerHTML = `
     <section class="lhead">
-      <div class="eyebrow">Tree of life</div>
-      <div class="thead">${avatarHTML((mine && profile?.avatar_url) || u.icon_url, u.login)}
-        <div><h1>${mine ? "Your Tree" : "@" + esc(u.login) + "'s Tree"}</h1>${mine && profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
+      ${mine ? `<div class="eyebrow">Tree of life</div>
+      <div class="thead">${avatarHTML(profile?.avatar_url || u.icon_url, u.login)}
+        <div><h1>Your Tree</h1>${profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species you've found on iNaturalist, on the tree of life.</p></div></div>`
+      : `<div class="card prof-card"><div class="me-view"><div class="me-v-photo" id="t-av">${avatarHTML(u.icon_url, u.login, "avatar me-av")}</div>
+        <div class="me-v-text"><h3 class="me-v-name" id="t-name">@${esc(u.login)}</h3><div class="me-v-at">@${esc(u.login)} on iNaturalist</div>
+          <p class="me-v-bio" id="t-bio" hidden></p><p class="t-counts" id="t-counts"></p>
+          <div class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share Tree</button></div></div></div></div>`}
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All Verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research Grade</button></div>
         <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
-        <span class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share Tree</button></span>
+        ${mine ? `<button class="btn small" id="t-share" type="button">Share Tree</button>` : ""}
       </div>
     </section>
     ${tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
@@ -2408,13 +2412,12 @@ async function viewTree(login, params){
 // On someone else's tree: their trackers count and a Track button (one-way; they don't have to track you back)
 async function friendButton(u){
   const box = $("#t-friend"); if (!box) return;
-  const p = sb ? await profileByLogin(u.login) : null, h = view.querySelector(".thead h1"), sub = view.querySelector(".thead p");
-  if (p && p.display_name && h) h.innerHTML = `${esc(p.display_name)}'s Tree <small class="t-at">@${esc(u.login)}</small>`;
-  if (p && p.avatar_url) { const a = view.querySelector(".thead .avatar"); if (a) a.outerHTML = avatarHTML(p.avatar_url, p.display_name); }   // the photo they chose on kwero
-  if (p && p.bio && h) h.insertAdjacentHTML("afterend", `<p class="t-bio">${esc(p.bio)}</p>`);
-  const counts = async () => { try { const c = await trackCounts(u.login, p && p.id);
-    if (sub) { let el = view.querySelector(".t-counts"); if (!el) { el = document.createElement("p"); el.className = "t-counts"; sub.after(el); }
-      el.textContent = plural(c.trackers, "follower") + (c.tracking != null ? ` · following ${c.tracking.toLocaleString()}` : ""); } } catch(e) {} };
+  const p = sb ? await profileByLogin(u.login) : null;
+  if (p && p.display_name && $("#t-name")) $("#t-name").textContent = p.display_name;
+  if (p && p.avatar_url && $("#t-av")) $("#t-av").innerHTML = avatarHTML(p.avatar_url, p.display_name, "avatar me-av");   // the photo they chose on kwero
+  if (p && p.bio && $("#t-bio")) { $("#t-bio").textContent = p.bio; $("#t-bio").hidden = false; }
+  const counts = async () => { try { const c = await trackCounts(u.login, p && p.id), el = $("#t-counts"); if (!el) return;
+      el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}` + (c.tracking != null ? ` · <b>${c.tracking.toLocaleString()}</b> following` : ""); } catch(e) {} };
   counts();
   if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Follow</a>`; return; }
   const draw = async () => { const on = await isTracking(u.login);
@@ -2484,7 +2487,7 @@ async function route(){
   try {
     if (!parts.length) viewHome();
     else if (parts[0]==="login") viewLogin(params);
-    else if (parts[0]==="me") await viewMe(params);
+    else if (parts[0]==="me") await (parts[1] === "following" ? viewTracking() : viewMe(params));
     else if (parts[0]==="explore") await viewExplore();
     else if (parts[0]==="leagues") await (session ? viewLeagues(parts[1] === "past") : viewExplore());
     else if (parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
