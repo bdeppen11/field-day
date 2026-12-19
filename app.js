@@ -252,7 +252,7 @@ async function viewMe(params){
       <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist${profile?.private ? " · Private profile" : ""}</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
         ${profile?.inat_login ? `<a class="t-counts me-counts" href="#/me/following" id="p-counts">Followers · Following</a>` : ""}
-        <div><button class="btn small primary" type="button" id="p-edit">Edit</button>${profile?.inat_login ? ` <a class="btn small" href="#/tree">See your tree</a>` : ""}</div></div>`;
+        <div><button class="btn small primary" type="button" id="p-edit">Edit</button></div></div>`;
     $("#p-edit").onclick = () => editMode(true);
     if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
   const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on;
