@@ -189,7 +189,12 @@ async function viewMe(params){
         <div class="row-wrap"><button class="btn primary" type="submit">Save profile</button><span class="muted" id="p-status"></span></div>
       </form>
     </div>
-    <section class="list" id="mine"><h2>Your leagues</h2><div class="empty">Loading…</div></section>`;
+    <section class="list" id="mine"><h2>Your active leagues</h2><div class="empty">Loading…</div></section>
+    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Your journal</h2><p class="muted" style="margin:0">Every sighting of yours with a photo. Your iNaturalist description shows by default; tap <b>Add a description</b> or <b>Edit description</b> to write your own.</p></section>
+    <section class="feed-col journal" id="me-journal"></section>` : ""}`;
+  if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true,
+    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true}]]),
+    end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."});
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   $("#signout").onclick = async () => { await sb.auth.signOut(); session = null; profile = null; location.hash = "#/"; };
   $("#pForm").onsubmit = async e => {
@@ -209,10 +214,12 @@ async function viewMe(params){
   };
   const { data: rows, error } = await sb.from("league_members").select("league:leagues(*)").eq("user_id", session.user.id);
   const box = $("#mine");
-  if (error) { box.innerHTML = `<h2>Your leagues</h2><div class="err">${esc(error.message)}</div>`; return; }
-  const leagues = (rows||[]).map(r=>r.league).filter(Boolean).sort((a,b)=>b.created_at.localeCompare(a.created_at));
-  box.innerHTML = `<h2>Your leagues</h2>` + (leagues.length ? leagues.map(l => leagueItem(l)).join("")
-    : `<div class="empty">You're not in any leagues yet. <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`);
+  if (!box) return;
+  if (error) { box.innerHTML = `<h2>Your active leagues</h2><div class="err">${esc(error.message)}</div>`; return; }
+  const all = (rows||[]).map(r=>r.league).filter(Boolean), leagues = all.filter(l => !l.d2 || l.d2 >= today()).sort((a,b)=>b.created_at.localeCompare(a.created_at));   // still running
+  box.innerHTML = `<h2>Your active leagues</h2>` + (leagues.length ? leagues.map(l => leagueItem(l)).join("")
+    : `<div class="empty">${all.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`)
+    + (all.length > leagues.length ? `<a class="hint" href="#/leagues">All your leagues (${all.length}) →</a>` : "");
 }
 
 function whatCounts(L){
@@ -287,8 +294,9 @@ async function viewStream(){
       : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Track people</a> to see theirs.`}`});
 }
 
-// ---- The journal: sightings as notebook entries (used by the Feed and by each player's Journal on their tree page) ----
-// opt: logins (iNat usernames), names (login → {login, name, me}), since (yyyy-mm-dd or null), end(seen) → text at the bottom.
+// ---- The journal: sightings as notebook entries (used by the Feed and by your Journal on your profile page) ----
+// opt: logins (iNat usernames), names (login → {login, name, me}), since (yyyy-mm-dd or null), end(seen) → text at the bottom,
+// editable (only on your own profile: lets you write your own description on your posts).
 const handFont = () => { if (!document.querySelector("link[data-hand]")) document.head.insertAdjacentHTML("beforeend",
   `<link rel="stylesheet" data-hand href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap">`); };
 const plainText = html => { try { return (new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent || "").replace(/\s+\n/g, "\n").trim(); } catch(e) { return String(html || ""); } };
@@ -306,14 +314,14 @@ function mountJournal(box, opt){
   const byObs = new Map();   // obs id -> {o, mine, inatDesc, note}
   // the photo on the left and its details beside it (like the leaf card), with the poster's own description and the comments
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
-    const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
+    const name = (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<span class="avatar">${esc((name || "?")[0].toUpperCase())}</span>`;
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
-    const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!who?.me;
+    const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
     return `<article class="post entry" data-obs="${o.id}">
-      <div class="e-head"><span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}
-        <a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span>${esc(name)}</span></a></div>
+      <div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>
+        <span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}</div>
       <div class="e-body">
         ${ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : ""}
         <div class="e-side">
@@ -2193,7 +2201,7 @@ async function viewTree(login, params){
   (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
   classes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   await loadArtRows([...data.species.map(s => s.id), ...nodes.keys()]);
-  const artMode = "photo", viewMode = ["list", "journal"].includes(store.get("fd.treeView")) ? store.get("fd.treeView") : "tree";
+  const artMode = "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
   // the list: a plain alphabetical register of every species (tap a name for its card)
   const groupOf = s => { const anc = details[s.id]?.anc || [];
     const a = anc.find(x => x.rank === "class") || anc.find(x => x.rank === "phylum") || anc.find(x => x.rank === "kingdom"); return a ? up1(a.common || a.name) : ""; };
@@ -2214,7 +2222,7 @@ async function viewTree(login, params){
         <div><h1>${mine ? "Your tree" : "@" + esc(u.login) + "'s tree"}</h1><p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
-        <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button><button class="tab" type="button" data-view="journal" aria-pressed="${viewMode === "journal"}">Journal</button></div>
+        <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
         <span class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share tree</button></span>
       </div>
     </section>
@@ -2222,8 +2230,7 @@ async function viewTree(login, params){
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole tree</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div></section>` : ""}
-    <section class="feed-col journal" id="t-journal"${viewMode === "journal" ? "" : " hidden"}></section>
-    <section class="card register" id="tree"${viewMode === "journal" || (viewMode === "tree" && tree.count) ? " hidden" : ""}>${tree.count ? registerHTML()
+    <section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
   const treeEl = $("#tree");
@@ -2248,15 +2255,7 @@ async function viewTree(login, params){
   if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
   $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
     $("#t-view").querySelectorAll(".tab").forEach(t => t.setAttribute("aria-pressed", t === b));
-    if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "journal" || (m === "tree" && !!$("#tv-card"));
-    $("#t-journal").hidden = m !== "journal"; if (m === "journal") openJournal(); };
-  // Journal: every sighting with a photo, as journal entries (the poster can write their own description on each)
-  let journal = null;
-  const openJournal = () => { if (journal) return journal.resnap(); const p = journalNames.get(u.login.toLowerCase());
-    journal = mountJournal($("#t-journal"), {logins: [u.login], names: journalNames, since: null,
-      end: seen => seen ? `That's every sighting with a photo${mine ? "" : ` from ${esc(p.name)}`}.` : "No sightings with photos yet."}); };
-  const journalNames = new Map([[u.login.toLowerCase(), {login: u.login, name: mine ? (profile?.display_name || u.login) : u.login, me: !!mine}]]);
-  if (viewMode === "journal") openJournal();
+    if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "tree" && !!$("#tv-card"); };
   treeEl.addEventListener("click", e => { const b = e.target.closest(".reg-row"); if (!b) return; const s = reg[+b.dataset.i];
     openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); });
   // search the list as you type (name, scientific name or group; accents ignored)

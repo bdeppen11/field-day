@@ -344,12 +344,17 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .journal .entry::after{inset:-9px -15px -14px -19px;border-width:1.1px;border-color:rgba(74,66,58,.28);transform:rotate(.3deg)}
 /* rows of writing share one handwriting "strut" (30px Caveat on a 36px line), so every baseline sits on a rule */
 .e-row,.e-head,.e-facts dt,.e-facts dd,.c-list li{display:block;font:500 30px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--ink);margin:0}
-.e-head{height:var(--g);white-space:nowrap}
+.e-head{height:var(--g);white-space:nowrap;text-align:right}
 .e-date{font-weight:700}
 .e-time{font-size:22px;line-height:1;color:var(--muted);margin-left:10px}
-.e-who{float:right;height:var(--g);display:inline-flex;align-items:center;gap:8px;color:var(--muted);text-decoration:none;font:600 14px/1 var(--body)}
-.e-who:hover span{color:var(--ink);text-decoration:underline}
-.e-who .avatar{width:26px;height:26px;font-size:12px;display:inline-grid;place-items:center}
+/* who posted it: their photo and name, front and centre at the top left of the entry */
+.e-who{float:left;height:var(--g);display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;text-align:left;max-width:55%;min-width:0}
+.e-who .avatar{width:34px;height:34px;flex:none;font:700 15px/1 var(--display);display:inline-grid;place-items:center;object-fit:cover;
+  border:2px solid #fffdf7;box-shadow:0 0 0 1.5px var(--forest),0 2px 4px rgba(40,28,15,.25)}
+.e-name{font:700 17px/1.1 var(--body);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.e-at{font:500 13px/1 var(--body);color:var(--muted);white-space:nowrap}
+.e-who:hover .e-name{color:var(--forest);text-decoration:underline;text-underline-offset:3px}
+.me-j{margin-top:10px}
 .e-body{display:block}
 .e-photo{margin:14px auto 0;position:relative;background:#fffdf7;padding:8px 8px 22px;box-shadow:0 1px 2px rgba(40,28,15,.25),0 8px 18px -10px rgba(40,28,15,.5);transform:rotate(-.7deg);width:100%}
 .journal .entry:nth-child(even) .e-photo{transform:rotate(.6deg)}
