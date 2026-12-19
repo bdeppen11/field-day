@@ -360,7 +360,7 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .e-date{font-weight:700}
 .e-time{font-size:22px;line-height:1;color:var(--muted);margin-left:10px}
 /* who posted it: their photo and name, front and centre at the top left of the entry */
-.e-who{float:left;height:var(--g);display:inline-flex;align-items:center;gap:12px;color:var(--ink);text-decoration:none;text-align:left;max-width:55%;min-width:0}
+.e-who{float:left;position:relative;z-index:3;height:var(--g);display:inline-flex;align-items:center;gap:12px;color:var(--ink);text-decoration:none;text-align:left;max-width:55%;min-width:0}
 .e-who .avatar{width:44px;height:44px;margin:-4px 0;flex:none;font:700 19px/1 var(--display);display:inline-grid;place-items:center;object-fit:cover;
   border:2px solid #fffdf7;box-shadow:0 0 0 1.5px var(--forest),0 2px 4px rgba(40,28,15,.25)}
 .e-name{font:700 20px/1.1 var(--body);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
