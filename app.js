@@ -219,6 +219,7 @@ async function viewMe(params){
               <label for="p-inat">iNaturalist username <span class="hint">From your iNaturalist profile link</span><input id="p-inat" autocomplete="off" value="${esc(profile?.inat_login || "")}" placeholder="e.g. birdnerd22"></label>
             </div>
             <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
+            <label class="check" for="p-private"><input type="checkbox" id="p-private"${profile?.private ? " checked" : ""}> Private profile <span class="hint">Only people who follow you can open your tree and list</span></label>
           </div>
         </div>
         <div class="me-adj" id="p-adjbox" hidden>
@@ -235,14 +236,14 @@ async function viewMe(params){
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
-      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
+      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist${profile?.private ? " · Private profile" : ""}</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
         ${profile?.inat_login ? `<a class="t-counts me-counts" href="#/me/following" id="p-counts">Followers · Following</a>` : ""}
         <div><button class="btn small primary" type="button" id="p-edit">Edit</button>${profile?.inat_login ? ` <a class="btn small" href="#/tree">See your tree</a>` : ""}</div></div>`;
     $("#p-edit").onclick = () => editMode(true);
     if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
   const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on;
-    if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
+    if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-private").checked = !!profile?.private; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
     else { $("#p-adjbox").hidden = true; drawView(); } };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
@@ -302,7 +303,8 @@ async function viewMe(params){
       try { const u = await findInatUser(login); if (!u) { err.textContent = `No iNaturalist user named "${login}".`; err.hidden = false; $("#p-status").textContent=""; return; } canonical = u.login; }
       catch(x){ err.textContent = "Couldn't reach iNaturalist. Try again in a moment."; err.hidden = false; return; }
     }
-    let { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null}).eq("id", session.user.id);
+    let { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null, private: $("#p-private").checked}).eq("id", session.user.id);
+    if (error && /private/.test(error.message)) ({ error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null}).eq("id", session.user.id));   // (before private.sql has been run)
     if (error && /bio/.test(error.message)) ({ error } = await sb.from("profiles").update({display_name:name, inat_login:canonical}).eq("id", session.user.id));   // (before profile_extras.sql has been run)
     if (error) { err.textContent = error.message; err.hidden = false; return; }
     await loadProfile(); renderNav(); $("#p-status").textContent = "Saved."; if (!next) editMode(false);
@@ -2360,32 +2362,58 @@ async function viewTree(login, params){
       html += `<li data-q="${esc(q)}"><button type="button" class="reg-row" data-i="${i}"><span class="reg-n">${s.common ? esc(nameOf(s)) : `<i>${esc(nameOf(s))}</i>`}</span>${s.common && s.common.toLowerCase() !== String(s.sci).toLowerCase() ? `<i>${esc(s.sci)}</i>` : ""}<span class="reg-g" title="${esc(g)}">${esc(g)}</span></button></li>`; });
     return html + (last !== null ? `</ul></div>` : "") + `<p class="muted reg-none" hidden>No species match.</p>`; };
   const shareUrl = location.origin + "/t/" + encodeURIComponent(u.login);   // /t/LOGIN: a link with a picture of the tree in its preview
-  view.innerHTML = `
-    <section class="lhead">
-      ${mine ? `<div class="eyebrow">Tree of life</div>
-      <div class="thead">${avatarHTML(profile?.avatar_url || u.icon_url, u.login)}
-        <div><h1>Your Tree</h1>${profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species you've found on iNaturalist, on the tree of life.</p></div></div>`
-      : `<div class="card prof-card"><div class="me-view"><div class="me-v-photo" id="t-av">${avatarHTML(u.icon_url, u.login, "avatar me-av")}</div>
-        <div class="me-v-text"><h3 class="me-v-name" id="t-name">@${esc(u.login)}</h3><div class="me-v-at">@${esc(u.login)} on iNaturalist</div>
-          <p class="me-v-bio" id="t-bio" hidden></p><p class="t-counts" id="t-counts"></p>
-          <div class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share Tree</button></div></div></div></div>`}
-      <div class="row-wrap" style="justify-content:space-between">
-        <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
-        ${mine ? `<button class="btn small" id="t-share" type="button">Share Tree</button>` : ""}
-      </div>
-    </section>
-    ${tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
+  const treeBox = tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole Tree</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div>
-      <button class="tv-rg" type="button" id="t-rg" aria-pressed="${research}" title="${research ? "Showing research-grade sightings only. Tap to show all." : "Show only research-grade sightings"}">✓ Research Grade</button></section>` : ""}
-    <section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
-      : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
-    <p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
+      <button class="tv-rg" type="button" id="t-rg" aria-pressed="${research}" title="${research ? "Showing research-grade sightings only. Tap to show all." : "Show only research-grade sightings"}">✓ Research Grade</button></section>` : "";
+  const regBox = `<section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
+      : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>`;
+  const credit = `<p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
+  const tabs = `<div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>`;
+  view.innerHTML = mine ? `
+    <section class="lhead"><div class="eyebrow">Tree of life</div>
+      <div class="thead">${avatarHTML(profile?.avatar_url || u.icon_url, u.login)}
+        <div><h1>Your Tree</h1>${profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species you've found on iNaturalist, on the tree of life.</p></div></div>
+      <div class="row-wrap" style="justify-content:space-between">${tabs}<button class="btn small" id="t-share" type="button">Share Tree</button></div>
+    </section>${treeBox}${regBox}${credit}`
+    // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
+    // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
+    // research-grade switch, zoom and their List.
+    : `<section class="prof">
+      <aside class="card prof-side">
+        <div class="ps-photo" id="t-av">${avatarHTML(u.icon_url, u.login, "avatar ps-av")}</div>
+        <h2 class="ps-name" id="t-name">@${esc(u.login)}</h2><div class="ps-at">@${esc(u.login)} on iNaturalist</div>
+        <p class="ps-bio" id="t-bio" hidden></p>
+        <p class="t-counts ps-counts" id="t-counts"></p>
+        <div class="ps-btns"><span id="t-friend"></span><button class="btn small" id="t-share" type="button">Share Tree</button></div>
+        <p class="ps-meta">${data.species.length.toLocaleString()} species on their tree</p>
+      </aside>
+      <div class="prof-tree${tree.count ? "" : " none"}" id="pt">
+        <div class="pt-in" role="dialog" aria-label="@${esc(u.login)}'s tree">
+          <div class="pt-head">${tabs}<b class="pt-title">@${esc(u.login)}'s Tree</b><button class="btn small pt-close" type="button" aria-label="Close">×</button></div>
+          ${treeBox}${regBox}${credit}
+          ${tree.count ? `<button class="pt-cover" type="button" disabled><span>Loading…</span></button>` : ""}
+        </div>
+      </div>
+    </section>`;
   const treeEl = $("#tree");
-  if ($("#t-rg")) $("#t-rg").onclick = () => { location.hash = "#/tree/" + encodeURIComponent(u.login) + (research ? "" : "?rg=1"); };
+  if ($("#t-rg")) $("#t-rg").onclick = () => { const q = [research ? "" : "rg=1", mine ? "" : "open=1"].filter(Boolean).join("&"); location.hash = "#/tree/" + encodeURIComponent(u.login) + (q ? "?" + q : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied", mine ? "My tree of life on kwero" : `@${u.login}'s tree of life on kwero`);
-  if (!mine) friendButton(u);
+  if (!mine) {   // the preview opens big only if their profile is public or you follow them
+    const pt = $("#pt"), cover = pt.querySelector(".pt-cover");
+    const close = () => { pt.classList.remove("open"); document.body.classList.remove("pt-lock"); const t = pt.querySelector('[data-view="tree"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); viz && viz.reset(); };
+    const open = () => { pt.classList.add("open"); document.body.classList.add("pt-lock"); pt.querySelector(".pt-close").focus({preventScroll: true}); };
+    pt.querySelector(".pt-close").onclick = close;
+    pt.addEventListener("click", e => { if (e.target === pt) close(); });
+    document.addEventListener("keydown", function esc(e){ if (!document.body.contains(pt)) return document.removeEventListener("keydown", esc); if (e.key === "Escape" && pt.classList.contains("open") && !document.querySelector(".leafbox")) close(); });
+    if (cover) cover.onclick = open;
+    friendButton(u, st => { if (!cover) return; const ok = !st.private || st.following;
+      cover.disabled = !ok; cover.classList.toggle("locked", !ok);
+      cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
+      if (ok && params.get("open") === "1" && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
+      if (!ok && pt.classList.contains("open")) close(); });
+  }
   // illustrated tree
   const leafColor = s => { const r = artDB.get(String(s.id));
     if (r && r.mode === "feat" && Array.isArray(r.palette)) { const c = r.palette[Number(String(r.grid || "0")[66] || 0)] || r.palette[0]; return `rgb(${c.join(",")})`; }
@@ -2417,7 +2445,7 @@ async function viewTree(login, params){
 }
 
 // On someone else's tree: their trackers count and a Track button (one-way; they don't have to track you back)
-async function friendButton(u){
+async function friendButton(u, onState){
   const box = $("#t-friend"); if (!box) return;
   const p = sb ? await profileByLogin(u.login) : null;
   if (p && p.display_name && $("#t-name")) $("#t-name").textContent = p.display_name;
@@ -2426,8 +2454,9 @@ async function friendButton(u){
   const counts = async () => { try { const c = await trackCounts(u.login, p && p.id), el = $("#t-counts"); if (!el) return;
       el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}` + (c.tracking != null ? ` · <b>${c.tracking.toLocaleString()}</b> following` : ""); } catch(e) {} };
   counts();
-  if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Follow</a>`; return; }
-  const draw = async () => { const on = await isTracking(u.login);
+  const priv = !!(p && p.private), tell = following => onState && onState({private: priv, following});
+  if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Follow</a>`; tell(false); return; }
+  const draw = async () => { const on = await isTracking(u.login); tell(on);
     box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="${on ? "Tap to unfollow" : "Their sightings will show up in Peer Review"}">${on ? "Following ✓" : "Follow"}</button>`;
     const b = box.querySelector("button"); b.onclick = async () => { b.disabled = true;
       const { error } = on ? await untrack(u.login) : await track(u.login);
@@ -2490,7 +2519,7 @@ async function route(){
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const params = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean);
-  window.scrollTo(0,0);
+  window.scrollTo(0,0); document.body.classList.remove("pt-lock");
   try {
     if (!parts.length) viewHome();
     else if (parts[0]==="login") viewLogin(params);

@@ -524,3 +524,41 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .tv-rg{position:absolute;right:12px;bottom:12px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:999px;padding:6px 13px;font:700 12.5px/1 var(--body);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .tv-rg:hover{border-color:var(--forest);color:var(--forest)}
 .tv-rg[aria-pressed="true"]{background:var(--forest);border-color:var(--forest);color:var(--bg);box-shadow:0 0 0 3px var(--forest-soft)}
+/* someone else's profile: a narrow card on the left, their tree beside it (a preview; tap to open it big) */
+.prof{display:grid;grid-template-columns:230px minmax(0,1fr);gap:18px;align-items:start}
+.prof-side{padding:22px 18px;gap:6px;align-items:center;text-align:center;position:sticky;top:76px}
+.ps-photo{margin-bottom:8px}
+.ps-av{width:132px;height:132px;font:800 48px/1 var(--display);display:grid;place-items:center;object-fit:cover;box-shadow:0 0 0 3px var(--surface),0 0 0 4.5px var(--forest)}
+.ps-name{font-size:22px;line-height:1.15;overflow-wrap:anywhere}
+.ps-at{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.ps-bio{margin:6px 0 2px;white-space:pre-line;line-height:1.45;font-size:14.5px}
+.ps-counts{margin:4px 0 6px}
+.ps-btns{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:4px}
+.ps-btns > *, .ps-btns #t-friend > *{width:100%;justify-content:center}
+.ps-btns #t-friend{display:block}
+.ps-meta{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.pt-in{position:relative;display:flex;flex-direction:column;gap:12px}
+.pt-head{display:none;align-items:center;gap:12px}
+.pt-title{font-family:var(--display);font-size:20px;margin-right:auto;order:-1}
+.pt-close{font-size:20px;line-height:1;padding:4px 12px}
+/* preview: just the tree, no controls; the whole thing is one button */
+.prof-tree:not(.open) :is(.tv-tools,.tv-rg,.tv-crumbs,#tree,.pt-in > p){display:none}
+.prof-tree.none:not(.open) #tree{display:flex}
+.prof-tree:not(.open) .tv-svg{pointer-events:none}
+.pt-cover{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;padding:16px;border:0;border-radius:var(--radius,16px);
+  background:linear-gradient(to top,rgba(42,38,32,.42),rgba(42,38,32,0) 38%);color:#fff;font:700 15px/1.2 var(--body);cursor:zoom-in;opacity:0;transition:opacity .2s}
+.pt-cover span{background:var(--forest);padding:8px 16px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.pt-cover:hover,.pt-cover:focus-visible{opacity:1}
+@media (hover:none){.pt-cover{opacity:1}}
+.pt-cover:disabled{cursor:default}
+.pt-cover.locked{opacity:1;background:linear-gradient(to top,rgba(42,38,32,.55),rgba(42,38,32,.08) 55%)}
+.pt-cover.locked span{background:var(--ink)}
+.pt-cover small{font:600 12.5px/1.3 var(--body);text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.prof-tree.open .pt-cover{display:none}
+/* open: the tree fills the window, with all its controls and the List */
+.prof-tree.open{position:fixed;inset:0;z-index:40;background:rgba(27,23,19,.6);padding:16px;overflow:auto;overscroll-behavior:contain}
+.prof-tree.open .pt-in{max-width:1080px;margin:0 auto;background:var(--bg);border-radius:18px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.prof-tree.open .pt-head{display:flex}
+.prof-tree.open .tv-svg{max-height:calc(100vh - 190px)}
+body.pt-lock{overflow:hidden}
+@media (max-width:700px){.prof{grid-template-columns:1fr}.prof-side{position:static}.prof-tree.open{padding:6px}.prof-tree.open .pt-in{padding:10px}}
