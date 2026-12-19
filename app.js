@@ -365,7 +365,7 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid" d="M2 12c2.6-4.4 6.1-6.6 10-6.6S19.4 7.6 22 12c-2.6 4.4-6.1 6.6-10 6.6S4.6 16.4 2 12Z"/><circle class="e-iris" cx="12" cy="12" r="3.6"/></svg>`;
 async function viewStream(){
   if (!requireAuth("feed")) return;
-  view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Feed</div><h1>Feed</h1></div>
+  view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1>
       <a class="btn small" href="#/feed/tracking" id="s-people">Tracking</a></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
