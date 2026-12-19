@@ -46,7 +46,7 @@ function renderNav(){
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
     + tab(session ? "#/feed" : "#/login?next=feed", "Feed", at("#/feed", "#/stream", "#/friends"))
-    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}${shapeOf(profile?.avatar_shape) ? " has-shape" : ""}" title="Your account" aria-label="Your account">${shapeOf(profile?.avatar_shape) ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av", profile.avatar_shape) : profile?.avatar_url ? `<img alt="" src="${esc(profile.avatar_url)}">` : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
+    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}${shapeOf(profile?.avatar_shape) ? " has-shape" : ""}" title="Your account" aria-label="Your account">${shapeOf(profile?.avatar_shape) || profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av", profile.avatar_shape) : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
 }
 function requireAuth(next){
@@ -202,14 +202,22 @@ const AVATAR_SHAPES = {
 const shapeMask = k => `url('${silSrc("https://images.phylopic.org/images/" + AVATAR_SHAPES[k][1] + "/vector.svg")}')`;
 const shapeOf = k => k && k !== "circle" && AVATAR_SHAPES[k] ? k : null;
 // a person's photo (theirs on kwero, else their iNaturalist one, else their initial), cut to the animal or plant shape they picked
-const avatarHTML = (url, name, cls = "avatar", shape) => { const k = shapeOf(shape), m = k ? ` style="--m:${shapeMask(k)}"` : "", c = cls + (k ? " shaped" : "");
-  const el = url ? `<img class="${c}" alt="" src="${esc(url)}"${m}>` : `<span class="${c}"${m}>${esc(((name || "?").trim()[0] || "?").toUpperCase())}</span>`;
+// How the photo sits in its frame: zoom (1 = the whole photo just fills the frame) and the point it's centred on (x, y in %).
+// Kept in the photo link's #fragment (e.g. …jpg?v=1#z=1.6&x=42&y=30), so adjusting needs no new upload and no new database column.
+const photoFit = url => { const h = String(url || "").split("#")[1] || "", q = new URLSearchParams(h), n = (k, d, lo, hi) => { const v = parseFloat(q.get(k)); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  return h ? {z: n("z", 1, 1, 5), x: n("x", 50, 0, 100), y: n("y", 50, 0, 100)} : null; };
+const withFit = (url, f) => String(url).split("#")[0] + `#z=${f.z.toFixed(2)}&x=${f.x.toFixed(1)}&y=${f.y.toFixed(1)}`;
+const fitStyle = f => `object-position:${f.x.toFixed(1)}% ${f.y.toFixed(1)}%;transform:scale(${f.z.toFixed(3)});transform-origin:${f.x.toFixed(1)}% ${f.y.toFixed(1)}%`;
+// a person's photo (theirs on kwero, else their iNaturalist one, else their initial), cut to the animal or plant shape they picked
+const avatarHTML = (url, name, cls = "avatar", shape) => { const k = shapeOf(shape), m = k ? ` style="--m:${shapeMask(k)}"` : "", c = cls + (k ? " shaped" : ""), fit = photoFit(url);
+  const el = url && fit ? `<span class="${c} av-box"${m}><img class="av-img" alt="" src="${esc(String(url).split("#")[0])}" style="${fitStyle(fit)}"></span>`
+    : url ? `<img class="${c}" alt="" src="${esc(url)}"${m}>` : `<span class="${c}"${m}>${esc(((name || "?").trim()[0] || "?").toUpperCase())}</span>`;
   return k ? `<span class="av-out" title="${esc(AVATAR_SHAPES[k][0])}">${el}</span>` : el; };
-// shrink a chosen picture to a 400x400 square JPEG (centre crop)
-async function squareJpeg(file, S = 400){
-  const url = URL.createObjectURL(file); try { const im = await loadImg(url, false), m = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement("canvas"); c.width = c.height = S;
-    c.getContext("2d").drawImage(im, (im.naturalWidth - m) / 2, (im.naturalHeight - m) / 2, m, m, 0, 0, S, S);
-    return await new Promise(ok => c.toBlob(ok, "image/jpeg", .88)); } finally { URL.revokeObjectURL(url); }
+// shrink a chosen picture to at most 900px on its long side (the whole photo is kept, so you can zoom out to all of it later)
+async function fitJpeg(file, S = 900){
+  const url = URL.createObjectURL(file); try { const im = await loadImg(url, false), k = Math.min(1, S / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+    return await new Promise(ok => c.toBlob(ok, "image/jpeg", .86)); } finally { URL.revokeObjectURL(url); }
 }
 const isActive = L => !L.d2 || L.d2 >= today();
 async function myLeagues(){
@@ -228,6 +236,7 @@ async function viewMe(params){
         <div class="me-top">
           <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av", shape)}</div>
             <label class="btn small me-up" for="p-file">${photo ? "Change Photo" : "Add Photo"}<input id="p-file" type="file" accept="image/*" hidden></label>
+            <button class="btn small" type="button" id="p-adj"${photo ? "" : " hidden"}>Adjust Photo</button>
             <button class="btn small" type="button" id="p-shape" aria-expanded="false">Choose Shape</button>
             <button class="btn small" type="button" id="p-rm"${photo ? "" : " hidden"}>Remove Photo</button></div>
           <div class="me-fields">
@@ -237,6 +246,12 @@ async function viewMe(params){
             </div>
             <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
           </div>
+        </div>
+        <div class="me-adj" id="p-adjbox" hidden>
+          <div class="me-adj-h"><b>Adjust your photo</b><span class="hint">Drag to move it. Zoom with the slider (or scroll / pinch).</span></div>
+          <div class="me-adj-row"><div class="me-adj-stage" id="p-stage"></div>
+            <div class="me-adj-ctl"><label for="p-zoom" class="me-zoom"><span>Zoom</span><input id="p-zoom" type="range" min="1" max="5" step="0.01" value="1"></label>
+              <div class="row-wrap"><button class="btn small primary" type="button" id="p-adj-save">Save</button><button class="btn small" type="button" id="p-adj-reset">Reset</button><button class="btn small" type="button" id="p-adj-cancel">Cancel</button></div></div></div>
         </div>
         <div class="me-shapes" id="p-shapes" hidden><div class="me-shapes-h"><b>Pick your shape</b><span class="hint">Your photo is cut to it everywhere it shows.</span></div><p class="hint me-credit">Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a>: public domain, except Ladybug by Melissa Broussard and Stag Beetle by Maxime Dahirel (CC BY).</p><div class="me-shape-grid" role="radiogroup" aria-label="Photo shape"></div></div>
         <div class="err" id="p-err" hidden></div>
@@ -253,7 +268,33 @@ async function viewMe(params){
   // your photo: saved straight away (avatars/<your id>.jpg), so it shows on your tree page and next to your posts
   const setPhoto = async url => { const { error } = await sb.from("profiles").update({avatar_url: url}).eq("id", session.user.id); if (error) throw error;
     photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape); drawShapes();
-    $(".me-up").firstChild.textContent = photo ? "Change Photo" : "Add Photo"; $("#p-rm").hidden = !photo; };
+    $(".me-up").firstChild.textContent = photo ? "Change Photo" : "Add Photo"; $("#p-rm").hidden = !photo; $("#p-adj").hidden = !photo; };
+  // adjust the photo inside its shape: drag to move, slider / wheel / pinch to zoom; saved as the #fragment of the photo link
+  let fit = null;
+  const stageDraw = force => { const st = $("#p-stage"), im = st.querySelector(".av-img");   // while dragging, only the picture's position changes (no re-render)
+    if (im && !force) im.style.cssText = fitStyle(fit); else st.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, "avatar me-big", shape); $("#p-zoom").value = fit.z; };
+  const openAdjust = () => { if (!photo) return; fit = photoFit(photo) || {z: 1, x: 50, y: 50}; $("#p-adjbox").hidden = false; stageDraw(true); $("#p-adjbox").scrollIntoView({block: "nearest", behavior: "smooth"}); };
+  const closeAdjust = () => { $("#p-adjbox").hidden = true; fit = null; };
+  $("#p-adj").onclick = () => $("#p-adjbox").hidden ? openAdjust() : closeAdjust();
+  $("#p-zoom").oninput = e => { fit.z = +e.target.value; stageDraw(); };
+  $("#p-adj-reset").onclick = () => { fit = {z: 1, x: 50, y: 50}; stageDraw(); };
+  $("#p-adj-cancel").onclick = closeAdjust;
+  $("#p-adj-save").onclick = async () => { try { await setPhoto(withFit(photo, fit)); closeAdjust(); $("#p-status").textContent = "Photo adjusted."; }
+    catch(x) { const err = $("#p-err"); err.textContent = errMsg(x); err.hidden = false; } };
+  { const st = $("#p-stage"), pts = new Map(); let pinch = null;
+    // how far the picture can slide: what overflows the frame at this zoom (image already covers the frame at zoom 1)
+    const room = () => { const box = st.querySelector(".av-box"), im = st.querySelector(".av-img"); if (!box || !im || !im.naturalWidth) return [1, 1];
+      const W = box.clientWidth, H = box.clientHeight, k = Math.max(W / im.naturalWidth, H / im.naturalHeight), ox = im.naturalWidth * k - W, oy = im.naturalHeight * k - H;
+      return [ox * fit.z + (fit.z - 1) * W, oy * fit.z + (fit.z - 1) * H]; };
+    st.addEventListener("pointerdown", e => { if (!fit) return; st.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = {d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: fit.z}; } });
+    st.addEventListener("pointermove", e => { const p = pts.get(e.pointerId); if (!p || !fit) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 2 && pinch) { const [a, b] = [...pts.values()]; fit.z = Math.min(5, Math.max(1, pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d)); }
+      else { const [rx, ry] = room(); if (rx > .5) fit.x = Math.min(100, Math.max(0, fit.x - dx * 100 / rx)); if (ry > .5) fit.y = Math.min(100, Math.max(0, fit.y - dy * 100 / ry)); }
+      stageDraw(); });
+    const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+    st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
+    st.addEventListener("wheel", e => { if (!fit) return; e.preventDefault(); fit.z = Math.min(5, Math.max(1, fit.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); stageDraw(); }, {passive: false}); }
   // the shape picker: every shape shows your own photo (or initial) cut to it; tap one to use it (saved straight away)
   const drawShapes = () => { const g = $(".me-shape-grid"); if (!g) return;
     g.innerHTML = Object.entries(AVATAR_SHAPES).map(([k, [label]]) => `<button type="button" class="me-shape${k === shape ? " on" : ""}" data-k="${k}" role="radio" aria-checked="${k === shape}">
@@ -261,15 +302,16 @@ async function viewMe(params){
   drawShapes();
   $("#p-shape").onclick = () => { const box = $("#p-shapes"), open = box.hidden; box.hidden = !open; $("#p-shape").setAttribute("aria-expanded", open); };
   $(".me-shape-grid").onclick = async e => { const b = e.target.closest(".me-shape"); if (!b || b.dataset.k === shape) return; const prev = shape; shape = b.dataset.k; drawShapes();
-    $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape);
+    $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape); if (fit) stageDraw(true);
     const { error } = await sb.from("profiles").update({avatar_shape: shape === "circle" ? null : shape}).eq("id", session.user.id);
     if (error) { shape = prev; drawShapes(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape);
       const err = $("#p-err"); err.textContent = /avatar_shape/.test(error.message) ? "Shapes need the new database step: click Run in Supabase, then try again." : error.message; err.hidden = false; return; }
     await loadProfile(); renderNav(); $("#p-status").textContent = AVATAR_SHAPES[shape][0] + " it is."; };
   $("#p-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; $("#p-status").textContent = "Saving photo…";
-    try { const blob = await squareJpeg(f), path = session.user.id + ".jpg";
+    try { const blob = await fitJpeg(f), path = session.user.id + ".jpg";
       const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"}); if (error) throw error;
-      await setPhoto(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now()); $("#p-status").textContent = "Photo saved."; }
+      await setPhoto(withFit(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now(), {z: 1, x: 50, y: 50})); $("#p-status").textContent = "Photo saved. Drag and zoom to fit it in your shape.";
+      openAdjust(); }
     catch(x) { $("#p-status").textContent = ""; const err = $("#p-err"); err.textContent = "Couldn't save your photo: " + errMsg(x); err.hidden = false; } };
   $("#p-rm").onclick = async () => { try { await sb.storage.from("avatars").remove([session.user.id + ".jpg"]); await setPhoto(null); $("#p-status").textContent = "Photo removed."; }
     catch(x) { const err = $("#p-err"); err.textContent = errMsg(x); err.hidden = false; } };

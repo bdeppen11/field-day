@@ -434,7 +434,8 @@ nav a.acct img{width:100%;height:100%;border-radius:50%;object-fit:cover;display
 .e-who .avatar.shaped{width:48px;height:38px}
 nav a.acct.has-shape{background:none;box-shadow:none;border-radius:0;width:44px;height:36px}
 nav a.acct.has-shape.on{box-shadow:none}
-.acct-av{width:44px;height:36px;display:grid;place-items:center;color:var(--forest);font:800 15px/1 var(--display)}
+.acct-av{width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:var(--forest);font:800 15px/1 var(--display)}
+nav a.acct.has-shape .acct-av{width:44px;height:36px}
 .me-shapes{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:10px}
 .me-shapes-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .me-shape-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}
@@ -445,3 +446,17 @@ nav a.acct.has-shape.on{box-shadow:none}
 .me-shape > .avatar.me-sh{box-shadow:0 0 0 1.5px var(--forest)}
 .me-credit{margin:0}
 .thead .avatar.shaped{width:72px;height:60px}
+/* adjusting the photo inside its frame */
+.av-box{position:relative;overflow:hidden}
+.av-box > .av-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:0;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.me-adj{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:12px}
+.me-adj-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.me-adj-row{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.me-adj-stage{width:240px;height:200px;display:grid;place-items:center;border-radius:14px;cursor:grab;touch-action:none;user-select:none;
+  background:repeating-conic-gradient(var(--line) 0 25%,transparent 0 50%) 0 0/16px 16px}
+.me-adj-stage:active{cursor:grabbing}
+.me-adj-stage .me-big{width:220px;height:186px}
+.me-adj-stage > .avatar.me-big{width:186px;height:186px}
+.me-adj-ctl{display:flex;flex-direction:column;gap:14px;min-width:200px;flex:1}
+.me-zoom{flex-direction:row;align-items:center;gap:10px}
+.me-zoom input{flex:1;padding:0;accent-color:var(--forest)}
