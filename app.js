@@ -364,7 +364,7 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 // ---------- Feed tab ----------
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
 // or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
-const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M14.6 9.4C13.7 6.6 11.4 5 8.8 5.2 5.5 5.5 3 8.3 3.2 11.7c.1 2 1.1 3.6 2.6 4.6L4.6 20l4.1-2.2c3.1.6 5.9-.9 6.6-3.6"/><path class="e-beak" d="M14.3 9.6 21.6 6.4 15.2 11.9Z"/><path class="e-beak" d="M15.2 13.1 21 16.6 14.6 15.4Z"/><circle class="e-dot" cx="10.6" cy="9.6" r="1.25"/></svg>`;   // Chirp: a little bird with its beak open
+const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M10.8 9.2C9.9 7.4 8 6.5 6.1 6.9 3.6 7.4 2.1 9.9 2.6 12.4c.3 1.6 1.2 2.9 2.4 3.7l-.9 2.4 2.6-1.6c1.9.4 3.6-.5 4.5-2.4"/><path class="e-beak" d="M10.4 9.6 23 7 11.2 12.2Z"/><path class="e-beak" d="M11.2 13.2 21.2 17.8 10.6 15Z"/><circle class="e-dot" cx="6.9" cy="10.3" r="1.15"/></svg>`;   // Chirp: a small bird's head in profile, its long beak wide open
 async function viewStream(){
   if (!requireAuth("review")) return;
   view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1></section>

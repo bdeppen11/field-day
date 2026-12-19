@@ -512,7 +512,7 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .eye[aria-pressed="true"] .e-dot{fill:var(--forest)}
 .post-pop .e-bird,.post-pop .e-beak{fill:#fff;stroke:#fff}
 .post-pop .e-dot{fill:var(--forest)}
-.journal .eye svg{width:22px;height:22px}
+.journal .eye svg{width:24px;height:24px}
 /* who chirped: overlapping mini photos before the count */
 .eye-n{display:inline-flex;align-items:center;gap:6px}
 .chirpers{display:inline-flex;align-items:center}
