@@ -382,7 +382,7 @@ async function viewStream(){
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your Feed Is Empty</h2>
       <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find People to Track</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
-  mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since,
+  mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true,
     end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Track people</a> to see theirs too.`}`
       : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Track people</a> to see theirs.`}`});
 }
@@ -393,8 +393,13 @@ async function viewStream(){
 const handFont = () => { if (!document.querySelector("link[data-hand]")) document.head.insertAdjacentHTML("beforeend",
   `<link rel="stylesheet" data-hand href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap">`); };
 const plainText = html => { try { return (new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent || "").replace(/\s+\n/g, "\n").trim(); } catch(e) { return String(html || ""); } };
+// a ripped edge for a sheet of paper: a ragged line along the top and bottom (as a clip-path)
+const tear = () => { const top = [], bot = []; let x = 0;
+  while (x < 100) { top.push(`${x.toFixed(1)}% ${(Math.random() * 7).toFixed(1)}px`); x += 1.2 + Math.random() * 2.6; } top.push(`100% ${(Math.random() * 7).toFixed(1)}px`);
+  x = 100; while (x > 0) { bot.push(`${x.toFixed(1)}% calc(100% - ${(Math.random() * 7).toFixed(1)}px)`); x -= 1.2 + Math.random() * 2.6; } bot.push(`0% calc(100% - ${(Math.random() * 7).toFixed(1)}px)`);
+  return `polygon(${top.join(",")},${bot.join(",")})`; };
 function mountJournal(box, opt){
-  handFont();
+  handFont(); if (opt.sheets) box.classList.add("sheets");
   const meId = session ? session.user.id : null, names = opt.names, logins = opt.logins, since = opt.since;
   const dayKey = o => String(o.observed_on || "").slice(0, 10);
   const dayLabel = k => { const t = new Date(k + "T12:00:00"), now = new Date(); now.setHours(12, 0, 0, 0); const days = Math.round((now - t) / 864e5);
@@ -470,13 +475,16 @@ function mountJournal(box, opt){
   // keep the handwriting on the journal's ruled lines: rows of writing are one line (36px) tall; blocks and entries are padded
   // so whatever follows them starts on a line; the rules are moved to the handwriting's measured baseline
   const G = 36, snap = () => { if (!document.body.contains(box) || !box.offsetParent) return;
-    const head = box.querySelector(".e-head");
+    // one ruled page (profile), or one per torn sheet (Feed): line the writing up with each page's own rules
+    (opt.sheets ? [...posts.querySelectorAll(".sheet")].map(sh => [sh, sh.querySelector(".sheet-posts")]) : [[box, posts]]).forEach(([pg, inner]) => snapPage(pg, inner)); };
+  const snapPage = (pg, inner) => {
+    const head = inner.querySelector(".e-head");
     if (head) { const p = document.createElement("span"); p.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; head.appendChild(p);
       const base = p.getBoundingClientRect().top - head.getBoundingClientRect().top; p.remove();
-      const top = posts.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop;
-      box.style.setProperty("--gy", (top + base + 2 - (G - 1)).toFixed(1) + "px"); }
-    const o0 = posts.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
-    posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body"), desc = el.querySelector(".e-desc");
+      const top = inner.getBoundingClientRect().top - pg.getBoundingClientRect().top - pg.clientTop;
+      pg.style.setProperty("--gy", (top + base + 2 - (G - 1)).toFixed(1) + "px"); }
+    const o0 = inner.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
+    inner.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body"), desc = el.querySelector(".e-desc");
       if (desc) { desc.style.paddingBottom = "0px"; desc.style.paddingBottom = up(desc.getBoundingClientRect().bottom - o0) + "px"; }
       if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
         if (side && side.getBoundingClientRect().top > r.top + 20) {   // stacked (phone): the details start under the photo, so land them on a line
@@ -487,7 +495,7 @@ function mountJournal(box, opt){
   let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };
   window.addEventListener("resize", resnap); if (document.fonts) document.fonts.ready.then(resnap);
   let page = 1, total = Infinity, busy = false, seen = 0;
-  box.innerHTML = `<div class="j-posts"></div><div class="empty s-end">Loading…</div>`;
+  box.innerHTML = `<div class="j-posts"></div><div class="empty s-end"${opt.sheets ? ` style="--tear:${tear()}"` : ""}>Loading…</div>`;
   const posts = box.querySelector(".j-posts"), endEl = box.querySelector(".s-end");
   posts.addEventListener("click", async e => { const t = e.target, el = t.closest(".post"); if (!el) return;
     if (t.closest(".eye")) return toggleEye(el);
@@ -505,7 +513,10 @@ function mountJournal(box, opt){
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
   const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) q.d1 = since; return inat("/observations", q); };
   const addObs = async obs => {   // write entries onto the page, then fill in descriptions, good eyes and comments
-    posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
+    if (!opt.sheets) posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
+    else obs.forEach(o => { const login = String(o.user?.login || "").toLowerCase(), last = posts.lastElementChild;
+      if (last && last.dataset.login === login) { const sh = last.querySelector(".sheet"); sh.classList.add("multi"); sh.querySelector(".sheet-posts").insertAdjacentHTML("beforeend", post(o)); }   // same person again: same sheet
+      else posts.insertAdjacentHTML("beforeend", `<div class="sheet-wrap" data-login="${esc(login)}"><div class="sheet" style="--tear:${tear()}"><div class="sheet-posts">${post(o)}</div></div></div>`); });
     obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintDesc(el); });
     snap();
     if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
@@ -2468,7 +2479,6 @@ async function route(){
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const params = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean);
-  document.documentElement.classList.toggle("desk", ["feed", "stream", "friends"].includes(parts[0]));   // the Feed tab: a light journal on a dark desk
   window.scrollTo(0,0);
   try {
     if (!parts.length) viewHome();

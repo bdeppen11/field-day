@@ -12,20 +12,9 @@
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#1b1713; --surface:#24201a; --ink:#f1e8d6; --muted:#b5a891; --line:#3a332a;
   --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; --hole:#1b1713; color-scheme:dark}}
-:root[data-theme="dark"],:root.desk{
+:root[data-theme="dark"]{
   --bg:#1b1713; --surface:#24201a; --ink:#f1e8d6; --muted:#b5a891; --line:#3a332a;
   --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; --hole:#1b1713; color-scheme:dark}
-:root.desk{--hole:#1d1813}
-/* the Feed's desk: the original dark wood with a lamp glow, plus a few soft, sparse patches of antique colour (rust, moss, brass) like light catching an old desk */
-:root.desk body{background:#1d1813;
-  background-image:
-    radial-gradient(ellipse at 50% 0%,rgba(255,236,200,.08),transparent 60%),
-    radial-gradient(circle 260px at 8% 32%,rgba(180,71,47,.2),transparent 70%),
-    radial-gradient(circle 300px at 93% 58%,rgba(112,128,64,.17),transparent 70%),
-    radial-gradient(circle 220px at 14% 88%,rgba(201,146,46,.15),transparent 70%),
-    radial-gradient(circle 180px at 90% 12%,rgba(201,146,46,.09),transparent 70%),
-    repeating-linear-gradient(92deg,rgba(255,255,255,.012) 0 2px,transparent 2px 9px,rgba(0,0,0,.05) 9px 11px,transparent 11px 23px);
-  background-attachment:fixed,fixed,fixed,fixed,fixed,scroll}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
@@ -344,6 +333,23 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .feed-col.journal::after{content:"";position:absolute;left:20px;top:18px;bottom:18px;width:16px;
   background:radial-gradient(circle at 8px 8px,var(--hole) 5.5px,rgba(0,0,0,.25) 6.2px,transparent 7px) 0 0/16px 72px repeat-y}
 .journal .j-posts{container-type:inline-size}
+/* the Feed: each person's sightings on their own torn-out sheet of the journal (two or more in a row from the same person share a
+   sheet, and then each entry is boxed in pencil); the sheets lie loose on the page background with torn top and bottom edges */
+.feed-col.journal.sheets{background:none;box-shadow:none;padding:0;border-radius:0}
+.feed-col.journal.sheets::before,.feed-col.journal.sheets::after{display:none}
+.journal.sheets .sheet-wrap{filter:drop-shadow(0 1px 1px rgba(0,0,0,.25)) drop-shadow(0 10px 14px rgba(0,0,0,.28))}
+.journal.sheets .sheet-wrap + .sheet-wrap{margin-top:30px}
+.journal.sheets .sheet-wrap:nth-child(odd) .sheet{transform:rotate(-.25deg)}
+.journal.sheets .sheet-wrap:nth-child(even) .sheet{transform:rotate(.2deg)}
+.journal.sheets .sheet{--gy:-4px;position:relative;padding:40px 34px 40px 84px;background-color:var(--page);
+  background-image:repeating-linear-gradient(to bottom,transparent 0 35px,var(--rule) 35px 36px);background-position:0 var(--gy);clip-path:var(--tear)}
+.journal.sheets .sheet::before{content:"";position:absolute;left:64px;top:0;bottom:0;width:0;border-left:1.5px solid var(--forest);opacity:.38}
+.journal.sheets .sheet::after{content:"";position:absolute;left:20px;top:22px;bottom:18px;width:16px;
+  background:radial-gradient(circle at 8px 8px,rgba(60,48,36,.55) 5px,rgba(0,0,0,.2) 6px,transparent 7px) 0 0/16px 72px repeat-y}
+.journal.sheets .sheet-posts{container-type:inline-size}
+.journal.sheets .sheet:not(.multi) .entry::before,.journal.sheets .sheet:not(.multi) .entry::after{display:none}
+.journal.sheets .s-end{margin:30px auto 0;padding:14px 26px;background:var(--page);clip-path:var(--tear);text-align:center;width:max-content;max-width:100%}
+.journal.sheets .s-end:empty{display:none}
 .journal .entry{background:none;border:0;border-radius:0;overflow:visible;padding:0;position:relative}
 /* each entry is boxed in pencil: two slightly crooked graphite lines, as if drawn by hand around the entry */
 .journal .entry + .entry{margin-top:var(--g)}
@@ -404,7 +410,9 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
   .e-photo img{max-height:380px}
 }
 @media (max-width:560px){
-  .feed-col.journal{padding:36px 14px 36px 46px}
+  .feed-col.journal:not(.sheets),.journal.sheets .sheet{padding:40px 14px 40px 46px}
+  .journal.sheets .sheet::before{left:34px}
+  .journal.sheets .sheet::after{left:8px;width:14px;background-size:14px 64px}
   .feed-col.journal::before{left:34px}
   .feed-col.journal::after{left:8px;width:14px;background-size:14px 64px}
   .e-head{white-space:normal;height:auto}
