@@ -268,8 +268,6 @@ async function viewStream(){
   view.innerHTML = `<section class="lhead s-head"><div><div class="eyebrow">Feed</div><h1>Feed</h1></div>
       <a class="btn small" href="#/feed/tracking" id="s-people">Tracking</a></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
-  if (!document.querySelector("link[data-hand]")) document.head.insertAdjacentHTML("beforeend",   // handwriting for the journal
-    `<link rel="stylesheet" data-hand href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap">`);
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
   const box = $("#stream"); if (!box) return;
@@ -283,23 +281,36 @@ async function viewStream(){
   if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, me: true});   // your own sightings show up too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your feed is empty</h2>
       <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find people to track</a></div></div>`; return; }
-  const logins = [...names.values()].map(p => p.login);
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
+  mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since,
+    end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Track people</a> to see theirs too.`}`
+      : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Track people</a> to see theirs.`}`});
+}
+
+// ---- The journal: sightings as notebook entries (used by the Feed and by each player's Journal on their tree page) ----
+// opt: logins (iNat usernames), names (login → {login, name, me}), since (yyyy-mm-dd or null), end(seen) → text at the bottom.
+const handFont = () => { if (!document.querySelector("link[data-hand]")) document.head.insertAdjacentHTML("beforeend",
+  `<link rel="stylesheet" data-hand href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap">`); };
+const plainText = html => { try { return (new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent || "").replace(/\s+\n/g, "\n").trim(); } catch(e) { return String(html || ""); } };
+function mountJournal(box, opt){
+  handFont();
+  const meId = session ? session.user.id : null, names = opt.names, logins = opt.logins, since = opt.since;
   const dayKey = o => String(o.observed_on || "").slice(0, 10);
   const dayLabel = k => { const t = new Date(k + "T12:00:00"), now = new Date(); now.setHours(12, 0, 0, 0); const days = Math.round((now - t) / 864e5);
     return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? t.toLocaleDateString(undefined, {weekday: "long"}) : t.toLocaleDateString(undefined, {month: "short", day: "numeric"}); };
   const clock = o => o.time_observed_at ? new Date(o.time_observed_at).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}) : "";
-  // each sighting is a journal entry: the date in handwriting, the photo taped onto the page, the species written underneath
-  const longDay = k => { const t = new Date(k + "T12:00:00"), lbl = dayLabel(k), d = t.toLocaleDateString(undefined, {month: "short", day: "numeric"});
-    return lbl === "Today" || lbl === "Yesterday" ? `${lbl}, ${d}` : t.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"}); };
-  // the photo on the left and its details beside it, like the leaf card on the tree (stacked on a phone); comments underneath
+  const longDay = k => { const t = new Date(k + "T12:00:00"), lbl = dayLabel(k), d = t.toLocaleDateString(undefined, {month: "short", day: "numeric", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric"});
+    return lbl === "Today" || lbl === "Yesterday" ? `${lbl}, ${d}` : t.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric"}); };
   const GROUP = {Aves: "Birds", Insecta: "Insects", Plantae: "Plants", Fungi: "Fungi", Mammalia: "Mammals", Reptilia: "Reptiles", Amphibia: "Amphibians",
     Actinopterygii: "Ray-finned fishes", Mollusca: "Molluscs", Arachnida: "Spiders & kin", Animalia: "Animals", Protozoa: "Protozoa", Chromista: "Kelp, diatoms & kin"};
+  const byObs = new Map();   // obs id -> {o, mine, inatDesc, note}
+  // the photo on the left and its details beside it (like the leaf card), with the poster's own description and the comments
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<span class="avatar">${esc((name || "?")[0].toUpperCase())}</span>`;
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
-    const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "";
+    const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!who?.me;
+    byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
     return `<article class="post entry" data-obs="${o.id}">
       <div class="e-head"><span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}
         <a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span>${esc(name)}</span></a></div>
@@ -309,14 +320,34 @@ async function viewStream(){
           <div class="e-row e-sp-row"><b class="e-sp" title="${esc(sp)}">${esc(sp)}</b></div>
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts">${grp ? `<dt><span>Group</span></dt><dd><span>${esc(grp)}</span></dd>` : ""}${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}</dl>
+          <div class="e-desc"></div>
           <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span>
             <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
-            <form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form></div>
+            ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
         </div>
       </div></article>`; };
+  // the description: the poster's note on kwero if they wrote one, otherwise their iNaturalist description; they can edit it here
+  const paintDesc = el => { const d = byObs.get(+el.dataset.obs), box2 = el.querySelector(".e-desc"); if (!d || !box2) return;
+    const text = d.note != null ? d.note : d.inatDesc;
+    box2.innerHTML = (text ? `<p class="d-text"><span>${esc(text)}</span></p>` : "") + (d.mine ? `<button class="d-edit" type="button">${text ? "Edit description" : "Add a description"}</button>` : ""); };
+  const editDesc = el => { const d = byObs.get(+el.dataset.obs), b = el.querySelector(".e-desc"), text = d.note != null ? d.note : d.inatDesc;
+    b.innerHTML = `<textarea class="d-in" maxlength="2000" rows="${Math.max(2, Math.min(8, Math.ceil((text.length || 1) / 38)))}" aria-label="Description">${esc(text)}</textarea>
+      <div class="d-btns"><button class="d-save" type="button">Save</button><button class="d-cancel" type="button">Cancel</button>${d.note != null && d.inatDesc ? `<button class="d-reset" type="button">Use my iNaturalist description</button>` : ""}</div>`;
+    const ta = b.querySelector(".d-in"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); resnap(); };
+  const saveDesc = async (el, reset) => { const d = byObs.get(+el.dataset.obs), b = el.querySelector(".e-desc"), val = reset ? "" : b.querySelector(".d-in").value.trim();
+    const { error } = reset || val === d.inatDesc ? await sb.from("post_notes").delete().eq("owner", meId).eq("obs_id", d.o.id)
+      : await sb.from("post_notes").upsert({obs_id: d.o.id, body: val}, {onConflict: "obs_id,owner"});
+    if (error) return toast(error.message);
+    d.note = reset || val === d.inatDesc ? null : val; paintDesc(el); resnap(); toast("Description saved"); };
+  const loadNotes = async obs => { if (!obs.length) return;
+    const { data: N } = await sb.from("post_notes").select("obs_id, owner, body").in("obs_id", obs.map(o => o.id));
+    const owners = [...new Set((N || []).map(n => n.owner))], login = new Map();
+    if (owners.length) { const { data: P } = await sb.from("profiles").select("id, inat_login").in("id", owners); (P || []).forEach(p => login.set(p.id, String(p.inat_login || "").toLowerCase())); }
+    (N || []).forEach(n => { const d = byObs.get(+n.obs_id); if (d && login.get(n.owner) === d.login.toLowerCase()) d.note = n.body; });   // only the person who posted it can describe it
+    obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintDesc(el); }); resnap(); };
   // comments (table comments: id, obs_id, owner, body); names come from kwero profiles
-  const people = new Map([[meId, "You"]]);
+  const people = new Map(meId ? [[meId, "You"]] : []);
   const commentLi = c => `<li data-c="${esc(c.id)}"><b>${esc(people.get(c.owner) || "Someone")}</b> <span>${esc(c.body)}</span>${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}</li>`;
   const loadComments = async ids => { if (!ids.length) return;
     const { data: C } = await sb.from("comments").select("id, obs_id, owner, body, created_at").in("obs_id", ids).order("created_at");
@@ -329,21 +360,23 @@ async function viewStream(){
   const paintEye = el => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(), mine = set.has(meId), b = el.querySelector(".eye");
     b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Good eye!" : "Good eye";
     el.querySelector(".eye-n").textContent = set.size ? `${set.size} good eye${set.size === 1 ? "" : "s"}` : ""; };
-  const toggleEye = async (el, forceOn) => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(); eyes.set(id, set);
+  const toggleEye = async (el, forceOn) => { if (!meId) { location.hash = "#/login?next=" + encodeURIComponent(location.hash.slice(2)); return; }
+    const id = +el.dataset.obs, set = eyes.get(id) || new Set(); eyes.set(id, set);
     const on = !set.has(meId); if (forceOn && !on) return; if (on) set.add(meId); else set.delete(meId); paintEye(el);
     if (on) { const pop = el.querySelector(".post-pop"); if (pop) { pop.classList.remove("go"); void pop.offsetWidth; pop.classList.add("go"); } }
     const { error } = on ? await sb.from("good_eyes").insert({obs_id: id}) : await sb.from("good_eyes").delete().eq("owner", meId).eq("obs_id", id);
     if (error && !/duplicate/i.test(error.message)) { if (on) set.delete(meId); else set.add(meId); paintEye(el); toast(error.message); } };
-  // keep the handwriting on the journal's ruled lines: rows of writing are one line (32px) tall; photos and entries are padded
+  // keep the handwriting on the journal's ruled lines: rows of writing are one line (36px) tall; blocks and entries are padded
   // so whatever follows them starts on a line; the rules are moved to the handwriting's measured baseline
-  const G = 36, snap = () => { if (!document.body.contains(box)) return;
+  const G = 36, snap = () => { if (!document.body.contains(box) || !box.offsetParent) return;
     const head = box.querySelector(".e-head");
     if (head) { const p = document.createElement("span"); p.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; head.appendChild(p);
       const base = p.getBoundingClientRect().top - head.getBoundingClientRect().top; p.remove();
       const top = posts.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop;
       box.style.setProperty("--gy", (top + base + 2 - (G - 1)).toFixed(1) + "px"); }
     const o0 = posts.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
-    posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body");
+    posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body"), desc = el.querySelector(".e-desc");
+      if (desc) { desc.style.paddingBottom = "0px"; desc.style.paddingBottom = up(desc.getBoundingClientRect().bottom - o0) + "px"; }
       if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
         if (side && side.getBoundingClientRect().top > r.top + 20) {   // stacked (phone): the details start under the photo, so land them on a line
           const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
@@ -353,10 +386,16 @@ async function viewStream(){
   let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };
   window.addEventListener("resize", resnap); if (document.fonts) document.fonts.ready.then(resnap);
   let page = 1, total = Infinity, busy = false, seen = 0;
-  box.innerHTML = `<div id="s-posts"></div><div class="empty s-end" id="s-more">Loading…</div>`;
-  const posts = $("#s-posts");
-  posts.addEventListener("click", async e => { const b = e.target.closest(".eye"); if (b) return toggleEye(b.closest(".post"));
-    const d = e.target.closest(".c-del"); if (d) { const li = d.closest("li"); const { error } = await sb.from("comments").delete().eq("id", li.dataset.c); if (error) return toast(error.message); li.remove(); resnap(); } });
+  box.innerHTML = `<div class="j-posts"></div><div class="empty s-end">Loading…</div>`;
+  const posts = box.querySelector(".j-posts"), endEl = box.querySelector(".s-end");
+  posts.addEventListener("click", async e => { const t = e.target, el = t.closest(".post"); if (!el) return;
+    if (t.closest(".eye")) return toggleEye(el);
+    if (t.closest(".d-edit")) return editDesc(el);
+    if (t.closest(".d-cancel")) { paintDesc(el); return resnap(); }
+    if (t.closest(".d-save")) return saveDesc(el, false);
+    if (t.closest(".d-reset")) return saveDesc(el, true);
+    const d = t.closest(".c-del"); if (d) { const li = d.closest("li"); const { error } = await sb.from("comments").delete().eq("id", li.dataset.c); if (error) return toast(error.message); li.remove(); resnap(); } });
+  posts.addEventListener("input", e => { if (e.target.closest(".d-in")) resnap(); });
   posts.addEventListener("submit", async e => { const f = e.target.closest(".c-form"); if (!f) return; e.preventDefault();
     const inp = f.querySelector(".c-in"), body = inp.value.trim(); if (!body) return; inp.disabled = true;
     const { data, error } = await sb.from("comments").insert({obs_id: +f.closest(".post").dataset.obs, body}).select().single();
@@ -365,24 +404,26 @@ async function viewStream(){
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
-    try { const d = await inat("/observations", {user_id: logins.join(","), photos: "true", verifiable: "true", d1: since, order_by: "observed_on", order: "desc", per_page: 20, page});
+    try { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: 20, page}; if (since) q.d1 = since;
+      const d = await inat("/observations", q);
       total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
       posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
+      obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintDesc(el); });
       snap();
       if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
         (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
         obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); });
-        loadComments(obs.map(o => o.id)); }
-      const m = $("#s-more"); if (!obs.length) total = seen;
-      if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Track people</a> to see theirs too.`}`
-        : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Track people</a> to see theirs.`}`;
-    } catch(e) { const m = $("#s-more"); if (m) m.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button" id="s-retry">Try again</button>`; const b = $("#s-retry"); if (b) b.onclick = () => { m.textContent = "Loading…"; more(); }; }
+        loadComments(obs.map(o => o.id)); loadNotes(obs); }
+      if (!obs.length) total = seen;
+      endEl.innerHTML = seen < total ? "" : opt.end(seen);
+    } catch(e) { endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span> <button class="btn small" type="button">Try again</button>`; const b = endEl.querySelector("button"); if (b) b.onclick = () => { endEl.textContent = "Loading…"; more(); }; }
     busy = false;
   };
-  await more();
-  // keep loading older sightings (back to a month ago) as you scroll down
+  more();
+  // keep loading older sightings as you scroll down
   const io = new IntersectionObserver(es => { if (!document.body.contains(box)) return io.disconnect(); if (es.some(e => e.isIntersecting)) more(); }, {rootMargin: "800px"});
-  const m = $("#s-more"); if (m) io.observe(m);
+  io.observe(endEl);
+  return {resnap};
 }
 
 // Feed › Tracking: who you track, who tracks you, and people from your leagues
@@ -2152,7 +2193,7 @@ async function viewTree(login, params){
   (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
   classes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   await loadArtRows([...data.species.map(s => s.id), ...nodes.keys()]);
-  const artMode = "photo", viewMode = store.get("fd.treeView") === "list" ? "list" : "tree";
+  const artMode = "photo", viewMode = ["list", "journal"].includes(store.get("fd.treeView")) ? store.get("fd.treeView") : "tree";
   // the list: a plain alphabetical register of every species (tap a name for its card)
   const groupOf = s => { const anc = details[s.id]?.anc || [];
     const a = anc.find(x => x.rank === "class") || anc.find(x => x.rank === "phylum") || anc.find(x => x.rank === "kingdom"); return a ? up1(a.common || a.name) : ""; };
@@ -2173,7 +2214,7 @@ async function viewTree(login, params){
         <div><h1>${mine ? "Your tree" : "@" + esc(u.login) + "'s tree"}</h1><p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research grade</button></div>
-        <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
+        <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button><button class="tab" type="button" data-view="journal" aria-pressed="${viewMode === "journal"}">Journal</button></div>
         <span class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share tree</button></span>
       </div>
     </section>
@@ -2181,7 +2222,8 @@ async function viewTree(login, params){
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole tree</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div></section>` : ""}
-    <section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
+    <section class="feed-col journal" id="t-journal"${viewMode === "journal" ? "" : " hidden"}></section>
+    <section class="card register" id="tree"${viewMode === "journal" || (viewMode === "tree" && tree.count) ? " hidden" : ""}>${tree.count ? registerHTML()
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
   const treeEl = $("#tree");
@@ -2206,7 +2248,15 @@ async function viewTree(login, params){
   if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
   $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
     $("#t-view").querySelectorAll(".tab").forEach(t => t.setAttribute("aria-pressed", t === b));
-    if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "tree" && !!$("#tv-card"); };
+    if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "journal" || (m === "tree" && !!$("#tv-card"));
+    $("#t-journal").hidden = m !== "journal"; if (m === "journal") openJournal(); };
+  // Journal: every sighting with a photo, as journal entries (the poster can write their own description on each)
+  let journal = null;
+  const openJournal = () => { if (journal) return journal.resnap(); const p = journalNames.get(u.login.toLowerCase());
+    journal = mountJournal($("#t-journal"), {logins: [u.login], names: journalNames, since: null,
+      end: seen => seen ? `That's every sighting with a photo${mine ? "" : ` from ${esc(p.name)}`}.` : "No sightings with photos yet."}); };
+  const journalNames = new Map([[u.login.toLowerCase(), {login: u.login, name: mine ? (profile?.display_name || u.login) : u.login, me: !!mine}]]);
+  if (viewMode === "journal") openJournal();
   treeEl.addEventListener("click", e => { const b = e.target.closest(".reg-row"); if (!b) return; const s = reg[+b.dataset.i];
     openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); });
   // search the list as you type (name, scientific name or group; accents ignored)

@@ -2,7 +2,7 @@
 :root{
   --bg:#f4eddc; --surface:#fffbf1; --ink:#2a2620; --muted:#5a5145; --line:#d9cdb0;
   --forest:#b4472f; --forest-soft:#f2dcd3; --gold:#e0a82e; --gold-ink:#8a6410; --danger:#a33b2b;
-  --silf:none; --paper:#ebddcb; --tree:#b4472f; --tree-hover:#8e3522; --tree-ink:#7a2e1d; --page:#fbf6e8; --rule:#e6dcc3; --tape:rgba(226,208,160,.72);
+  --silf:none; --paper:#ebddcb; --tree:#b4472f; --tree-hover:#8e3522; --tree-ink:#7a2e1d; --page:#fbf6e8; --rule:#e6dcc3; --tape:rgba(226,208,160,.72); --hole:#f4eddc;
   --display:"Fraunces",Georgia,"Times New Roman",serif;
   --body:"Work Sans",system-ui,-apple-system,sans-serif;
   --mono:"Fraunces",Georgia,serif;
@@ -11,10 +11,11 @@
 /* dark mode follows the device; the Feed tab is always a dark desk with the light journal lying on it */
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#1b1713; --surface:#24201a; --ink:#f1e8d6; --muted:#b5a891; --line:#3a332a;
-  --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; color-scheme:dark}}
+  --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; --hole:#1b1713; color-scheme:dark}}
 :root[data-theme="dark"],:root.desk{
   --bg:#1b1713; --surface:#24201a; --ink:#f1e8d6; --muted:#b5a891; --line:#3a332a;
-  --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; color-scheme:dark}
+  --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; --hole:#1b1713; color-scheme:dark}
+:root.desk{--hole:#1d1813}
 :root.desk body{background:#1d1813 radial-gradient(ellipse at 50% 0%,rgba(255,236,200,.07),transparent 60%) fixed;
   background-image:radial-gradient(ellipse at 50% 0%,rgba(255,236,200,.08),transparent 60%),repeating-linear-gradient(92deg,rgba(255,255,255,.012) 0 2px,transparent 2px 9px,rgba(0,0,0,.05) 9px 11px,transparent 11px 23px)}
 *{box-sizing:border-box}
@@ -333,12 +334,14 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
   box-shadow:0 1px 0 rgba(0,0,0,.25),0 24px 48px -18px rgba(0,0,0,.7),0 2px 6px rgba(0,0,0,.35)}
 .feed-col.journal::before{content:"";position:absolute;left:64px;top:0;bottom:0;width:0;border-left:1.5px solid var(--forest);opacity:.38}
 .feed-col.journal::after{content:"";position:absolute;left:20px;top:18px;bottom:18px;width:16px;
-  background:radial-gradient(circle at 8px 8px,#1d1813 5.5px,rgba(0,0,0,.25) 6.2px,transparent 7px) 0 0/16px 72px repeat-y}
-.journal #s-posts{gap:0;container-type:inline-size}
+  background:radial-gradient(circle at 8px 8px,var(--hole) 5.5px,rgba(0,0,0,.25) 6.2px,transparent 7px) 0 0/16px 72px repeat-y}
+.journal .j-posts{container-type:inline-size}
 .journal .entry{background:none;border:0;border-radius:0;overflow:visible;padding:0;position:relative}
-.journal .entry + .entry{padding-top:var(--g)}
-.journal .entry + .entry::before{content:"";position:absolute;left:20%;right:20%;top:calc(var(--g) / 2 - 4px);height:8px;opacity:.45;
-  background:radial-gradient(circle,var(--muted) 1.4px,transparent 1.9px) 0 50%/16px 8px repeat-x}
+/* each entry is boxed in pencil: two slightly crooked graphite lines, as if drawn by hand around the entry */
+.journal .entry + .entry{margin-top:var(--g)}
+.journal .entry::before,.journal .entry::after{content:"";position:absolute;pointer-events:none;border:1.6px solid rgba(74,66,58,.5);
+  border-radius:5px 10px 6px 9px / 9px 5px 10px 6px;inset:-12px -18px -11px -16px;transform:rotate(-.22deg)}
+.journal .entry::after{inset:-9px -15px -14px -19px;border-width:1.1px;border-color:rgba(74,66,58,.28);transform:rotate(.3deg)}
 /* rows of writing share one handwriting "strut" (30px Caveat on a 36px line), so every baseline sits on a rule */
 .e-row,.e-head,.e-facts dt,.e-facts dd,.c-list li{display:block;font:500 30px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--ink);margin:0}
 .e-head{height:var(--g);white-space:nowrap}
@@ -393,3 +396,15 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
   .feed-col.journal::after{left:8px;width:14px;background-size:14px 64px}
   .e-head{white-space:normal;height:auto}
 }
+/* the poster's own description (from iNaturalist, or written here), in handwriting on the lines */
+.e-desc{min-width:0}
+.d-text{margin:0;font:500 30px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive}
+.d-text span{font-size:25px;line-height:1;white-space:pre-line;color:var(--ink)}
+.d-edit{display:block;height:var(--g);border:0;background:none;padding:0;color:var(--forest);font:600 13px/var(--g) var(--body);cursor:pointer}
+.d-edit:hover{text-decoration:underline}
+.d-in{display:block;width:100%;margin:0;padding:0 2px;border:0;border-radius:0;background:rgba(255,253,247,.55);outline:1.5px dashed rgba(180,71,47,.45);outline-offset:0;
+  font:500 25px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--ink);resize:vertical;min-height:calc(var(--g) * 2)}
+.d-btns{display:flex;align-items:center;gap:14px;height:var(--g)}
+.d-btns button{border:0;background:none;padding:0;font:700 13px/1 var(--body);color:var(--muted);cursor:pointer}
+.d-btns .d-save{color:var(--forest)}
+#t-journal{margin-top:6px}
