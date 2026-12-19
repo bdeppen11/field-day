@@ -362,11 +362,11 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 // ---------- Feed tab ----------
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
 // or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
-const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid" d="M2 12c2.6-4.4 6.1-6.6 10-6.6S19.4 7.6 22 12c-2.6 4.4-6.1 6.6-10 6.6S4.6 16.4 2 12Z"/><circle class="e-iris" cx="12" cy="12" r="3.6"/></svg>`;
+const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-heart" d="M12 20.5s-7.6-4.6-9.3-9.2C1.5 8 3.4 4.6 6.8 4.3c2.1-.2 3.9 1 5.2 2.8 1.3-1.8 3.1-3 5.2-2.8 3.4.3 5.3 3.7 4.1 7-1.7 4.6-9.3 9.2-9.3 9.2Z"/></svg>`;   // the Like button's heart
 async function viewStream(){
   if (!requireAuth("feed")) return;
   view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1>
-      <a class="btn small" href="#/feed/tracking" id="s-people">Tracking</a></section>
+      <a class="btn small" href="#/feed/tracking" id="s-people">Following</a></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
@@ -376,15 +376,15 @@ async function viewStream(){
   names.delete(me);
   if (names.size) { const { data: P } = await sb.from("profiles").select("*").in("inat_login", [...names.values()].map(p => p.login));
     (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; }); }
-  $("#s-people").textContent = names.size ? `Tracking ${names.size}` : "Tracking";
+  $("#s-people").textContent = names.size ? `Following ${names.size}` : "Following";
   const friendsN = names.size;
   if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your Feed Is Empty</h2>
-      <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find People to Track</a></div></div>`; return; }
+      <p class="muted" style="margin:0">Follow people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find People to Follow</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
   mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true,
-    end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Track people</a> to see theirs too.`}`
-      : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Track people</a> to see theirs.`}`});
+    end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Follow people</a> to see theirs too.`}`
+      : `No sightings in the past month${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Follow people</a> to see theirs.`}`});
 }
 
 // ---- The journal: sightings as notebook entries (used by the Feed and by your Journal on your profile page) ----
@@ -427,7 +427,7 @@ function mountJournal(box, opt){
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts">${grp ? `<dt><span>Group</span></dt><dd><span>${esc(grp)}</span></dd>` : ""}${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
-          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span>
+          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Like">${eyeIcon}<span>Like</span></button><span class="eye-n"></span>
             <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
@@ -464,8 +464,8 @@ function mountJournal(box, opt){
   // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
   const eyes = new Map();   // obs id -> Set of user ids
   const paintEye = el => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(), mine = set.has(meId), b = el.querySelector(".eye");
-    b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Good eye!" : "Good eye";
-    el.querySelector(".eye-n").textContent = set.size ? `${set.size} good eye${set.size === 1 ? "" : "s"}` : ""; };
+    b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Liked" : "Like";
+    el.querySelector(".eye-n").textContent = set.size ? `${set.size} like${set.size === 1 ? "" : "s"}` : ""; };
   const toggleEye = async (el, forceOn) => { if (!meId) { location.hash = "#/login?next=" + encodeURIComponent(location.hash.slice(2)); return; }
     const id = +el.dataset.obs, set = eyes.get(id) || new Set(); eyes.set(id, set);
     const on = !set.has(meId); if (forceOn && !on) return; if (on) set.add(meId); else set.delete(meId); paintEye(el);
@@ -575,10 +575,10 @@ function mountJournal(box, opt){
 // Feed › Tracking: who you track, who tracks you, and people from your leagues
 async function viewTracking(){
   if (!requireAuth("feed/tracking")) return;
-  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/feed">← Feed</a><h1>Tracking</h1>
-      <p class="muted" style="margin:0">Track anyone by their iNaturalist username and their sightings show up in your feed. It's one-way: they don't have to track you back.</p></section>
-    <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Track someone<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
-      <button class="btn primary" type="submit">Track</button></form><div class="err" id="f-err" hidden></div></section>
+  view.innerHTML = `<section class="lhead"><a class="eyebrow back" href="#/feed">← Peer Review</a><h1>Following</h1>
+      <p class="muted" style="margin:0">Follow anyone by their iNaturalist username and their sightings show up in Peer Review. They don't have to follow you back.</p></section>
+    <section class="card" style="gap:8px"><form id="f-add" class="f-add"><label for="f-login">Follow someone<input id="f-login" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label>
+      <button class="btn primary" type="submit">Follow</button></form><div class="err" id="f-err" hidden></div></section>
     <section class="list" id="t-mine"><div class="empty">Loading…</div></section>
     <section class="list" id="t-them"></section>
     <section class="list" id="t-league"></section>`;
@@ -608,18 +608,18 @@ async function viewTracking(){
       leagueIds.length ? sb.from("league_members").select("profile:profiles(display_name, inat_login)").in("league_id", leagueIds) : Promise.resolve({data: []})]);
     const nm = new Map((PM.data || []).map(p => [String(p.inat_login).toLowerCase(), p.display_name]));
     const box1 = $("#t-mine"), box2 = $("#t-them"), box3 = $("#t-league"); if (!box1) return;
-    box1.innerHTML = `<h2 class="t-h">You Track <span>${mine.length}</span></h2>` + (mine.length ? mine.map(l => row({login: l, name: nm.get(l.toLowerCase())}, `<button class="btn small" type="button" data-untrack>Untrack</button>`)).join("")
-      : `<div class="empty">You're not tracking anyone yet. Add someone above.</div>`);
+    box1.innerHTML = `<h2 class="t-h">Following <span>${mine.length}</span></h2>` + (mine.length ? mine.map(l => row({login: l, name: nm.get(l.toLowerCase())}, `<button class="btn small" type="button" data-untrack>Unfollow</button>`)).join("")
+      : `<div class="empty">You're not following anyone yet. Add someone above.</div>`);
     const trackers = (PT.data || []).filter(p => p.inat_login);
-    box2.innerHTML = `<h2 class="t-h">Your Trackers <span>${trackerIds.length}</span></h2>` + (trackers.length ? trackers.map(p => row({login: p.inat_login, name: p.display_name},
-        tracked.has(p.inat_login.toLowerCase()) ? `<span class="chip">Tracking ✓</span>` : `<button class="btn small primary" type="button" data-track>Track Back</button>`)).join("")
-      : `<div class="empty">Nobody's tracking you yet. Share your tree to get some trackers.</div>`);
+    box2.innerHTML = `<h2 class="t-h">Followers <span>${trackerIds.length}</span></h2>` + (trackers.length ? trackers.map(p => row({login: p.inat_login, name: p.display_name},
+        tracked.has(p.inat_login.toLowerCase()) ? `<span class="chip">Following ✓</span>` : `<button class="btn small primary" type="button" data-track>Follow Back</button>`)).join("")
+      : `<div class="empty">Nobody's following you yet. Share your tree to get some followers.</div>`);
     const seenL = new Set(), mates = [];
     (LM.data || []).forEach(m => { const l = m.profile?.inat_login, k = String(l || "").toLowerCase(); if (!l || k === me || tracked.has(k) || seenL.has(k)) return; seenL.add(k); mates.push({login: l, name: m.profile.display_name}); });
-    box3.innerHTML = mates.length ? `<h2 class="t-h">From Your Leagues</h2>` + mates.map(p => row(p, `<button class="btn small primary" type="button" data-track>Track</button>`)).join("") : "";
+    box3.innerHTML = mates.length ? `<h2 class="t-h">From Your Leagues</h2>` + mates.map(p => row(p, `<button class="btn small primary" type="button" data-track>Follow</button>`)).join("") : "";
     view.querySelectorAll("[data-untrack]").forEach(b => b.onclick = async () => { b.disabled = true; await untrack(b.closest("[data-login]").dataset.login); load(); });
     view.querySelectorAll("[data-track]").forEach(b => b.onclick = async () => { b.disabled = true; const l = b.closest("[data-login]").dataset.login, { error } = await track(l);
-      if (error) { toast(error.message); b.disabled = false; return; } toast("Tracking @" + l); load(); });
+      if (error) { toast(error.message); b.disabled = false; return; } toast("Following @" + l); load(); });
     for (const bx of [box1, box2, box3]) await fill(bx);
   };
   $("#f-add").onsubmit = async e => { e.preventDefault(); const err = $("#f-err"); err.hidden = true;
@@ -629,7 +629,7 @@ async function viewTracking(){
     if (!u) return say(`No iNaturalist user named "${login}".`);
     if (u.login.toLowerCase() === me) return say("That's you!");
     const { error } = await track(u.login); if (error) return say(error.message);
-    $("#f-login").value = ""; toast("Tracking @" + u.login); load(); };
+    $("#f-login").value = ""; toast("Following @" + u.login); load(); };
   load();
 }
 
@@ -2414,14 +2414,14 @@ async function friendButton(u){
   if (p && p.bio && h) h.insertAdjacentHTML("afterend", `<p class="t-bio">${esc(p.bio)}</p>`);
   const counts = async () => { try { const c = await trackCounts(u.login, p && p.id);
     if (sub) { let el = view.querySelector(".t-counts"); if (!el) { el = document.createElement("p"); el.className = "t-counts"; sub.after(el); }
-      el.textContent = plural(c.trackers, "tracker") + (c.tracking != null ? ` · tracking ${c.tracking.toLocaleString()}` : ""); } } catch(e) {} };
+      el.textContent = plural(c.trackers, "follower") + (c.tracking != null ? ` · following ${c.tracking.toLocaleString()}` : ""); } } catch(e) {} };
   counts();
-  if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Track</a>`; return; }
+  if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Follow</a>`; return; }
   const draw = async () => { const on = await isTracking(u.login);
-    box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="${on ? "Tap to stop tracking" : "Their sightings will show up in your feed"}">${on ? "Tracking ✓" : "Track"}</button>`;
+    box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="${on ? "Tap to unfollow" : "Their sightings will show up in Peer Review"}">${on ? "Following ✓" : "Follow"}</button>`;
     const b = box.querySelector("button"); b.onclick = async () => { b.disabled = true;
       const { error } = on ? await untrack(u.login) : await track(u.login);
-      if (error) toast(error.message); else if (!on) toast("Tracking @" + u.login + ". Their sightings will show up in your feed.");
+      if (error) toast(error.message); else if (!on) toast("Following @" + u.login + ". Their sightings will show up in Peer Review.");
       draw(); counts(); };
   };
   draw();
