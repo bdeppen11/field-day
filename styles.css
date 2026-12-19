@@ -416,7 +416,7 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 /* your profile: your own photo and a short bio */
 .me-top{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:start}
 .me-photo{display:flex;flex-direction:column;align-items:center;gap:8px;width:120px}
-.me-photo .me-av{width:104px;height:104px;font:800 40px/1 var(--display);display:grid;place-items:center;object-fit:cover;box-shadow:0 0 0 3px var(--surface),0 0 0 4.5px var(--forest)}
+:is(.me-photo,.me-v-photo) .me-av{width:104px;height:104px;font:800 40px/1 var(--display);display:grid;place-items:center;object-fit:cover;box-shadow:0 0 0 3px var(--surface),0 0 0 4.5px var(--forest)}
 .me-photo .btn{width:100%;cursor:pointer}
 .me-fields{display:flex;flex-direction:column;gap:14px;min-width:0}
 #p-bio{min-height:76px}
@@ -429,7 +429,7 @@ nav a.acct img{width:100%;height:100%;border-radius:50%;object-fit:cover;display
 .av-out{display:inline-flex;flex:none;line-height:0;filter:drop-shadow(1.3px 0 0 var(--forest)) drop-shadow(-1.3px 0 0 var(--forest)) drop-shadow(0 1.3px 0 var(--forest)) drop-shadow(0 -1.3px 0 var(--forest))}
 .avatar.shaped,.acct-av.shaped{border-radius:0!important;border:0!important;box-shadow:none!important;background:var(--forest-soft);object-fit:cover;
   -webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
-.me-photo .av-out{filter:drop-shadow(2px 0 0 var(--forest)) drop-shadow(-2px 0 0 var(--forest)) drop-shadow(0 2px 0 var(--forest)) drop-shadow(0 -2px 0 var(--forest)) drop-shadow(0 3px 5px rgba(0,0,0,.2))}
+:is(.me-photo,.me-v-photo) .av-out{filter:drop-shadow(2px 0 0 var(--forest)) drop-shadow(-2px 0 0 var(--forest)) drop-shadow(0 2px 0 var(--forest)) drop-shadow(0 -2px 0 var(--forest)) drop-shadow(0 3px 5px rgba(0,0,0,.2))}
 .e-who .av-out{filter:drop-shadow(1.2px 0 0 var(--forest)) drop-shadow(-1.2px 0 0 var(--forest)) drop-shadow(0 1.2px 0 var(--forest)) drop-shadow(0 -1.2px 0 var(--forest))}
 .e-who .avatar.shaped{width:48px;height:38px}
 nav a.acct.has-shape{background:none;box-shadow:none;border-radius:0;width:44px;height:36px}
@@ -473,3 +473,5 @@ nav a.acct.has-shape .acct-av{width:44px;height:36px}
 .me-links button:focus-visible,.me-links label:focus-within{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
 .me-links [hidden]{display:none!important}
 @media (max-width:560px){.me-links{flex-direction:row;flex-wrap:wrap;gap:6px 14px}}
+:is(.me-photo,.me-v-photo) .me-av.shaped{width:124px;height:104px}
+.me-v-photo{width:130px}
