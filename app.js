@@ -299,23 +299,22 @@ async function viewStream(){
     const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<span class="avatar">${esc((name || "?")[0].toUpperCase())}</span>`;
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
-    const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="e-stamp q">Needs ID</span>` : "";
+    const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "";
     return `<article class="post entry" data-obs="${o.id}">
       <div class="e-head"><span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}
         <a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span>${esc(name)}</span></a></div>
       <div class="e-body">
         ${ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : ""}
         <div class="e-side">
-          <div class="e-row"><b class="e-sp">${esc(sp)}</b></div>
+          <div class="e-row e-sp-row"><b class="e-sp" title="${esc(sp)}">${esc(sp)}</b></div>
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
-          <dl class="e-facts">${grp ? `<dt><span>Group</span></dt><dd><span>${esc(grp)}</span></dd>` : ""}${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}
-            <dt><span>ID</span></dt><dd><span>${o.quality_grade === "research" ? "Research grade" : o.quality_grade === "needs_id" ? "Needs ID" : "Casual"}</span></dd></dl>
-          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span></div>
-          <div class="e-row e-open"><a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">Open on iNaturalist</a>${ph ? "" : stamp}</div>
+          <dl class="e-facts">${grp ? `<dt><span>Group</span></dt><dd><span>${esc(grp)}</span></dd>` : ""}${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}</dl>
+          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span>
+            <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
+          <div class="e-comments"><ol class="c-list"></ol>
+            <form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form></div>
         </div>
-      </div>
-      <div class="e-comments"><ol class="c-list"></ol>
-        <form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form></div></article>`; };
+      </div></article>`; };
   // comments (table comments: id, obs_id, owner, body); names come from kwero profiles
   const people = new Map([[meId, "You"]]);
   const commentLi = c => `<li data-c="${esc(c.id)}"><b>${esc(people.get(c.owner) || "Someone")}</b> <span>${esc(c.body)}</span>${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}</li>`;
@@ -337,12 +336,12 @@ async function viewStream(){
     if (error && !/duplicate/i.test(error.message)) { if (on) set.delete(meId); else set.add(meId); paintEye(el); toast(error.message); } };
   // keep the handwriting on the journal's ruled lines: rows of writing are one line (32px) tall; photos and entries are padded
   // so whatever follows them starts on a line; the rules are moved to the handwriting's measured baseline
-  const G = 32, snap = () => { if (!document.body.contains(box)) return;
+  const G = 36, snap = () => { if (!document.body.contains(box)) return;
     const head = box.querySelector(".e-head");
     if (head) { const p = document.createElement("span"); p.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; head.appendChild(p);
       const base = p.getBoundingClientRect().top - head.getBoundingClientRect().top; p.remove();
       const top = posts.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop;
-      box.style.setProperty("--gy", (top + base + 2 - 31).toFixed(1) + "px"); }
+      box.style.setProperty("--gy", (top + base + 2 - (G - 1)).toFixed(1) + "px"); }
     const o0 = posts.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
     posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body");
       if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
@@ -2292,6 +2291,7 @@ async function route(){
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const params = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean);
+  document.documentElement.classList.toggle("desk", ["feed", "stream", "friends"].includes(parts[0]));   // the Feed tab: a light journal on a dark desk
   window.scrollTo(0,0);
   try {
     if (!parts.length) viewHome();

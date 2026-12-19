@@ -8,7 +8,15 @@
   --mono:"Fraunces",Georgia,serif;
   color-scheme:light;
 }
-/* one look everywhere: the Kestrel rust field-guide palette, even when the device is in dark mode */
+/* dark mode follows the device; the Feed tab is always a dark desk with the light journal lying on it */
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#1b1713; --surface:#24201a; --ink:#f1e8d6; --muted:#b5a891; --line:#3a332a;
+  --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; color-scheme:dark}}
+:root[data-theme="dark"],:root.desk{
+  --bg:#1b1713; --surface:#24201a; --ink:#f1e8d6; --muted:#b5a891; --line:#3a332a;
+  --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; color-scheme:dark}
+:root.desk body{background:#1d1813 radial-gradient(ellipse at 50% 0%,rgba(255,236,200,.07),transparent 60%) fixed;
+  background-image:radial-gradient(ellipse at 50% 0%,rgba(255,236,200,.08),transparent 60%),repeating-linear-gradient(92deg,rgba(255,255,255,.012) 0 2px,transparent 2px 9px,rgba(0,0,0,.05) 9px 11px,transparent 11px 23px)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
@@ -315,80 +323,72 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .t-h{font-size:20px;display:flex;align-items:baseline;gap:8px;margin-top:6px}
 .t-h span{font:700 14px/1 var(--body);color:var(--muted)}
 .t-counts{margin:2px 0 0;font-size:13px;font-weight:600;color:var(--forest)}
-/* the feed as a field journal: one long ruled page, photos taped in, notes in handwriting.
-   Everything sits on a 32px grid: each line of writing is one ruled line high, and the app nudges the photos and entries so
-   the writing after them lands back on the lines (it also measures the handwriting's baseline and moves the rules to it). */
-.feed-col.journal{--g:32px;--gy:-4px;position:relative;max-width:820px;gap:0;padding:32px 26px 32px 74px;border-radius:6px 14px 14px 6px;border:1px solid var(--line);
-  background-color:var(--page);background-image:repeating-linear-gradient(to bottom,transparent 0 31px,var(--rule) 31px 32px);background-position:0 var(--gy);
-  box-shadow:0 1px 0 var(--line),0 10px 24px -14px rgba(40,28,15,.45)}
-.feed-col.journal::before{content:"";position:absolute;left:56px;top:0;bottom:0;width:0;border-left:1.5px solid var(--forest);opacity:.35}
-.feed-col.journal::after{content:"";position:absolute;left:18px;top:16px;bottom:16px;width:14px;
-  background:radial-gradient(circle at 7px 7px,var(--bg) 5px,var(--line) 5.5px,transparent 6.5px) 0 0/14px 64px repeat-y}
+/* the feed as a field journal: one long ruled page (always light paper, even on the dark desk), photos taped in, writing on the lines.
+   Everything sits on a 36px grid: each line of writing is one ruled line high; the app nudges blocks so writing lands back on the lines
+   and moves the rules to the handwriting's measured baseline. */
+.feed-col.journal{--bg:#f4eddc;--surface:#fffbf1;--ink:#2a2620;--muted:#5a5145;--line:#d9cdb0;--forest:#b4472f;--forest-soft:#f2dcd3;--danger:#a33b2b;
+  --page:#fbf6e8;--rule:#e4d9bf;--tape:rgba(226,208,160,.75);--g:36px;--gy:-4px;color:var(--ink);color-scheme:light;
+  position:relative;max-width:860px;gap:0;padding:36px 34px 36px 84px;border-radius:6px 14px 14px 6px;
+  background-color:var(--page);background-image:repeating-linear-gradient(to bottom,transparent 0 35px,var(--rule) 35px 36px);background-position:0 var(--gy);
+  box-shadow:0 1px 0 rgba(0,0,0,.25),0 24px 48px -18px rgba(0,0,0,.7),0 2px 6px rgba(0,0,0,.35)}
+.feed-col.journal::before{content:"";position:absolute;left:64px;top:0;bottom:0;width:0;border-left:1.5px solid var(--forest);opacity:.38}
+.feed-col.journal::after{content:"";position:absolute;left:20px;top:18px;bottom:18px;width:16px;
+  background:radial-gradient(circle at 8px 8px,#1d1813 5.5px,rgba(0,0,0,.25) 6.2px,transparent 7px) 0 0/16px 72px repeat-y}
 .journal #s-posts{gap:0;container-type:inline-size}
 .journal .entry{background:none;border:0;border-radius:0;overflow:visible;padding:0;position:relative}
 .journal .entry + .entry{padding-top:var(--g)}
-.journal .entry + .entry::before{content:"";position:absolute;left:18%;right:18%;top:calc(var(--g) / 2 - 4px);height:8px;opacity:.5;
-  background:radial-gradient(circle,var(--muted) 1.3px,transparent 1.8px) 0 50%/14px 8px repeat-x}
-/* rows of writing: every row has the same handwriting "strut" (27px Caveat on a 32px line) so all baselines sit on the rules */
-.e-row,.e-head,.e-note,.e-where{display:block;font:500 27px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--ink);margin:0}
+.journal .entry + .entry::before{content:"";position:absolute;left:20%;right:20%;top:calc(var(--g) / 2 - 4px);height:8px;opacity:.45;
+  background:radial-gradient(circle,var(--muted) 1.4px,transparent 1.9px) 0 50%/16px 8px repeat-x}
+/* rows of writing share one handwriting "strut" (30px Caveat on a 36px line), so every baseline sits on a rule */
+.e-row,.e-head,.e-facts dt,.e-facts dd,.c-list li{display:block;font:500 30px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--ink);margin:0}
 .e-head{height:var(--g);white-space:nowrap}
-.e-date{font-weight:600}
-.e-time{font-size:20px;line-height:1;color:var(--muted);margin-left:8px}
-.e-who{float:right;height:var(--g);display:inline-flex;align-items:center;gap:7px;color:var(--muted);text-decoration:none;font:600 13px/1 var(--body)}
+.e-date{font-weight:700}
+.e-time{font-size:22px;line-height:1;color:var(--muted);margin-left:10px}
+.e-who{float:right;height:var(--g);display:inline-flex;align-items:center;gap:8px;color:var(--muted);text-decoration:none;font:600 14px/1 var(--body)}
 .e-who:hover span{color:var(--ink);text-decoration:underline}
-.e-who .avatar{width:24px;height:24px;font-size:11px;display:inline-grid;place-items:center}
-.e-photo{margin:16px auto 0;position:relative;background:#fffdf7;padding:9px 9px 26px;box-shadow:0 1px 2px rgba(40,28,15,.25),0 8px 18px -10px rgba(40,28,15,.5);transform:rotate(-1.1deg);width:92%}
-.journal .entry:nth-child(even) .e-photo{transform:rotate(.9deg)}
-.e-photo img{display:block;width:100%;height:auto;max-height:70vh;object-fit:cover}
-.tape{position:absolute;z-index:2;width:72px;height:22px;background:var(--tape);box-shadow:0 1px 1px rgba(40,28,15,.12);top:-11px}
-.tape.t1{left:-12px;transform:rotate(-24deg)}
-.tape.t2{right:-12px;transform:rotate(22deg)}
-.journal .post-n{top:16px;right:16px}
-.e-note{padding:0 4px}
-.e-sp{font-size:29px;line-height:1;font-weight:600}
-.e-note i{font:italic 13px/1 var(--body);color:var(--muted);margin-left:8px}
-.e-where{padding:0 4px;font-size:21px;color:var(--muted)}
-.e-where span{line-height:1}
-.e-stamp{position:absolute;right:12px;bottom:2px;z-index:2;transform:rotate(-6deg);background:#fffdf7;color:#b4472f;border:2.5px solid #b4472f;border-radius:7px;padding:4px 10px;
-  box-shadow:inset 0 0 0 1.5px #fffdf7,inset 0 0 0 3px rgba(180,71,47,.85);font:800 12px/1.15 var(--body);text-transform:uppercase;letter-spacing:.14em;white-space:nowrap}
-.e-stamp.q{color:#8a6410;border-color:#c08a17;box-shadow:inset 0 0 0 1.5px #fffdf7,inset 0 0 0 3px rgba(192,138,23,.8)}
-.journal .post-act{height:var(--g);padding:0 4px;margin:0;align-items:center}
-.journal .eye{padding:3px 11px 3px 8px}
-.journal .s-end{margin:0;padding:var(--g) 0 0;font:500 22px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive}
-.journal .s-empty{background:transparent;border:0;box-shadow:none}
-@media (max-width:560px){
-  .feed-col.journal{padding:32px 14px 32px 44px}
-  .feed-col.journal::before{left:32px}
-  .feed-col.journal::after{left:8px;width:12px;background-size:12px 56px}
-  .e-photo{width:100%}
-  .e-head{white-space:normal;height:auto}
-}
-/* journal entry: photo and details side by side (like the leaf card), comments below; every row is one ruled line */
+.e-who .avatar{width:26px;height:26px;font-size:12px;display:inline-grid;place-items:center}
 .e-body{display:block}
-.e-side{padding:0 4px}
+.e-photo{margin:14px auto 0;position:relative;background:#fffdf7;padding:8px 8px 22px;box-shadow:0 1px 2px rgba(40,28,15,.25),0 8px 18px -10px rgba(40,28,15,.5);transform:rotate(-.7deg);width:100%}
+.journal .entry:nth-child(even) .e-photo{transform:rotate(.6deg)}
+.e-photo img{display:block;width:100%;height:auto;max-height:420px;object-fit:cover}
+.tape{position:absolute;z-index:2;width:64px;height:20px;background:var(--tape);box-shadow:0 1px 1px rgba(40,28,15,.12);top:-10px}
+.tape.t1{left:-10px;transform:rotate(-24deg)}
+.tape.t2{right:-10px;transform:rotate(22deg)}
+.journal .post-n{top:14px;right:14px}
+.e-stamp{position:absolute;right:10px;bottom:2px;z-index:2;transform:rotate(-6deg);background:#fffdf7;color:#b4472f;border:2.5px solid #b4472f;border-radius:7px;padding:4px 10px;
+  box-shadow:inset 0 0 0 1.5px #fffdf7,inset 0 0 0 3px rgba(180,71,47,.85);font:800 12px/1.15 var(--body);text-transform:uppercase;letter-spacing:.14em;white-space:nowrap}
+.e-side{min-width:0}
 .e-row{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.e-sci i{font:italic 14px/1 var(--body);color:var(--muted)}
-.e-facts{display:grid;grid-template-columns:auto 1fr;column-gap:12px;margin:0}
-.e-facts dt,.e-facts dd,.c-list li{font:500 27px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;margin:0}
-.e-facts dt span{font:700 10px/1 var(--body);text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.e-sp{font-size:36px;line-height:1;font-weight:700}
+.e-sci i{font:italic 16px/1 var(--body);color:var(--muted)}
+.e-facts{display:grid;grid-template-columns:auto 1fr;column-gap:14px;margin:0}
+.e-facts dt span{font:700 11px/1 var(--body);text-transform:uppercase;letter-spacing:.12em;color:var(--muted)}
 .e-facts dd{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.e-facts dd span{font:500 15px/1 var(--body);color:var(--ink)}
-.journal .e-side .post-act{padding:0}
-.e-open{font-size:12px}
-.e-open .post-open{margin:0;font:500 12px/1 var(--body)}
-.e-open .e-stamp{position:static;margin-left:10px;display:inline-block}
-.e-comments{padding:0 4px}
+.e-facts dd span{font:500 17px/1 var(--body);color:var(--ink)}
+.journal .post-act{display:flex;align-items:center;gap:10px;height:var(--g);padding:0;margin:0}
+.journal .eye{padding:4px 12px 4px 9px;font-size:14px;background:transparent;color:var(--ink);border-color:var(--line)}
+.journal .eye[aria-pressed="true"]{background:var(--forest);border-color:var(--forest);color:#fffbf1}
+.journal .eye-n{font-size:14px}
+.journal .post-open{margin-left:auto;font:600 13px/1 var(--body);color:var(--muted)}
 .c-list{list-style:none;margin:0;padding:0}
-.c-list b,.c-list span{font:400 14px/1 var(--body);color:var(--ink)}
+.c-list b,.c-list span{font:400 16px/1 var(--body);color:var(--ink)}
 .c-list b{font-weight:700}
-.c-del{border:0;background:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 4px}
+.c-del{border:0;background:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:0 4px}
 .c-del:hover{color:var(--danger)}
 .c-form{display:flex;flex-direction:row;align-items:center;gap:8px;height:var(--g)}
-.c-in{flex:1;min-width:0;height:28px;border:0;border-radius:0;background:transparent;padding:0;font:400 14px/28px var(--body);color:var(--ink);outline:none}
+.c-in{flex:1;min-width:0;height:30px;border:0;border-radius:0;background:transparent;padding:0;font:400 16px/30px var(--body);color:var(--ink);outline:none}
 .c-in::placeholder{color:var(--muted);font-style:italic}
-.c-go{border:0;background:none;color:var(--forest);font:700 13px/1 var(--body);cursor:pointer;padding:4px 2px}
+.c-go{border:0;background:none;color:var(--forest);font:700 14px/1 var(--body);cursor:pointer;padding:4px 2px}
 .c-in:placeholder-shown + .c-go{opacity:.45}
-@container (min-width:520px){
-  .e-body{display:grid;grid-template-columns:minmax(0,56%) minmax(0,1fr);column-gap:26px;align-items:start}
-  .e-body .e-photo{width:100%;margin-top:14px}
+.journal .s-end{margin:0;padding:var(--g) 0 0;font:500 24px/var(--g) Caveat,"Segoe Print","Bradley Hand",cursive;color:var(--muted)}
+.journal .s-empty{background:transparent;border:0;box-shadow:none}
+@container (min-width:560px){
+  .e-body{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);column-gap:34px;align-items:start}
+  .e-photo img{max-height:380px}
+}
+@media (max-width:560px){
+  .feed-col.journal{padding:36px 14px 36px 46px}
+  .feed-col.journal::before{left:34px}
+  .feed-col.journal::after{left:8px;width:14px;background-size:14px 64px}
+  .e-head{white-space:normal;height:auto}
 }
