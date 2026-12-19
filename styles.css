@@ -525,15 +525,15 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .tv-rg:hover{border-color:var(--forest);color:var(--forest)}
 .tv-rg[aria-pressed="true"]{background:var(--forest);border-color:var(--forest);color:var(--bg);box-shadow:0 0 0 3px var(--forest-soft)}
 /* someone else's profile: a narrow card on the left, their tree beside it (a preview; tap to open it big) */
-.prof{display:grid;grid-template-columns:230px minmax(0,1fr);gap:18px;align-items:start}
-.prof-side{padding:22px 18px;gap:6px;align-items:center;text-align:center;position:sticky;top:76px}
+.prof{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.prof-side{padding:28px 24px;gap:8px;align-items:center;justify-content:center;text-align:center;min-height:440px}
 .ps-photo{margin-bottom:8px}
-.ps-av{width:132px;height:132px;font:800 48px/1 var(--display);display:grid;place-items:center;object-fit:cover;box-shadow:0 0 0 3px var(--surface),0 0 0 4.5px var(--forest)}
-.ps-name{font-size:22px;line-height:1.15;overflow-wrap:anywhere}
-.ps-at{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-.ps-bio{margin:6px 0 2px;white-space:pre-line;line-height:1.45;font-size:14.5px}
-.ps-counts{margin:4px 0 6px}
-.ps-btns{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:4px}
+.ps-av{width:168px;height:168px;font:800 60px/1 var(--display);display:grid;place-items:center;object-fit:cover;box-shadow:0 0 0 3px var(--surface),0 0 0 4.5px var(--forest)}
+.ps-name{font-size:28px;line-height:1.15;overflow-wrap:anywhere}
+.ps-at{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.ps-bio{margin:8px 0 2px;max-width:42ch;white-space:pre-line;line-height:1.5;font-size:16px}
+.ps-counts{margin:4px 0 8px;font-size:15px}
+.ps-btns{display:flex;flex-direction:column;gap:8px;width:100%;max-width:260px;margin-top:4px}
 .ps-btns > *, .ps-btns #t-friend > *{width:100%;justify-content:center}
 .ps-btns #t-friend{display:block}
 .ps-meta{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
@@ -545,6 +545,15 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .prof-tree:not(.open) :is(.tv-tools,.tv-rg,.tv-crumbs,#tree,.pt-in > p){display:none}
 .prof-tree.none:not(.open) #tree{display:flex}
 .prof-tree:not(.open) .tv-svg{pointer-events:none}
+/* the preview is exactly as tall as the profile card beside it; the tree shrinks to fit */
+.prof-tree:not(.open){position:relative;min-height:340px}
+.prof-tree:not(.open) .pt-in{position:absolute;inset:0}
+.prof-tree:not(.open) .treeviz{position:absolute;inset:0;padding:8px;cursor:zoom-in}
+.prof-tree:not(.open) #tv{flex:1;min-height:0;display:flex}
+.prof-tree:not(.open) .tv-svg{aspect-ratio:auto!important;width:100%;height:100%}
+.prof-tree.none:not(.open) #tree{position:absolute;inset:0}
+/* private and you don't follow them: the whole tree box is blurred behind the note */
+.prof-tree.locked:not(.open) .treeviz{filter:blur(7px) saturate(.8);cursor:default}
 .pt-cover{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;padding:16px;border:0;border-radius:var(--radius,16px);
   background:linear-gradient(to top,rgba(42,38,32,.42),rgba(42,38,32,0) 38%);color:#fff;font:700 15px/1.2 var(--body);cursor:zoom-in;opacity:0;transition:opacity .2s}
 .pt-cover span{background:var(--forest);padding:8px 16px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
@@ -561,7 +570,7 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .prof-tree.open .pt-head{display:flex}
 .prof-tree.open .tv-svg{max-height:calc(100vh - 190px)}
 body.pt-lock{overflow:hidden}
-@media (max-width:700px){.prof{grid-template-columns:1fr}.prof-side{position:static}.prof-tree.open{padding:6px}.prof-tree.open .pt-in{padding:10px}}
+@media (max-width:700px){.prof{grid-template-columns:1fr}.prof-side{min-height:0}.prof-tree:not(.open){min-height:380px}.prof-tree.open{padding:6px}.prof-tree.open .pt-in{padding:10px}}
 /* Your Tabs (profile): put the three main tabs in your own order */
 .tabs-pref{gap:10px}
 .tp-list{list-style:none;margin:4px 0 0;padding:0;display:flex;gap:10px;flex-wrap:wrap}
@@ -577,3 +586,10 @@ body.pt-lock{overflow:hidden}
 .tp-mv{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:700 18px/1 var(--body);cursor:pointer;display:grid;place-items:center;padding:0}
 .tp-mv:hover:not(:disabled){border-color:var(--forest);color:var(--forest)}
 .tp-mv:disabled{opacity:.3;cursor:default}
+/* your profile: Public / Private switch */
+.priv-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 6px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:2px;background:var(--bg)}
+.seg button{border:0;background:none;padding:6px 14px;border-radius:999px;font:700 13px/1 var(--body);color:var(--muted);cursor:pointer}
+.seg button[aria-checked="true"]{background:var(--forest);color:var(--bg)}
+.seg button:not([aria-checked="true"]):hover{color:var(--forest)}
+.priv-row .hint{font-size:12.5px}

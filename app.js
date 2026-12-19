@@ -229,7 +229,6 @@ async function viewMe(params){
               <label for="p-inat">iNaturalist username <span class="hint">From your iNaturalist profile link</span><input id="p-inat" autocomplete="off" value="${esc(profile?.inat_login || "")}" placeholder="e.g. birdnerd22"></label>
             </div>
             <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
-            <label class="check" for="p-private"><input type="checkbox" id="p-private"${profile?.private ? " checked" : ""}> Private profile <span class="hint">Only people who follow you can open your tree and list</span></label>
           </div>
         </div>
         <div class="me-adj" id="p-adjbox" hidden>
@@ -249,14 +248,22 @@ async function viewMe(params){
       <ol class="tp-list" id="tp-list"></ol></section>`;
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
-      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist${profile?.private ? " · Private profile" : ""}</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
+      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
         ${profile?.inat_login ? `<a class="t-counts me-counts" href="#/me/following" id="p-counts">Followers · Following</a>` : ""}
+        ${profile?.inat_login ? `<div class="priv-row"><div class="seg" role="radiogroup" aria-label="Who can explore your tree">
+          <button type="button" role="radio" data-p="0" aria-checked="${!profile?.private}">Public</button><button type="button" role="radio" data-p="1" aria-checked="${!!profile?.private}">Private</button></div>
+          <span class="hint" id="p-privhint">${profile?.private ? "Only people who follow you can explore your tree. Everyone else sees it blurred." : "Anyone can explore your tree and list."}</span></div>` : ""}
         <div><button class="btn small primary" type="button" id="p-edit">Edit</button></div></div>`;
     $("#p-edit").onclick = () => editMode(true);
+    // public / private, saved as soon as you pick one
+    $("#p-view").querySelectorAll(".seg [data-p]").forEach(b => b.onclick = async () => { const priv = b.dataset.p === "1"; if (!!profile?.private === priv) return;
+      const { error } = await sb.from("profiles").update({private: priv}).eq("id", session.user.id);
+      if (error) return toast("Couldn't save: " + error.message);
+      await loadProfile(); drawView(); toast(priv ? "Your profile is private" : "Your profile is public"); });
     if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
   const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on;
-    if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-private").checked = !!profile?.private; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
+    if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
     else { $("#p-adjbox").hidden = true; drawView(); } };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
@@ -333,8 +340,7 @@ async function viewMe(params){
       try { const u = await findInatUser(login); if (!u) { err.textContent = `No iNaturalist user named "${login}".`; err.hidden = false; $("#p-status").textContent=""; return; } canonical = u.login; }
       catch(x){ err.textContent = "Couldn't reach iNaturalist. Try again in a moment."; err.hidden = false; return; }
     }
-    let { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null, private: $("#p-private").checked}).eq("id", session.user.id);
-    if (error && /private/.test(error.message)) ({ error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null}).eq("id", session.user.id));   // (before private.sql has been run)
+    let { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null}).eq("id", session.user.id);
     if (error && /bio/.test(error.message)) ({ error } = await sb.from("profiles").update({display_name:name, inat_login:canonical}).eq("id", session.user.id));   // (before profile_extras.sql has been run)
     if (error) { err.textContent = error.message; err.hidden = false; return; }
     await loadProfile(); renderNav(); $("#p-status").textContent = "Saved."; if (!next) editMode(false);
@@ -2439,7 +2445,7 @@ async function viewTree(login, params){
     document.addEventListener("keydown", function esc(e){ if (!document.body.contains(pt)) return document.removeEventListener("keydown", esc); if (e.key === "Escape" && pt.classList.contains("open") && !document.querySelector(".leafbox")) close(); });
     if (cover) cover.onclick = open;
     friendButton(u, st => { if (!cover) return; const ok = !st.private || st.following;
-      cover.disabled = !ok; cover.classList.toggle("locked", !ok);
+      cover.disabled = !ok; cover.classList.toggle("locked", !ok); pt.classList.toggle("locked", !ok);
       cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
       if (ok && params.get("open") === "1" && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
       if (!ok && pt.classList.contains("open")) close(); });
