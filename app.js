@@ -516,12 +516,15 @@ function mountJournal(box, opt){
   // last page = the latest). It opens on the last page; flip back for older ones, or jump straight to a page number.
   if (opt.paged) { const per = opt.paged; let pages = 0, cur = 0, busyP = false;
     posts.insertAdjacentHTML("afterend", `<nav class="j-pager" hidden aria-label="Journal pages"><button type="button" class="j-turn" data-d="-1">‹ Flip back</button>
-      <span class="j-pno">Page <b></b> of <span></span></span><button type="button" class="j-turn" data-d="1">Flip forward ›</button>
-      <form class="j-go"><label>Go to page <input type="number" min="1" inputmode="numeric" aria-label="Page number"></label><button type="submit">Go</button></form></nav>`);
+      <form class="j-pno">Page <input class="j-num" type="text" inputmode="numeric" autocomplete="off" aria-label="Page number: type one to jump to it" title="Click and type a page number"> of <span></span>
+        <button type="submit" class="j-go" hidden>Go to page <b></b></button></form><button type="button" class="j-turn" data-d="1">Flip forward ›</button></nav>`);
     const pager = box.querySelector(".j-pager"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const paint = () => { pager.hidden = pages < 1; pager.querySelector(".j-pno b").textContent = cur; pager.querySelector(".j-pno span").textContent = pages;
-      pager.querySelector('[data-d="-1"]').disabled = cur <= 1; pager.querySelector('[data-d="1"]').disabled = cur >= pages;
-      const inp = pager.querySelector("input"); inp.max = pages; inp.placeholder = cur; };
+    // the page number is itself the box you type in: write another number and a "Go" button appears under it
+    const num = pager.querySelector(".j-num"), goBtn = pager.querySelector(".j-go"), want = () => { const v = parseInt(num.value, 10); return v >= 1 && v <= pages ? v : 0; };
+    const sizeNum = () => { num.style.width = Math.max(1, String(num.value || cur).length) + 0.9 + "ch"; };
+    const syncGo = () => { const v = want(); goBtn.hidden = !v || v === cur; goBtn.querySelector("b").textContent = v || ""; sizeNum(); };
+    const paint = () => { pager.hidden = pages < 1; num.value = cur; pager.querySelector(".j-pno span").textContent = pages;
+      pager.querySelector('[data-d="-1"]').disabled = cur <= 1; pager.querySelector('[data-d="1"]').disabled = cur >= pages; syncGo(); };
     const show = async (p, dir) => { p = Math.max(1, Math.min(pages || 1, Math.round(p))); if (busyP || (p === cur && pages)) return; busyP = true;
       try { if (!still && cur) { posts.className = "j-posts j-out" + (dir < 0 ? "-back" : "-fwd"); await sleep(230); }
         const d = await fetchObs(per, pages ? pages - p + 1 : 1);
@@ -533,7 +536,11 @@ function mountJournal(box, opt){
       } catch(e) { posts.className = "j-posts"; endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span>`; }
       busyP = false; };
     pager.addEventListener("click", e => { const b = e.target.closest(".j-turn"); if (b && !b.disabled) show(cur + +b.dataset.d, +b.dataset.d); });
-    pager.querySelector(".j-go").addEventListener("submit", e => { e.preventDefault(); const inp = pager.querySelector("input"), p = +inp.value; inp.value = ""; if (p) show(p, p < cur ? -1 : 1); });
+    num.addEventListener("input", () => { num.value = num.value.replace(/\D/g, "").slice(0, 5); syncGo(); });
+    num.addEventListener("focus", () => num.select());
+    num.addEventListener("blur", () => setTimeout(() => { if (!want() || want() === cur) { num.value = cur; syncGo(); } }, 200));   // left blank or unchanged: put the current page back
+    num.addEventListener("keydown", e => { if (e.key === "Escape") { num.value = cur; syncGo(); num.blur(); } });
+    pager.querySelector(".j-pno").addEventListener("submit", e => { e.preventDefault(); const p = want(); if (p && p !== cur) { goBtn.hidden = true; num.blur(); show(p, p < cur ? -1 : 1); } });
     show(1, 0);
     return {resnap}; }
   const more = async () => {
