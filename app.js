@@ -46,7 +46,7 @@ function renderNav(){
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
     + tab(session ? "#/feed" : "#/login?next=feed", "Feed", at("#/feed", "#/stream", "#/friends"))
-    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}${shapeOf(profile?.avatar_shape) ? " has-shape" : ""}" title="Your account" aria-label="Your account">${shapeOf(profile?.avatar_shape) || profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av", profile.avatar_shape) : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
+    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
 }
 function requireAuth(next){
@@ -176,43 +176,17 @@ function viewLogin(params){
 }
 
 // a person's photo: the one they added to kwero, else their iNaturalist photo, else their initial
-// ---- Profile photo shapes: real organism silhouettes from PhyloPic (the same drawings as the field art on the tree) ----
-// The photo is cut to the silhouette with a CSS mask. Picked for big, solid bodies so a photo still reads inside them.
-// [label, PhyloPic image id, credit (only for CC BY drawings; the rest are public domain)]
-const AVATAR_SHAPES = {
-  circle: ["Circle"],
-  owl: ["Owl", "54236b89-b197-4918-b9c8-92f576505c4f"], kestrel: ["Kestrel", "5294c8e0-8d86-4d76-859f-49a74dfe629a"], robin: ["Robin", "7be55586-e993-4eb3-88a0-9ec7a2ba0c7d"],
-  cardinal: ["Cardinal", "c0b1a522-8d0d-4dbb-86f7-93072a19d69d"], bluejay: ["Blue Jay", "a88fd916-4a0f-49f9-a418-fc47da7fd66a"], duck: ["Mallard", "d20848dc-7587-4a4e-8abd-3cc69c7a0f23"],
-  penguin: ["Penguin", "f2e02022-2700-484d-a66d-b2a900030371"],
-  fox: ["Fox", "a1116e25-7b50-4666-bef5-de18b6e2778c"], coyote: ["Coyote", "5a0398e3-a455-4ca6-ba86-cf3f1b25977a"], bear: ["Bear", "c7fbe213-1eac-4f81-80d0-674c3bd2d6b0"],
-  bobcat: ["Bobcat", "ab6cfd4f-aef7-40fa-b5a5-1b79b7d112aa"], raccoon: ["Raccoon", "52193065-f85e-4e4d-a677-11d08aed8c2e"], squirrel: ["Squirrel", "d02f50ba-af71-4997-860a-ff11e8d1cbcc"],
-  rabbit: ["Rabbit", "1e15411c-5394-4a9d-a209-76c8ac0c331d"], mouse: ["Mouse", "dd0a795e-4be3-4f99-a084-2427c1319d31"], hedgehog: ["Hedgehog", "049203c6-9bcd-4345-a47f-19eb2cce2792"],
-  deer: ["Deer", "5294755c-e43a-45b9-84c7-2a7069b6de1d"], moose: ["Moose", "1a20a65d-1342-4833-a9dd-1611b9fb383c"], bison: ["Bison", "dbf2f035-6c04-4c4f-a9aa-f01a1e35ea9c"],
-  elephant: ["Elephant", "2a070808-0874-409d-81c0-d0c1995e54bb"], koala: ["Koala", "0904270e-b105-46e0-b81f-c4911d47d467"], bat: ["Fruit Bat", "940f9ad9-9993-4981-8590-d601595a0a12"],
-  otter: ["Otter", "d3882718-65d6-43ce-9a25-90d1c583f2fc"],
-  turtle: ["Sea Turtle", "09e1c81c-459f-4b44-b475-546380fa1998"], frog: ["Frog", "6440f20b-da7b-4caf-bafb-60861e46af63"], salamander: ["Axolotl", "99c89d19-488d-496a-9fb9-cf4f76da7297"],
-  chameleon: ["Chameleon", "afd50683-ae9f-456e-86cb-2a0a109f97f3"], sunfish: ["Sunfish", "986a42ec-51f6-4c0e-9e62-2fcbad2657c3"], seahorse: ["Seahorse", "07f0b41f-b065-4083-a941-76fe202653d7"],
-  octopus: ["Octopus", "f400b519-3564-4183-b4bd-c3b922cc7c5e"], crab: ["Blue Crab", "7197c71a-0653-4e82-bcbb-b156c150826a"], starfish: ["Starfish", "a409939b-2260-40c6-a4b7-1f527dd27fed"],
-  scallop: ["Scallop", "3f29d01d-6e0a-427f-94ff-d49bf529f04f"], snail: ["Snail", "d8f236a7-e36b-4313-9162-8f2dead31a8a"],
-  butterfly: ["Monarch", "e6705593-91ba-4b6e-9dfd-515005e35fc6"], bumblebee: ["Bumblebee", "2bd1e8b6-d616-4c50-a352-7a6e61271c61"],
-  ladybug: ["Ladybug", "984448b7-2ada-4e49-aaf1-3dcb7b056532", "Melissa Broussard"], beetle: ["Stag Beetle", "883c41b1-19de-4cc5-9a56-d70894b18ba5", "Maxime Dahirel"],
-  mushroom: ["Mushroom", "c511abe7-208f-4d69-b18b-9f7aa521abed"], oak: ["Oak", "32072712-0b24-4847-a552-ef8057ec05ec"], maple: ["Maple", "6f9b61fd-3856-4c7d-b591-96c61b638db6"],
-  pine: ["Pine", "9872213f-fefd-4946-b80e-3dbb6cd1793d"],
-};
-const shapeMask = k => `url('${silSrc("https://images.phylopic.org/images/" + AVATAR_SHAPES[k][1] + "/vector.svg")}')`;
-const shapeOf = k => k && k !== "circle" && AVATAR_SHAPES[k] ? k : null;
-// a person's photo (theirs on kwero, else their iNaturalist one, else their initial), cut to the animal or plant shape they picked
 // How the photo sits in its frame: zoom (1 = the whole photo just fills the frame) and the point it's centred on (x, y in %).
 // Kept in the photo link's #fragment (e.g. …jpg?v=1#z=1.6&x=42&y=30), so adjusting needs no new upload and no new database column.
 const photoFit = url => { const h = String(url || "").split("#")[1] || "", q = new URLSearchParams(h), n = (k, d, lo, hi) => { const v = parseFloat(q.get(k)); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
   return h ? {z: n("z", 1, 1, 5), x: n("x", 50, 0, 100), y: n("y", 50, 0, 100)} : null; };
 const withFit = (url, f) => String(url).split("#")[0] + `#z=${f.z.toFixed(2)}&x=${f.x.toFixed(1)}&y=${f.y.toFixed(1)}`;
 const fitStyle = f => `object-position:${f.x.toFixed(1)}% ${f.y.toFixed(1)}%;transform:scale(${f.z.toFixed(3)});transform-origin:${f.x.toFixed(1)}% ${f.y.toFixed(1)}%`;
-// a person's photo (theirs on kwero, else their iNaturalist one, else their initial), cut to the animal or plant shape they picked
-const avatarHTML = (url, name, cls = "avatar", shape) => { const k = shapeOf(shape), m = k ? ` style="--m:${shapeMask(k)}"` : "", c = cls + (k ? " shaped" : ""), fit = photoFit(url);
+// a person's photo (theirs on kwero, else their iNaturalist one, else their initial), framed the way they set it
+const avatarHTML = (url, name, cls = "avatar") => { const m = "", c = cls, fit = photoFit(url);
   const el = url && fit ? `<span class="${c} av-box"${m}><img class="av-img" alt="" src="${esc(String(url).split("#")[0])}" style="${fitStyle(fit)}"></span>`
     : url ? `<img class="${c}" alt="" src="${esc(url)}"${m}>` : `<span class="${c}"${m}>${esc(((name || "?").trim()[0] || "?").toUpperCase())}</span>`;
-  return k ? `<span class="av-out" title="${esc(AVATAR_SHAPES[k][0])}">${el}</span>` : el; };
+  return el; };
 // shrink a chosen picture to at most 900px on its long side (the whole photo is kept, so you can zoom out to all of it later)
 async function fitJpeg(file, S = 900){
   const url = URL.createObjectURL(file); try { const im = await loadImg(url, false), k = Math.min(1, S / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas");
@@ -229,16 +203,15 @@ async function myLeagues(){
 async function viewMe(params){
   if (!requireAuth("me")) return;
   const next = params.get("next");
-  let photo = profile?.avatar_url || null, shape = profile?.avatar_shape || "circle";
+  let photo = profile?.avatar_url || null;
   view.innerHTML = `<div class="card">
       <div class="row-wrap" style="justify-content:space-between"><h2>Your Profile</h2><button class="btn small" id="signout" type="button">Sign Out</button></div>
       <div class="me-view" id="p-view"></div>
       <form id="pForm" hidden>
         <div class="me-top">
-          <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av", shape)}</div>
+          <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
             <div class="me-links"><label class="me-up" for="p-file">${photo ? "Change Photo" : "Add Photo"}<input id="p-file" type="file" accept="image/*" hidden></label>
               <button type="button" id="p-adj"${photo ? "" : " hidden"}>Adjust Photo</button>
-              <button type="button" id="p-shape" aria-expanded="false">Choose Shape</button>
               <button type="button" id="p-rm"${photo ? "" : " hidden"}>Remove Photo</button></div></div>
           <div class="me-fields">
             <div class="two">
@@ -254,42 +227,41 @@ async function viewMe(params){
             <div class="me-adj-ctl"><label for="p-zoom" class="me-zoom"><span>Zoom</span><input id="p-zoom" type="range" min="1" max="5" step="0.01" value="1"></label>
               <div class="row-wrap"><button class="btn small primary" type="button" id="p-adj-save">Save</button><button class="btn small" type="button" id="p-adj-reset">Reset</button><button class="btn small" type="button" id="p-adj-cancel">Cancel</button></div></div></div>
         </div>
-        <div class="me-shapes" id="p-shapes" hidden><div class="me-shapes-h"><b>Pick your shape</b><span class="hint">Your photo is cut to it everywhere it shows.</span></div><p class="hint me-credit">Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a>: public domain, except Ladybug by Melissa Broussard and Stag Beetle by Maxime Dahirel (CC BY).</p><div class="me-shape-grid" role="radiogroup" aria-label="Photo shape"></div></div>
         <div class="err" id="p-err" hidden></div>
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><button class="btn" type="button" id="p-cancel">Done</button><span class="muted" id="p-status"></span></div>
       </form>
     </div>
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
-  // your profile as others see it, with one Edit button; editing opens the form (photo, shape, name, username, bio)
-  const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av", shape)}</div>
+  // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
+  const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
       <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
         <div><button class="btn small primary" type="button" id="p-edit">Edit</button>${profile?.inat_login ? ` <a class="btn small" href="#/tree">See your tree</a>` : ""}</div></div>`;
     $("#p-edit").onclick = () => editMode(true); };
   const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on;
     if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
-    else { $("#p-adjbox").hidden = true; $("#p-shapes").hidden = true; drawView(); } };
+    else { $("#p-adjbox").hidden = true; drawView(); } };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
   if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true,
-    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, shape, me: true}]]),
+    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
     end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."});
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   $("#signout").onclick = async () => { await sb.auth.signOut(); session = null; profile = null; location.hash = "#/"; };
   // your photo: saved straight away (avatars/<your id>.jpg), so it shows on your tree page and next to your posts
   const setPhoto = async url => { const { error } = await sb.from("profiles").update({avatar_url: url}).eq("id", session.user.id); if (error) throw error;
-    photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape); drawShapes();
+    photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av");
     $(".me-up").firstChild.textContent = photo ? "Change Photo" : "Add Photo"; $("#p-rm").hidden = !photo; $("#p-adj").hidden = !photo; };
-  // adjust the photo inside its shape: drag to move, slider / wheel / pinch to zoom; saved as the #fragment of the photo link
+  // adjust the photo inside its frame: drag to move, slider / wheel / pinch to zoom; saved as the #fragment of the photo link
   let fit = null;
   const stageDraw = force => { const st = $("#p-stage"), im = st.querySelector(".av-img");   // while dragging, only the picture's position changes (no re-render)
-    if (im && !force) im.style.cssText = fitStyle(fit); else st.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, "avatar me-big", shape); $("#p-zoom").value = fit.z;
+    if (im && !force) im.style.cssText = fitStyle(fit); else st.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, "avatar me-big"); $("#p-zoom").value = fit.z;
     // show it live in the profile picture and the top-right button too (put back on Cancel)
-    const live = (holder, cls) => { if (!holder) return; const i = holder.querySelector(".av-img"); if (i && !force) i.style.cssText = fitStyle(fit); else holder.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, cls, shape); };
+    const live = (holder, cls) => { if (!holder) return; const i = holder.querySelector(".av-img"); if (i && !force) i.style.cssText = fitStyle(fit); else holder.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, cls); };
     live($("#p-av"), "avatar me-av"); live(document.querySelector("nav a.acct"), "acct-av"); };
   const openAdjust = () => { if (!photo) return; fit = photoFit(photo) || {z: 1, x: 50, y: 50}; $("#p-adjbox").hidden = false; stageDraw(true); $("#p-adjbox").scrollIntoView({block: "nearest", behavior: "smooth"}); };
-  const closeAdjust = () => { $("#p-adjbox").hidden = true; fit = null; renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape); };
+  const closeAdjust = () => { $("#p-adjbox").hidden = true; fit = null; renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av"); };
   $("#p-adj").onclick = () => $("#p-adjbox").hidden ? openAdjust() : closeAdjust();
   $("#p-zoom").oninput = e => { fit.z = +e.target.value; stageDraw(); };
   $("#p-adj-reset").onclick = () => { fit = {z: 1, x: 50, y: 50}; stageDraw(); };
@@ -310,22 +282,10 @@ async function viewMe(params){
     const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
     st.addEventListener("pointerup", up); st.addEventListener("pointercancel", up);
     st.addEventListener("wheel", e => { if (!fit) return; e.preventDefault(); fit.z = Math.min(5, Math.max(1, fit.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); stageDraw(); }, {passive: false}); }
-  // the shape picker: every shape shows your own photo (or initial) cut to it; tap one to use it (saved straight away)
-  const drawShapes = () => { const g = $(".me-shape-grid"); if (!g) return;
-    g.innerHTML = Object.entries(AVATAR_SHAPES).map(([k, [label]]) => `<button type="button" class="me-shape${k === shape ? " on" : ""}" data-k="${k}" role="radio" aria-checked="${k === shape}">
-      ${k === "circle" ? avatarHTML(photo, profile?.display_name, "avatar me-sh") : avatarHTML(photo, profile?.display_name, "avatar me-sh", k)}<span>${esc(label)}</span></button>`).join(""); };
-  drawShapes();
-  $("#p-shape").onclick = () => { const box = $("#p-shapes"), open = box.hidden; box.hidden = !open; $("#p-shape").setAttribute("aria-expanded", open); };
-  $(".me-shape-grid").onclick = async e => { const b = e.target.closest(".me-shape"); if (!b || b.dataset.k === shape) return; const prev = shape; shape = b.dataset.k; drawShapes();
-    $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape); if (fit) stageDraw(true);
-    const { error } = await sb.from("profiles").update({avatar_shape: shape === "circle" ? null : shape}).eq("id", session.user.id);
-    if (error) { shape = prev; drawShapes(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape);
-      const err = $("#p-err"); err.textContent = /avatar_shape/.test(error.message) ? "Shapes need the new database step: click Run in Supabase, then try again." : error.message; err.hidden = false; return; }
-    await loadProfile(); renderNav(); $("#p-status").textContent = AVATAR_SHAPES[shape][0] + " it is."; };
   $("#p-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; $("#p-status").textContent = "Saving photo…";
     try { const blob = await fitJpeg(f), path = session.user.id + ".jpg";
       const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"}); if (error) throw error;
-      await setPhoto(withFit(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now(), {z: 1, x: 50, y: 50})); $("#p-status").textContent = "Photo saved. Drag and zoom to fit it in your shape.";
+      await setPhoto(withFit(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now(), {z: 1, x: 50, y: 50})); $("#p-status").textContent = "Photo saved. Drag and zoom to frame it.";
       openAdjust(); }
     catch(x) { $("#p-status").textContent = ""; const err = $("#p-err"); err.textContent = "Couldn't save your photo: " + errMsg(x); err.hidden = false; } };
   $("#p-rm").onclick = async () => { try { await sb.storage.from("avatars").remove([session.user.id + ".jpg"]); await setPhoto(null); $("#p-status").textContent = "Photo removed."; }
@@ -415,10 +375,10 @@ async function viewStream(){
   (F || []).forEach(r => names.set(r.inat_login.toLowerCase(), {login: r.inat_login, name: null}));
   names.delete(me);
   if (names.size) { const { data: P } = await sb.from("profiles").select("*").in("inat_login", [...names.values()].map(p => p.login));
-    (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; n.shape = p.avatar_shape || null; }); }
+    (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; }); }
   $("#s-people").textContent = names.size ? `Tracking ${names.size}` : "Tracking";
   const friendsN = names.size;
-  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, shape: profile.avatar_shape || null, me: true});   // your own sightings show up too
+  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your Feed Is Empty</h2>
       <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find People to Track</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
@@ -448,7 +408,7 @@ function mountJournal(box, opt){
   // the photo on the left and its details beside it (like the leaf card), with the poster's own description and the comments
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
-    const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name, "avatar", who && who.shape);
+    const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name);
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
@@ -2351,7 +2311,7 @@ async function viewTree(login, params){
   view.innerHTML = `
     <section class="lhead">
       <div class="eyebrow">Tree of life</div>
-      <div class="thead">${avatarHTML((mine && profile?.avatar_url) || u.icon_url, u.login, "avatar", mine && profile?.avatar_shape)}
+      <div class="thead">${avatarHTML((mine && profile?.avatar_url) || u.icon_url, u.login)}
         <div><h1>${mine ? "Your Tree" : "@" + esc(u.login) + "'s Tree"}</h1>${mine && profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All Verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research Grade</button></div>
@@ -2405,7 +2365,7 @@ async function friendButton(u){
   const box = $("#t-friend"); if (!box) return;
   const p = sb ? await profileByLogin(u.login) : null, h = view.querySelector(".thead h1"), sub = view.querySelector(".thead p");
   if (p && p.display_name && h) h.innerHTML = `${esc(p.display_name)}'s Tree <small class="t-at">@${esc(u.login)}</small>`;
-  if (p && (p.avatar_url || shapeOf(p.avatar_shape))) { const a = view.querySelector(".thead .avatar"); if (a) a.outerHTML = avatarHTML(p.avatar_url || u.icon_url, p.display_name, "avatar", p.avatar_shape); }   // the photo they chose on kwero
+  if (p && p.avatar_url) { const a = view.querySelector(".thead .avatar"); if (a) a.outerHTML = avatarHTML(p.avatar_url, p.display_name); }   // the photo they chose on kwero
   if (p && p.bio && h) h.insertAdjacentHTML("afterend", `<p class="t-bio">${esc(p.bio)}</p>`);
   const counts = async () => { try { const c = await trackCounts(u.login, p && p.id);
     if (sub) { let el = view.querySelector(".t-counts"); if (!el) { el = document.createElement("p"); el.className = "t-counts"; sub.after(el); }

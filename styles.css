@@ -425,27 +425,6 @@ nav a.acct img{width:100%;height:100%;border-radius:50%;object-fit:cover;display
 .chip.ended{background:var(--line);color:var(--muted)}
 
 @media (max-width:560px){.me-top{grid-template-columns:1fr}.me-photo{width:auto;flex-direction:row;flex-wrap:wrap;justify-content:flex-start}.me-photo .btn{width:auto}}
-/* profile photos cut to an animal or plant shape (a mask), with a thin rust outline traced around the shape */
-.av-out{display:inline-flex;flex:none;line-height:0;filter:drop-shadow(1.3px 0 0 var(--forest)) drop-shadow(-1.3px 0 0 var(--forest)) drop-shadow(0 1.3px 0 var(--forest)) drop-shadow(0 -1.3px 0 var(--forest))}
-.avatar.shaped,.acct-av.shaped{border-radius:0!important;border:0!important;box-shadow:none!important;background:var(--forest-soft);object-fit:cover;
-  -webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
-:is(.me-photo,.me-v-photo) .av-out{filter:drop-shadow(2px 0 0 var(--forest)) drop-shadow(-2px 0 0 var(--forest)) drop-shadow(0 2px 0 var(--forest)) drop-shadow(0 -2px 0 var(--forest)) drop-shadow(0 3px 5px rgba(0,0,0,.2))}
-.e-who .av-out{filter:drop-shadow(1.2px 0 0 var(--forest)) drop-shadow(-1.2px 0 0 var(--forest)) drop-shadow(0 1.2px 0 var(--forest)) drop-shadow(0 -1.2px 0 var(--forest))}
-.e-who .avatar.shaped{width:48px;height:38px}
-nav a.acct.has-shape{background:none;box-shadow:none;border-radius:0;width:44px;height:36px}
-nav a.acct.has-shape.on{box-shadow:none}
-.acct-av{width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:var(--forest);font:800 15px/1 var(--display)}
-nav a.acct.has-shape .acct-av{width:44px;height:36px}
-.me-shapes{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:10px}
-.me-shapes-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
-.me-shape-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}
-.me-shape{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px 8px;border:1px solid var(--line);border-radius:12px;background:transparent;font:600 12px/1.2 var(--body);color:var(--muted);cursor:pointer}
-.me-shape:hover{border-color:var(--forest);color:var(--ink)}
-.me-shape.on{border-color:var(--forest);background:var(--forest-soft);color:var(--forest)}
-.me-shape .me-sh{width:64px;height:56px;display:grid;place-items:center;font:800 20px/1 var(--display);color:var(--forest);object-fit:cover}
-.me-shape > .avatar.me-sh{box-shadow:0 0 0 1.5px var(--forest)}
-.me-credit{margin:0}
-.thead .avatar.shaped{width:72px;height:60px}
 /* adjusting the photo inside its frame */
 .av-box{position:relative;overflow:hidden}
 .av-box > .av-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:0;pointer-events:none;user-select:none;-webkit-user-drag:none}
@@ -473,5 +452,5 @@ nav a.acct.has-shape .acct-av{width:44px;height:36px}
 .me-links button:focus-visible,.me-links label:focus-within{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
 .me-links [hidden]{display:none!important}
 @media (max-width:560px){.me-links{flex-direction:row;flex-wrap:wrap;gap:6px 14px}}
-:is(.me-photo,.me-v-photo) .me-av.shaped{width:124px;height:104px}
 .me-v-photo{width:130px}
+.acct-av{width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:var(--forest);font:800 15px/1 var(--display)}
