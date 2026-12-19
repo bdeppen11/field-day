@@ -460,3 +460,16 @@ nav a.acct.has-shape .acct-av{width:44px;height:36px}
 .me-adj-ctl{display:flex;flex-direction:column;gap:14px;min-width:200px;flex:1}
 .me-zoom{flex-direction:row;align-items:center;gap:10px}
 .me-zoom input{flex:1;padding:0;accent-color:var(--forest)}
+/* profile: a read-only view with one Edit button; the form opens on Edit */
+.me-view{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+.me-v-photo{flex:none;width:120px;display:grid;place-items:center}
+.me-v-text{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.me-v-name{font-size:24px}
+.me-v-at{font-size:13px;color:var(--muted)}
+.me-v-bio{margin:2px 0 6px;max-width:60ch;white-space:pre-line;line-height:1.45}
+.me-links{display:flex;flex-direction:column;align-items:center;gap:6px}
+.me-links button,.me-links label{all:unset;cursor:pointer;font:600 13px/1.2 var(--body);color:var(--forest);text-align:center}
+.me-links button:hover,.me-links label:hover{text-decoration:underline;text-underline-offset:3px}
+.me-links button:focus-visible,.me-links label:focus-within{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
+.me-links [hidden]{display:none!important}
+@media (max-width:560px){.me-links{flex-direction:row;flex-wrap:wrap;gap:6px 14px}}

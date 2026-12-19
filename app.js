@@ -232,13 +232,14 @@ async function viewMe(params){
   let photo = profile?.avatar_url || null, shape = profile?.avatar_shape || "circle";
   view.innerHTML = `<div class="card">
       <div class="row-wrap" style="justify-content:space-between"><h2>Your Profile</h2><button class="btn small" id="signout" type="button">Sign Out</button></div>
-      <form id="pForm">
+      <div class="me-view" id="p-view"></div>
+      <form id="pForm" hidden>
         <div class="me-top">
           <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av", shape)}</div>
-            <label class="btn small me-up" for="p-file">${photo ? "Change Photo" : "Add Photo"}<input id="p-file" type="file" accept="image/*" hidden></label>
-            <button class="btn small" type="button" id="p-adj"${photo ? "" : " hidden"}>Adjust Photo</button>
-            <button class="btn small" type="button" id="p-shape" aria-expanded="false">Choose Shape</button>
-            <button class="btn small" type="button" id="p-rm"${photo ? "" : " hidden"}>Remove Photo</button></div>
+            <div class="me-links"><label class="me-up" for="p-file">${photo ? "Change Photo" : "Add Photo"}<input id="p-file" type="file" accept="image/*" hidden></label>
+              <button type="button" id="p-adj"${photo ? "" : " hidden"}>Adjust Photo</button>
+              <button type="button" id="p-shape" aria-expanded="false">Choose Shape</button>
+              <button type="button" id="p-rm"${photo ? "" : " hidden"}>Remove Photo</button></div></div>
           <div class="me-fields">
             <div class="two">
               <label for="p-name">Display name<input id="p-name" maxlength="40" required value="${esc(profile?.display_name)}"></label>
@@ -255,11 +256,22 @@ async function viewMe(params){
         </div>
         <div class="me-shapes" id="p-shapes" hidden><div class="me-shapes-h"><b>Pick your shape</b><span class="hint">Your photo is cut to it everywhere it shows.</span></div><p class="hint me-credit">Silhouettes from <a href="https://www.phylopic.org" target="_blank" rel="noopener">PhyloPic</a>: public domain, except Ladybug by Melissa Broussard and Stag Beetle by Maxime Dahirel (CC BY).</p><div class="me-shape-grid" role="radiogroup" aria-label="Photo shape"></div></div>
         <div class="err" id="p-err" hidden></div>
-        <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><span class="muted" id="p-status"></span></div>
+        <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><button class="btn" type="button" id="p-cancel">Done</button><span class="muted" id="p-status"></span></div>
       </form>
     </div>
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
+  // your profile as others see it, with one Edit button; editing opens the form (photo, shape, name, username, bio)
+  const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av", shape)}</div>
+      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
+        ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
+        <div><button class="btn small primary" type="button" id="p-edit">Edit</button>${profile?.inat_login ? ` <a class="btn small" href="#/tree">See your tree</a>` : ""}</div></div>`;
+    $("#p-edit").onclick = () => editMode(true); };
+  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on;
+    if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
+    else { $("#p-adjbox").hidden = true; $("#p-shapes").hidden = true; drawView(); } };
+  drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
+  $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
   if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true,
     names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, shape, me: true}]]),
     end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."});
@@ -331,7 +343,7 @@ async function viewMe(params){
     let { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null}).eq("id", session.user.id);
     if (error && /bio/.test(error.message)) ({ error } = await sb.from("profiles").update({display_name:name, inat_login:canonical}).eq("id", session.user.id));   // (before profile_extras.sql has been run)
     if (error) { err.textContent = error.message; err.hidden = false; return; }
-    await loadProfile(); renderNav(); $("#p-status").textContent = "Saved.";
+    await loadProfile(); renderNav(); $("#p-status").textContent = "Saved."; if (!next) editMode(false);
     if (next) location.hash = "#/" + next;
   };
   const box = $("#mine"); let leagues;
