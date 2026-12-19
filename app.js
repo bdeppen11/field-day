@@ -527,7 +527,7 @@ function mountJournal(box, opt){
         const d = await fetchObs(per, pages ? pages - p + 1 : 1);
         if (!pages) { pages = Math.ceil(Math.min(d.total_results || 0, 10000) / per); p = Math.max(1, pages); }   // the newest sightings are the last page
         posts.innerHTML = ""; cur = p; await addObs((d.results || []).slice().reverse());   // oldest at the top of the page, like writing it down
-        if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => posts.className = "j-posts", 400); } else posts.className = "j-posts";
+        if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => { posts.className = "j-posts"; resnap(); }, 400); } else posts.className = "j-posts";   // (re-measure once the page has stopped moving)
         endEl.innerHTML = pages ? "" : opt.end(0); paint(); resnap();
         if (dir && box.getBoundingClientRect().top < 0) box.scrollIntoView({behavior: still ? "auto" : "smooth", block: "start"});
       } catch(e) { posts.className = "j-posts"; endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span>`; }
