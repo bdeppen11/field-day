@@ -364,7 +364,7 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 // ---------- Feed tab ----------
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
 // or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
-const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M10.8 9.2C9.9 7.4 8 6.5 6.1 6.9 3.6 7.4 2.1 9.9 2.6 12.4c.3 1.6 1.2 2.9 2.4 3.7l-.9 2.4 2.6-1.6c1.9.4 3.6-.5 4.5-2.4"/><path class="e-beak" d="M10.4 9.6 23 7 11.2 12.2Z"/><path class="e-beak" d="M11.2 13.2 21.2 17.8 10.6 15Z"/><circle class="e-dot" cx="6.9" cy="10.3" r="1.15"/></svg>`;   // Chirp: a small bird's head in profile, its long beak wide open
+const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M10.7 9.6C10.1 7.6 8.6 6.3 6.6 6.3 4.3 6.3 2.7 8.1 2.6 10.5c-.1 1.7.5 3 .9 4.4.4 1.3.3 2.6-.1 4.1h4.4c.1-1.6.7-2.8 2-3.5.5-.3.9-.6 1.1-.9"/><path class="e-beak" d="M10.3 9.5 23 7.2 11.2 12.1Z"/><path class="e-beak" d="M11.1 13.1 21.4 17.6 10.6 14.8Z"/><circle class="e-dot" cx="6.9" cy="9.7" r="1.1"/></svg>`;   // Chirp: a songbird's head and neck in profile, its long beak wide open
 async function viewStream(){
   if (!requireAuth("review")) return;
   view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1></section>
