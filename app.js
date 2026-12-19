@@ -46,7 +46,7 @@ function renderNav(){
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
     + tab(session ? "#/feed" : "#/login?next=feed", "Feed", at("#/feed", "#/stream", "#/friends"))
-    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? `<img alt="" src="${esc(profile.avatar_url)}">` : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
+    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}${shapeOf(profile?.avatar_shape) ? " has-shape" : ""}" title="Your account" aria-label="Your account">${shapeOf(profile?.avatar_shape) ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av", profile.avatar_shape) : profile?.avatar_url ? `<img alt="" src="${esc(profile.avatar_url)}">` : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
 }
 function requireAuth(next){
@@ -176,7 +176,63 @@ function viewLogin(params){
 }
 
 // a person's photo: the one they added to kwero, else their iNaturalist photo, else their initial
-const avatarHTML = (url, name, cls = "avatar") => url ? `<img class="${cls}" alt="" src="${esc(url)}">` : `<span class="${cls}">${esc(((name || "?").trim()[0] || "?").toUpperCase())}</span>`;
+// ---- Profile photo shapes: chunky animal and plant silhouettes the photo is cropped to (a 100x100 drawing used as a mask) ----
+// Each is mostly one big solid body, so a face or a photo still reads inside it; small features (ears, beaks, fins) just say what it is.
+const AVATAR_SHAPES = (() => {
+  const E = (cx, cy, rx, ry, r = 0) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${r ? ` transform="rotate(${r} ${cx} ${cy})"` : ""}/>`;
+  const C = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`;
+  const P = pts => `<polygon points="${pts}"/>`;
+  const D = d => `<path d="${d}"/>`;
+  const S = (d, w) => `<path d="${d}" fill="none" stroke="#000" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const R = (x, y, w, h, rx) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
+  const ring = (cx, cy, n, r1, r2, a0 = 0, from = 0, to = 360) => {   // a spiky or wavy outline
+    const pts = []; for (let i = 0; i <= n; i++) { const a = (from + (to - from) * i / n + a0) * Math.PI / 180, r = i % 2 ? r2 : r1;
+      pts.push((cx + Math.sin(a) * r).toFixed(1) + "," + (cy - Math.cos(a) * r).toFixed(1)); } return pts.join(" "); };
+  const petals = (n, R0, r, cy = 50) => Array.from({length: n}, (_, i) => { const a = i / n * Math.PI * 2; return C((50 + Math.sin(a) * R0).toFixed(1), (cy - Math.cos(a) * R0).toFixed(1), r); }).join("");
+  const S0 = {
+    circle:   ["Circle", C(50, 50, 48)],
+    owl:      ["Owl", E(50, 57, 40, 41) + P("12,30 18,3 40,20") + P("88,30 82,3 60,20")],
+    fox:      ["Fox", D("M6 6 L38 28 L62 28 L94 6 L88 50 Q80 78 50 96 Q20 78 12 50 Z")],
+    bear:     ["Bear", C(50, 56, 40) + C(18, 20, 15) + C(82, 20, 15)],
+    rabbit:   ["Rabbit", C(50, 66, 33) + E(34, 28, 12, 27, -12) + E(66, 28, 12, 27, 12)],
+    frog:     ["Frog", E(50, 62, 46, 33) + C(25, 30, 16) + C(75, 30, 16)],
+    turtle:   ["Turtle", E(50, 52, 35, 32) + E(50, 13, 11, 12) + E(17, 27, 10, 8, -40) + E(83, 27, 10, 8, 40) + E(19, 79, 10, 8, 40) + E(81, 79, 10, 8, -40) + P("44,82 56,82 50,97")],
+    fish:     ["Fish", E(42, 50, 38, 31) + P("68,50 98,18 92,50 98,82") + P("30,22 48,8 58,24")],
+    whale:    ["Whale", E(44, 60, 42, 30) + D("M74 50 Q86 40 84 22 L98 10 Q96 26 98 40 L88 32 Q90 52 80 66 Z")],
+    songbird: ["Songbird", E(46, 60, 36, 29, -18) + C(68, 34, 22) + P("86,28 99,34 86,42") + P("20,64 2,86 10,92 32,76")],
+    duck:     ["Duck", E(46, 68, 44, 27) + C(66, 32, 22) + E(91, 38, 9, 6)],
+    penguin:  ["Penguin", E(50, 52, 31, 44) + E(20, 58, 9, 24, 18) + E(80, 58, 9, 24, -18) + E(38, 95, 11, 5) + E(62, 95, 11, 5)],
+    butterfly:["Butterfly", E(28, 33, 25, 28, -22) + E(72, 33, 25, 28, 22) + E(31, 72, 19, 22, 20) + E(69, 72, 19, 22, -20) + E(50, 52, 7, 38)],
+    ladybug:  ["Ladybug", C(50, 57, 41) + E(50, 15, 19, 12)],
+    bee:      ["Bee", E(50, 62, 34, 32) + E(28, 26, 15, 21, -28) + E(72, 26, 15, 21, 28) + P("42,90 58,90 50,99")],
+    snail:    ["Snail", C(58, 44, 36) + D("M2 90 Q6 70 28 70 L86 70 Q98 72 99 90 Z") + S("M16 72 L10 50 M24 70 L24 50", 6)],
+    hedgehog: ["Hedgehog", P(ring(50, 60, 26, 46, 34, 0, -100, 100)) + E(50, 70, 44, 26) + E(88, 72, 11, 9)],
+    mouse:    ["Mouse", E(56, 66, 38, 26) + C(38, 26, 16) + P("2,72 24,54 26,84") + S("M90 70 Q100 52 88 40", 6)],
+    deer:     ["Deer", E(50, 62, 24, 34) + E(20, 44, 16, 9, -28) + E(80, 44, 16, 9, 28) + S("M38 30 L28 6 M31 16 L18 12 M62 30 L72 6 M69 16 L82 12", 9)],
+    elephant: ["Elephant", C(50, 42, 28) + E(17, 44, 17, 26) + E(83, 44, 17, 26) + S("M50 58 Q50 86 62 92", 16)],
+    octopus:  ["Octopus", E(50, 38, 36, 34) + S("M22 58 Q12 80 20 94 M38 64 Q34 84 40 96 M62 64 Q66 84 60 96 M78 58 Q88 80 80 94", 12)],
+    crab:     ["Crab", E(50, 62, 34, 24) + C(14, 26, 13) + C(86, 26, 13) + S("M28 52 L16 34 M72 52 L84 34 M22 70 L6 80 M78 70 L94 80 M28 80 L16 94 M72 80 L84 94", 8)],
+    bat:      ["Bat", D("M50 26 Q62 20 70 30 Q84 18 99 22 Q94 44 98 66 Q86 58 78 68 Q70 58 60 72 L50 82 L40 72 Q30 58 22 68 Q14 58 2 66 Q6 44 1 22 Q16 18 30 30 Q38 20 50 26 Z") + P("38,30 40,14 48,26") + P("62,30 60,14 52,26")],
+    squirrel: ["Squirrel", E(68, 36, 26, 32, 18) + E(42, 68, 26, 26) + C(34, 34, 16) + P("30,20 34,6 42,22")],
+    scallop:  ["Scallop", P("50,96 " + ring(50, 58, 14, 46, 40, 0, -78, 78)) + R(32, 84, 36, 14, 4)],
+    mushroom: ["Mushroom", D("M4 52 Q6 6 50 6 Q94 6 96 52 Z") + R(34, 46, 32, 50, 12)],
+    oakleaf:  ["Oak Leaf", C(50, 26, 20) + C(28, 40, 16) + C(72, 40, 16) + C(32, 62, 17) + C(68, 62, 17) + C(50, 72, 20) + E(50, 48, 22, 30) + S("M50 86 L50 99", 7)],
+    mapleleaf:["Maple Leaf", P("50,2 60,24 72,16 70,40 94,30 86,52 98,58 74,72 78,84 54,78 54,99 46,99 46,78 22,84 26,72 2,58 14,52 6,30 30,40 28,16 40,24") + C(50, 54, 22)],
+    acorn:    ["Acorn", E(50, 64, 31, 34) + D("M10 38 Q14 14 50 14 Q86 14 90 38 Z") + R(45, 2, 10, 16, 4)],
+    pine:     ["Pine Tree", P("50,2 80,36 66,36 88,64 70,64 96,88 4,88 30,64 12,64 34,36 20,36") + R(41, 84, 18, 15, 3)],
+    cactus:   ["Cactus", R(35, 6, 30, 94, 15) + S("M24 66 L18 66 Q12 66 12 58 L12 34 M76 54 L82 54 Q88 54 88 46 L88 24", 16) + R(20, 56, 22, 16, 6) + R(58, 44, 22, 16, 6)],
+    tulip:    ["Tulip", D("M18 14 L34 26 L50 8 L66 26 L82 14 Q90 56 50 66 Q10 56 18 14 Z") + S("M50 62 L50 98", 9) + E(66, 84, 16, 7, -35)],
+    clover:   ["Clover", C(32, 34, 23) + C(68, 34, 23) + C(50, 64, 23) + S("M54 80 Q60 92 72 98", 8)],
+    daisy:    ["Daisy", petals(10, 32, 16) + C(50, 50, 30)],
+  };
+  return S0;
+})();
+const shapeMask = k => "url('data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${AVATAR_SHAPES[k][1]}</svg>`).replace(/'/g, "%27") + "')";
+const shapeOf = k => k && k !== "circle" && AVATAR_SHAPES[k] ? k : null;
+// a person's photo (theirs on kwero, else their iNaturalist one, else their initial), cut to the animal or plant shape they picked
+const avatarHTML = (url, name, cls = "avatar", shape) => { const k = shapeOf(shape), m = k ? ` style="--m:${shapeMask(k)}"` : "", c = cls + (k ? " shaped" : "");
+  const el = url ? `<img class="${c}" alt="" src="${esc(url)}"${m}>` : `<span class="${c}"${m}>${esc(((name || "?").trim()[0] || "?").toUpperCase())}</span>`;
+  return k ? `<span class="av-out" title="${esc(AVATAR_SHAPES[k][0])}">${el}</span>` : el; };
 // shrink a chosen picture to a 400x400 square JPEG (centre crop)
 async function squareJpeg(file, S = 400){
   const url = URL.createObjectURL(file); try { const im = await loadImg(url, false), m = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement("canvas"); c.width = c.height = S;
@@ -193,14 +249,15 @@ async function myLeagues(){
 async function viewMe(params){
   if (!requireAuth("me")) return;
   const next = params.get("next");
-  let photo = profile?.avatar_url || null;
+  let photo = profile?.avatar_url || null, shape = profile?.avatar_shape || "circle";
   view.innerHTML = `<div class="card">
       <div class="row-wrap" style="justify-content:space-between"><h2>Your Profile</h2><button class="btn small" id="signout" type="button">Sign Out</button></div>
       <form id="pForm">
         <div class="me-top">
-          <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
+          <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av", shape)}</div>
             <label class="btn small me-up" for="p-file">${photo ? "Change Photo" : "Add Photo"}<input id="p-file" type="file" accept="image/*" hidden></label>
-            <button class="btn small" type="button" id="p-rm"${photo ? "" : " hidden"}>Remove</button></div>
+            <button class="btn small" type="button" id="p-shape" aria-expanded="false">Choose Shape</button>
+            <button class="btn small" type="button" id="p-rm"${photo ? "" : " hidden"}>Remove Photo</button></div>
           <div class="me-fields">
             <div class="two">
               <label for="p-name">Display name<input id="p-name" maxlength="40" required value="${esc(profile?.display_name)}"></label>
@@ -209,6 +266,7 @@ async function viewMe(params){
             <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
           </div>
         </div>
+        <div class="me-shapes" id="p-shapes" hidden><div class="me-shapes-h"><b>Pick your shape</b><span class="hint">Your photo is cut to it everywhere it shows.</span></div><div class="me-shape-grid" role="radiogroup" aria-label="Photo shape"></div></div>
         <div class="err" id="p-err" hidden></div>
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><span class="muted" id="p-status"></span></div>
       </form>
@@ -216,14 +274,26 @@ async function viewMe(params){
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
   if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true,
-    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
+    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, shape, me: true}]]),
     end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."});
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   $("#signout").onclick = async () => { await sb.auth.signOut(); session = null; profile = null; location.hash = "#/"; };
   // your photo: saved straight away (avatars/<your id>.jpg), so it shows on your tree page and next to your posts
   const setPhoto = async url => { const { error } = await sb.from("profiles").update({avatar_url: url}).eq("id", session.user.id); if (error) throw error;
-    photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av");
+    photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape); drawShapes();
     $(".me-up").firstChild.textContent = photo ? "Change Photo" : "Add Photo"; $("#p-rm").hidden = !photo; };
+  // the shape picker: every shape shows your own photo (or initial) cut to it; tap one to use it (saved straight away)
+  const drawShapes = () => { const g = $(".me-shape-grid"); if (!g) return;
+    g.innerHTML = Object.entries(AVATAR_SHAPES).map(([k, [label]]) => `<button type="button" class="me-shape${k === shape ? " on" : ""}" data-k="${k}" role="radio" aria-checked="${k === shape}">
+      ${k === "circle" ? avatarHTML(photo, profile?.display_name, "avatar me-sh") : avatarHTML(photo, profile?.display_name, "avatar me-sh", k)}<span>${esc(label)}</span></button>`).join(""); };
+  drawShapes();
+  $("#p-shape").onclick = () => { const box = $("#p-shapes"), open = box.hidden; box.hidden = !open; $("#p-shape").setAttribute("aria-expanded", open); };
+  $(".me-shape-grid").onclick = async e => { const b = e.target.closest(".me-shape"); if (!b || b.dataset.k === shape) return; const prev = shape; shape = b.dataset.k; drawShapes();
+    $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape);
+    const { error } = await sb.from("profiles").update({avatar_shape: shape === "circle" ? null : shape}).eq("id", session.user.id);
+    if (error) { shape = prev; drawShapes(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape);
+      const err = $("#p-err"); err.textContent = /avatar_shape/.test(error.message) ? "Shapes need the new database step: click Run in Supabase, then try again." : error.message; err.hidden = false; return; }
+    await loadProfile(); renderNav(); $("#p-status").textContent = AVATAR_SHAPES[shape][0] + " it is."; };
   $("#p-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; $("#p-status").textContent = "Saving photo…";
     try { const blob = await squareJpeg(f), path = session.user.id + ".jpg";
       const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"}); if (error) throw error;
@@ -316,10 +386,10 @@ async function viewStream(){
   (F || []).forEach(r => names.set(r.inat_login.toLowerCase(), {login: r.inat_login, name: null}));
   names.delete(me);
   if (names.size) { const { data: P } = await sb.from("profiles").select("*").in("inat_login", [...names.values()].map(p => p.login));
-    (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; }); }
+    (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; n.shape = p.avatar_shape || null; }); }
   $("#s-people").textContent = names.size ? `Tracking ${names.size}` : "Tracking";
   const friendsN = names.size;
-  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
+  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, shape: profile.avatar_shape || null, me: true});   // your own sightings show up too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your Feed Is Empty</h2>
       <p class="muted" style="margin:0">Track people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/feed/tracking">Find People to Track</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
@@ -349,7 +419,7 @@ function mountJournal(box, opt){
   // the photo on the left and its details beside it (like the leaf card), with the poster's own description and the comments
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
-    const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name);
+    const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name, "avatar", who && who.shape);
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
@@ -2252,7 +2322,7 @@ async function viewTree(login, params){
   view.innerHTML = `
     <section class="lhead">
       <div class="eyebrow">Tree of life</div>
-      <div class="thead">${avatarHTML((mine && profile?.avatar_url) || u.icon_url, u.login)}
+      <div class="thead">${avatarHTML((mine && profile?.avatar_url) || u.icon_url, u.login, "avatar", mine && profile?.avatar_shape)}
         <div><h1>${mine ? "Your Tree" : "@" + esc(u.login) + "'s Tree"}</h1>${mine && profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species ${mine ? "you've" : "they've"} found on iNaturalist, on the tree of life.</p></div></div>
       <div class="row-wrap" style="justify-content:space-between">
         <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All Verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research Grade</button></div>
@@ -2306,7 +2376,7 @@ async function friendButton(u){
   const box = $("#t-friend"); if (!box) return;
   const p = sb ? await profileByLogin(u.login) : null, h = view.querySelector(".thead h1"), sub = view.querySelector(".thead p");
   if (p && p.display_name && h) h.innerHTML = `${esc(p.display_name)}'s Tree <small class="t-at">@${esc(u.login)}</small>`;
-  if (p && p.avatar_url) { const a = view.querySelector(".thead .avatar"); if (a) a.outerHTML = avatarHTML(p.avatar_url, p.display_name); }   // the photo they chose on kwero
+  if (p && (p.avatar_url || shapeOf(p.avatar_shape))) { const a = view.querySelector(".thead .avatar"); if (a) a.outerHTML = avatarHTML(p.avatar_url || u.icon_url, p.display_name, "avatar", p.avatar_shape); }   // the photo they chose on kwero
   if (p && p.bio && h) h.insertAdjacentHTML("afterend", `<p class="t-bio">${esc(p.bio)}</p>`);
   const counts = async () => { try { const c = await trackCounts(u.login, p && p.id);
     if (sub) { let el = view.querySelector(".t-counts"); if (!el) { el = document.createElement("p"); el.className = "t-counts"; sub.after(el); }
