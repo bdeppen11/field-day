@@ -493,7 +493,7 @@ function mountJournal(box, opt){
       if (body) { body.style.paddingBottom = "0px"; body.style.paddingBottom = up(body.getBoundingClientRect().bottom - o0) + "px"; }   // padding, not margin (a margin would leak out of the entry)
       el.style.paddingBottom = "0px"; const eb = el.getBoundingClientRect().bottom - o0; el.style.paddingBottom = up(eb) + "px"; }); };
   let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };
-  window.addEventListener("resize", resnap); if (document.fonts) document.fonts.ready.then(resnap);
+  window.addEventListener("resize", resnap); if (document.fonts) { document.fonts.ready.then(resnap); document.fonts.addEventListener("loadingdone", resnap); }   // the handwriting font can arrive after the first layout
   let page = 1, total = Infinity, busy = false, seen = 0;
   box.innerHTML = `<div class="j-posts"></div><div class="empty s-end"${opt.sheets ? ` style="--tear:${tear()}"` : ""}>Loading…</div>`;
   const posts = box.querySelector(".j-posts"), endEl = box.querySelector(".s-end");
@@ -505,6 +505,7 @@ function mountJournal(box, opt){
     if (t.closest(".d-reset")) return saveDesc(el, true);
     const d = t.closest(".c-del"); if (d) { const li = d.closest("li"); const { error } = await sb.from("comments").delete().eq("id", li.dataset.c); if (error) return toast(error.message); li.remove(); resnap(); } });
   posts.addEventListener("input", e => { if (e.target.closest(".d-in")) resnap(); });
+  posts.addEventListener("load", e => { if (e.target.tagName === "IMG") resnap(); }, true);   // a photo without known dimensions changes height when it arrives
   posts.addEventListener("submit", async e => { const f = e.target.closest(".c-form"); if (!f) return; e.preventDefault();
     const inp = f.querySelector(".c-in"), body = inp.value.trim(); if (!body) return; inp.disabled = true;
     const { data, error } = await sb.from("comments").insert({obs_id: +f.closest(".post").dataset.obs, body}).select().single();
