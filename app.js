@@ -272,9 +272,12 @@ async function viewMe(params){
   // adjust the photo inside its shape: drag to move, slider / wheel / pinch to zoom; saved as the #fragment of the photo link
   let fit = null;
   const stageDraw = force => { const st = $("#p-stage"), im = st.querySelector(".av-img");   // while dragging, only the picture's position changes (no re-render)
-    if (im && !force) im.style.cssText = fitStyle(fit); else st.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, "avatar me-big", shape); $("#p-zoom").value = fit.z; };
+    if (im && !force) im.style.cssText = fitStyle(fit); else st.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, "avatar me-big", shape); $("#p-zoom").value = fit.z;
+    // show it live in the profile picture and the top-right button too (put back on Cancel)
+    const live = (holder, cls) => { if (!holder) return; const i = holder.querySelector(".av-img"); if (i && !force) i.style.cssText = fitStyle(fit); else holder.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, cls, shape); };
+    live($("#p-av"), "avatar me-av"); live(document.querySelector("nav a.acct"), "acct-av"); };
   const openAdjust = () => { if (!photo) return; fit = photoFit(photo) || {z: 1, x: 50, y: 50}; $("#p-adjbox").hidden = false; stageDraw(true); $("#p-adjbox").scrollIntoView({block: "nearest", behavior: "smooth"}); };
-  const closeAdjust = () => { $("#p-adjbox").hidden = true; fit = null; };
+  const closeAdjust = () => { $("#p-adjbox").hidden = true; fit = null; renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av", shape); };
   $("#p-adj").onclick = () => $("#p-adjbox").hidden ? openAdjust() : closeAdjust();
   $("#p-zoom").oninput = e => { fit.z = +e.target.value; stageDraw(); };
   $("#p-adj-reset").onclick = () => { fit = {z: 1, x: 50, y: 50}; stageDraw(); };
