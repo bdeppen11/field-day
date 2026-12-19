@@ -383,7 +383,7 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .c-list b{font-weight:700}
 .c-del{border:0;background:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 4px}
 .c-del:hover{color:var(--danger)}
-.c-form{display:flex;align-items:center;gap:8px;height:var(--g)}
+.c-form{display:flex;flex-direction:row;align-items:center;gap:8px;height:var(--g)}
 .c-in{flex:1;min-width:0;height:28px;border:0;border-radius:0;background:transparent;padding:0;font:400 14px/28px var(--body);color:var(--ink);outline:none}
 .c-in::placeholder{color:var(--muted);font-style:italic}
 .c-go{border:0;background:none;color:var(--forest);font:700 13px/1 var(--body);cursor:pointer;padding:4px 2px}
