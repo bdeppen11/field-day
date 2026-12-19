@@ -302,8 +302,8 @@ async function viewStream(){
         <a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span>${esc(name)}</span></a></div>
       ${ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : ""}
       <div class="e-note"><b class="e-sp">${esc(sp)}</b>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
-        ${o.place_guess ? `<div class="e-where">${esc(o.place_guess)}</div>` : ""}
-        ${ph ? "" : stamp}</div>
+${ph ? "" : stamp}</div>
+      ${o.place_guess ? `<div class="e-where"><span>${esc(o.place_guess)}</span></div>` : ""}
       <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span>
         <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">Open on iNaturalist</a></div></article>`; };
   // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
@@ -316,6 +316,22 @@ async function viewStream(){
     if (on) { const pop = el.querySelector(".post-pop"); if (pop) { pop.classList.remove("go"); void pop.offsetWidth; pop.classList.add("go"); } }
     const { error } = on ? await sb.from("good_eyes").insert({obs_id: id}) : await sb.from("good_eyes").delete().eq("owner", meId).eq("obs_id", id);
     if (error && !/duplicate/i.test(error.message)) { if (on) set.delete(meId); else set.add(meId); paintEye(el); toast(error.message); } };
+  // keep the handwriting on the journal's ruled lines: rows of writing are one line (32px) tall; photos and entries are padded
+  // so whatever follows them starts on a line; the rules are moved to the handwriting's measured baseline
+  const G = 32, snap = () => { if (!document.body.contains(box)) return;
+    const head = box.querySelector(".e-head");
+    if (head) { const p = document.createElement("span"); p.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; head.appendChild(p);
+      const base = p.getBoundingClientRect().top - head.getBoundingClientRect().top; p.remove();
+      const top = posts.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop;
+      box.style.setProperty("--gy", (top + base + 2 - 31).toFixed(1) + "px"); }
+    const o0 = posts.getBoundingClientRect().top, up = v => (G - ((v % G) + G) % G) % G;
+    posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo");
+      if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
+        const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
+        f.style.marginBottom = up(b) + "px"; }
+      el.style.paddingBottom = "0px"; const eb = el.getBoundingClientRect().bottom - o0; el.style.paddingBottom = up(eb) + "px"; }); };
+  let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };
+  window.addEventListener("resize", resnap); if (document.fonts) document.fonts.ready.then(resnap);
   let page = 1, total = Infinity, busy = false, seen = 0;
   box.innerHTML = `<div id="s-posts"></div><div class="empty s-end" id="s-more">Loading…</div>`;
   const posts = $("#s-posts");
@@ -326,6 +342,7 @@ async function viewStream(){
     try { const d = await inat("/observations", {user_id: logins.join(","), photos: "true", verifiable: "true", d1: since, order_by: "observed_on", order: "desc", per_page: 20, page});
       total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
       posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
+      snap();
       if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
         (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
         obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); }); }
