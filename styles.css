@@ -339,8 +339,6 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .feed-col.journal.sheets::before,.feed-col.journal.sheets::after{display:none}
 .journal.sheets .sheet-wrap{filter:drop-shadow(0 1px 1px rgba(0,0,0,.25)) drop-shadow(0 10px 14px rgba(0,0,0,.28))}
 .journal.sheets .sheet-wrap + .sheet-wrap{margin-top:30px}
-.journal.sheets .sheet-wrap:nth-child(odd) .sheet{transform:rotate(-.25deg)}
-.journal.sheets .sheet-wrap:nth-child(even) .sheet{transform:rotate(.2deg)}
 .journal.sheets .sheet{--gy:-4px;position:relative;padding:40px 34px 40px 84px;background-color:var(--page);
   background-image:repeating-linear-gradient(to bottom,transparent 0 35px,var(--rule) 35px 36px);background-position:0 var(--gy);clip-path:var(--tear)}
 .journal.sheets .sheet::before{content:"";position:absolute;left:64px;top:0;bottom:0;width:0;border-left:1.5px solid var(--forest);opacity:.38}
