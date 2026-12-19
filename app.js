@@ -38,14 +38,24 @@ async function loadProfile(){
   const { data } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
   profile = data;
 }
+// The three main tabs. Each person can put them in their own order (Your Tabs, at the bottom of the profile page);
+// the top bar follows that order, and the first one is where kwero opens.
+const TABS = {
+  leagues: {label: "Leagues", href: () => session ? "#/leagues" : "#/explore", on: ["#/leagues", "#/explore", "#/l", "#/new"]},
+  tree:    {label: "Tree", href: () => session ? "#/tree" : "#/login?next=tree", on: ["#/tree"]},
+  review:  {label: "Peer Review", href: () => session ? "#/review" : "#/login?next=review", on: ["#/review", "#/feed", "#/stream", "#/friends"]}
+};
+const TAB_KEY = "fd.tabs.v1";
+function tabOrder(){
+  const ok = a => Array.isArray(a) && a.length === 3 && Object.keys(TABS).every(k => a.includes(k));
+  if (ok(profile?.tab_order)) return profile.tab_order.slice();
+  const saved = store.get(TAB_KEY); return ok(saved) ? saved : ["leagues", "tree", "review"];
+}
 function renderNav(){
   const r = location.hash || "#/";
-  // three main tabs: Leagues, Tree, Friends (plus your account)
   const at = (...pre) => pre.some(x => r === x || r.startsWith(x + "/") || r.startsWith(x + "?"));
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
-  $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
-    + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
-    + tab(session ? "#/review" : "#/login?next=review", "Peer Review", at("#/review", "#/feed", "#/stream", "#/friends"))
+  $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on))).join("")
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
 }
@@ -233,7 +243,10 @@ async function viewMe(params){
       </form>
     </div>
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
-    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
+    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}
+    <section class="card tabs-pref"><h2>Your Tabs</h2>
+      <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
+      <ol class="tp-list" id="tp-list"></ol></section>`;
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
       <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist${profile?.private ? " · Private profile" : ""}</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
@@ -251,6 +264,23 @@ async function viewMe(params){
     names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
     end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."});
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
+  // Your Tabs: drag a tab (or use its arrows) to reorder; saved to your profile (and this browser) and shown in the top bar right away
+  { const list = $("#tp-list"); let order = tabOrder(), dragK = null;
+    const save = async () => { store.set(TAB_KEY, order); if (profile) profile.tab_order = order.slice(); renderNav();
+      const { error } = await sb.from("profiles").update({tab_order: order}).eq("id", session.user.id);
+      if (error && !/tab_order/.test(error.message)) toast(error.message); };
+    const draw = () => { list.innerHTML = order.map((k, i) => `<li class="tp-item${i === 0 ? " first" : ""}" draggable="true" data-k="${k}">
+        <button type="button" class="tp-mv" data-d="-1" aria-label="Move ${TABS[k].label} left"${i === 0 ? " disabled" : ""}>‹</button>
+        <span class="tp-name"><b>${TABS[k].label}</b>${i === 0 ? `<small>Opens first</small>` : `<small>${i + 1}${i === 1 ? "nd" : "rd"}</small>`}</span>
+        <button type="button" class="tp-mv" data-d="1" aria-label="Move ${TABS[k].label} right"${i === order.length - 1 ? " disabled" : ""}>›</button></li>`).join(""); };
+    const move = (k, to) => { const from = order.indexOf(k); if (from < 0 || to < 0 || to >= order.length || from === to) return; order.splice(from, 1); order.splice(to, 0, k); draw(); save(); };
+    list.addEventListener("click", e => { const b = e.target.closest(".tp-mv"); if (!b) return; const k = b.closest("li").dataset.k; move(k, order.indexOf(k) + +b.dataset.d);
+      const again = list.querySelector(`[data-k="${k}"] [data-d="${b.dataset.d}"]`); (again && !again.disabled ? again : list.querySelector(`[data-k="${k}"] .tp-mv:not([disabled])`))?.focus(); });
+    list.addEventListener("dragstart", e => { const li = e.target.closest("li"); if (!li) return; dragK = li.dataset.k; li.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragK); });
+    list.addEventListener("dragend", () => { dragK = null; list.querySelectorAll(".drag,.over").forEach(x => x.classList.remove("drag", "over")); });
+    list.addEventListener("dragover", e => { const li = e.target.closest("li"); if (!li || !dragK) return; e.preventDefault(); list.querySelectorAll(".over").forEach(x => x.classList.remove("over")); if (li.dataset.k !== dragK) li.classList.add("over"); });
+    list.addEventListener("drop", e => { const li = e.target.closest("li"); if (!li || !dragK) return; e.preventDefault(); move(dragK, order.indexOf(li.dataset.k)); });
+    draw(); }
   $("#signout").onclick = async () => { await sb.auth.signOut(); session = null; profile = null; location.hash = "#/"; };
   // your photo: saved straight away (avatars/<your id>.jpg), so it shows on your tree page and next to your posts
   const setPhoto = async url => { const { error } = await sb.from("profiles").update({avatar_url: url}).eq("id", session.user.id); if (error) throw error;
@@ -2521,7 +2551,7 @@ async function route(){
   const parts = path.split("/").filter(Boolean);
   window.scrollTo(0,0); document.body.classList.remove("pt-lock");
   try {
-    if (!parts.length) viewHome();
+    if (!parts.length) { if (session) { location.replace(TABS[tabOrder()[0]].href()); return; } viewHome(); }
     else if (parts[0]==="login") viewLogin(params);
     else if (parts[0]==="me") await (parts[1] === "following" ? viewTracking() : viewMe(params));
     else if (parts[0]==="explore") await viewExplore();

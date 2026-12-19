@@ -562,3 +562,18 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .prof-tree.open .tv-svg{max-height:calc(100vh - 190px)}
 body.pt-lock{overflow:hidden}
 @media (max-width:700px){.prof{grid-template-columns:1fr}.prof-side{position:static}.prof-tree.open{padding:6px}.prof-tree.open .pt-in{padding:10px}}
+/* Your Tabs (profile): put the three main tabs in your own order */
+.tabs-pref{gap:10px}
+.tp-list{list-style:none;margin:4px 0 0;padding:0;display:flex;gap:10px;flex-wrap:wrap}
+.tp-item{flex:1 1 150px;display:flex;align-items:center;gap:6px;padding:8px 6px;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:grab;user-select:none;-webkit-user-select:none;transition:border-color .15s,box-shadow .15s,opacity .15s}
+.tp-item:active{cursor:grabbing}
+.tp-item.first{border-color:var(--forest);box-shadow:0 0 0 2px var(--forest-soft)}
+.tp-item.drag{opacity:.45}
+.tp-item.over{border-color:var(--forest);border-style:dashed}
+.tp-name{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;text-align:center}
+.tp-name b{font-family:var(--display);font-size:16px}
+.tp-name small{font-size:11.5px;color:var(--muted);font-weight:600}
+.tp-item.first .tp-name small{color:var(--forest)}
+.tp-mv{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:700 18px/1 var(--body);cursor:pointer;display:grid;place-items:center;padding:0}
+.tp-mv:hover:not(:disabled){border-color:var(--forest);color:var(--forest)}
+.tp-mv:disabled{opacity:.3;cursor:default}
