@@ -45,7 +45,7 @@ function renderNav(){
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
-    + tab(session ? "#/feed" : "#/login?next=feed", "Peer Review", at("#/feed", "#/stream", "#/friends"))
+    + tab(session ? "#/review" : "#/login?next=review", "Peer Review", at("#/review", "#/feed", "#/stream", "#/friends"))
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
 }
@@ -364,9 +364,9 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 // ---------- Feed tab ----------
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
 // or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
-const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-heart" d="M12 20.5s-7.6-4.6-9.3-9.2C1.5 8 3.4 4.6 6.8 4.3c2.1-.2 3.9 1 5.2 2.8 1.3-1.8 3.1-3 5.2-2.8 3.4.3 5.3 3.7 4.1 7-1.7 4.6-9.3 9.2-9.3 9.2Z"/></svg>`;   // the Like button's heart
+const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M14.6 9.4C13.7 6.6 11.4 5 8.8 5.2 5.5 5.5 3 8.3 3.2 11.7c.1 2 1.1 3.6 2.6 4.6L4.6 20l4.1-2.2c3.1.6 5.9-.9 6.6-3.6"/><path class="e-beak" d="M14.3 9.6 21.6 6.4 15.2 11.9Z"/><path class="e-beak" d="M15.2 13.1 21 16.6 14.6 15.4Z"/><circle class="e-dot" cx="10.6" cy="9.6" r="1.25"/></svg>`;   // Chirp: a little bird with its beak open
 async function viewStream(){
-  if (!requireAuth("feed")) return;
+  if (!requireAuth("review")) return;
   view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
@@ -379,7 +379,7 @@ async function viewStream(){
     (P || []).forEach(p => { const n = names.get(String(p.inat_login).toLowerCase()); if (!n) return; if (p.display_name) n.name = p.display_name; n.avatar = p.avatar_url || null; }); }
   const friendsN = names.size;
   if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
-  if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Your Feed Is Empty</h2>
+  if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Nothing to Review Yet</h2>
       <p class="muted" style="margin:0">Follow people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/me/following">Find People to Follow</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
   mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true,
@@ -427,7 +427,7 @@ function mountJournal(box, opt){
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts">${grp ? `<dt><span>Group</span></dt><dd><span>${esc(grp)}</span></dd>` : ""}${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
-          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Like">${eyeIcon}<span>Like</span></button><span class="eye-n"></span>
+          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button><span class="eye-n"></span>
             <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
@@ -463,9 +463,15 @@ function mountJournal(box, opt){
     resnap(); };
   // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
   const eyes = new Map();   // obs id -> Set of user ids
+  // who chirped: a few of their little photos sit beside the button, like kudos on Strava (yours first)
+  const chirpers = new Map(meId && profile ? [[meId, profile]] : []);
+  const loadChirpers = async ids => { const need = [...new Set(ids)].filter(id => !chirpers.has(id)); if (!need.length) return;
+    const { data: P } = await sb.from("profiles").select("*").in("id", need); (P || []).forEach(p => chirpers.set(p.id, p)); };
   const paintEye = el => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(), mine = set.has(meId), b = el.querySelector(".eye");
-    b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Liked" : "Like";
-    el.querySelector(".eye-n").textContent = set.size ? `${set.size} like${set.size === 1 ? "" : "s"}` : ""; };
+    b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Chirped" : "Chirp";
+    const who = [...set].sort((a, b) => (b === meId) - (a === meId)).slice(0, 3).map(uid => chirpers.get(uid)).filter(Boolean);
+    const names = [...set].map(uid => uid === meId ? "You" : (chirpers.get(uid)?.display_name || chirpers.get(uid)?.inat_login)).filter(Boolean);
+    el.querySelector(".eye-n").innerHTML = set.size ? `<span class="chirpers" title="${esc(names.join(", "))}">${who.map(p => avatarHTML(p.avatar_url, p.display_name || p.inat_login, "mini-av")).join("")}</span>${set.size} chirp${set.size === 1 ? "" : "s"}` : ""; };
   const toggleEye = async (el, forceOn) => { if (!meId) { location.hash = "#/login?next=" + encodeURIComponent(location.hash.slice(2)); return; }
     const id = +el.dataset.obs, set = eyes.get(id) || new Set(); eyes.set(id, set);
     const on = !set.has(meId); if (forceOn && !on) return; if (on) set.add(meId); else set.delete(meId); paintEye(el);
@@ -522,6 +528,7 @@ function mountJournal(box, opt){
     snap();
     if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
       (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
+      await loadChirpers((E || []).map(r => r.owner)).catch(() => {});
       obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); });
       loadComments(obs.map(o => o.id)); loadNotes(obs); } };
   // A paged journal (your profile): a few entries per page, numbered like a real notebook (page 1 = your first sightings, the
@@ -2363,7 +2370,6 @@ async function viewTree(login, params){
           <p class="me-v-bio" id="t-bio" hidden></p><p class="t-counts" id="t-counts"></p>
           <div class="row-wrap"><span id="t-friend" class="row-wrap"></span><button class="btn small" id="t-share" type="button">Share Tree</button></div></div></div></div>`}
       <div class="row-wrap" style="justify-content:space-between">
-        <div class="tabs" id="t-grade"><button class="tab" type="button" data-rg="0" aria-pressed="${!research}">All Verifiable</button><button class="tab" type="button" data-rg="1" aria-pressed="${research}">Research Grade</button></div>
         <div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>
         ${mine ? `<button class="btn small" id="t-share" type="button">Share Tree</button>` : ""}
       </div>
@@ -2371,12 +2377,13 @@ async function viewTree(login, params){
     ${tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
       <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole Tree</button></span></div>
-      <div id="tv"></div><div id="tv-pop"></div></section>` : ""}
+      <div id="tv"></div><div id="tv-pop"></div>
+      <button class="tv-rg" type="button" id="t-rg" aria-pressed="${research}" title="${research ? "Showing research-grade sightings only. Tap to show all." : "Show only research-grade sightings"}">✓ Research Grade</button></section>` : ""}
     <section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>
     <p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
   const treeEl = $("#tree");
-  $("#t-grade").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; location.hash = "#/tree/" + encodeURIComponent(u.login) + (b.dataset.rg === "1" ? "?rg=1" : ""); };
+  if ($("#t-rg")) $("#t-rg").onclick = () => { location.hash = "#/tree/" + encodeURIComponent(u.login) + (research ? "" : "?rg=1"); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied", mine ? "My tree of life on kwero" : `@${u.login}'s tree of life on kwero`);
   if (!mine) friendButton(u);
   // illustrated tree
@@ -2490,7 +2497,7 @@ async function route(){
     else if (parts[0]==="me") await (parts[1] === "following" ? viewTracking() : viewMe(params));
     else if (parts[0]==="explore") await viewExplore();
     else if (parts[0]==="leagues") await (session ? viewLeagues(parts[1] === "past") : viewExplore());
-    else if (parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
+    else if (parts[0]==="review" || parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());

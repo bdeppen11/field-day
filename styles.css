@@ -505,3 +505,22 @@ a.me-counts:hover{color:var(--forest)}
 a.me-counts:hover b{color:var(--forest)}
 a.f-who{text-decoration:none;color:var(--ink)}
 a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-offset:3px}
+/* Chirp (the like): a little bird with its beak open */
+.eye .e-bird{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.eye .e-beak,.eye .e-dot{fill:currentColor;stroke:none}
+.eye[aria-pressed="true"] .e-bird{fill:currentColor}
+.eye[aria-pressed="true"] .e-dot{fill:var(--forest)}
+.post-pop .e-bird,.post-pop .e-beak{fill:#fff;stroke:#fff}
+.post-pop .e-dot{fill:var(--forest)}
+.journal .eye svg{width:22px;height:22px}
+/* who chirped: overlapping mini photos before the count */
+.eye-n{display:inline-flex;align-items:center;gap:6px}
+.chirpers{display:inline-flex;align-items:center}
+.mini-av{width:22px;height:22px;border-radius:50%;object-fit:cover;display:inline-grid;place-items:center;flex:none;overflow:hidden;background:var(--forest-soft);color:var(--forest);
+  font:700 11px/1 var(--display);box-shadow:0 0 0 2px var(--page,#fffbf1)}
+.chirpers .mini-av + .mini-av{margin-left:-7px}
+/* the tree's one research-grade switch, in the tree box's bottom-right corner */
+.treeviz{position:relative}
+.tv-rg{position:absolute;right:12px;bottom:12px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:999px;padding:6px 13px;font:700 12.5px/1 var(--body);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tv-rg:hover{border-color:var(--forest);color:var(--forest)}
+.tv-rg[aria-pressed="true"]{background:var(--forest);border-color:var(--forest);color:var(--bg);box-shadow:0 0 0 3px var(--forest-soft)}
