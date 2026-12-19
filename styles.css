@@ -26,7 +26,8 @@
     repeating-linear-gradient(90deg,rgba(0,0,0,.7) 0 2px,rgba(255,225,180,.07) 2px 3.5px,transparent 3.5px 210px),
     repeating-linear-gradient(90deg,#2a1d13 0 210px,#22180f 210px 420px,#2e2116 420px 630px,#261b11 630px 840px);
   background-attachment:fixed,fixed,scroll,scroll,scroll,scroll}
-:root.desk .top,:root.desk body::before{background:rgba(26,18,11,.8);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+:root.desk .top,:root.desk body::before{background:rgba(24,16,10,.82);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+:root.desk .top{box-shadow:0 0 0 100vmax rgba(24,16,10,.82);clip-path:inset(0 -100vmax)}   /* the header bar runs the full width */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
