@@ -292,20 +292,39 @@ async function viewStream(){
   // each sighting is a journal entry: the date in handwriting, the photo taped onto the page, the species written underneath
   const longDay = k => { const t = new Date(k + "T12:00:00"), lbl = dayLabel(k), d = t.toLocaleDateString(undefined, {month: "short", day: "numeric"});
     return lbl === "Today" || lbl === "Yesterday" ? `${lbl}, ${d}` : t.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"}); };
+  // the photo on the left and its details beside it, like the leaf card on the tree (stacked on a phone); comments underneath
+  const GROUP = {Aves: "Birds", Insecta: "Insects", Plantae: "Plants", Fungi: "Fungi", Mammalia: "Mammals", Reptilia: "Reptiles", Amphibia: "Amphibians",
+    Actinopterygii: "Ray-finned fishes", Mollusca: "Molluscs", Arachnida: "Spiders & kin", Animalia: "Animals", Protozoa: "Protozoa", Chromista: "Kelp, diatoms & kin"};
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     const name = who?.me ? "You" : (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = o.user?.icon_url ? `<img class="avatar" alt="" src="${esc(o.user.icon_url)}">` : `<span class="avatar">${esc((name || "?")[0].toUpperCase())}</span>`;
-    const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown");
+    const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : o.quality_grade === "needs_id" ? `<span class="e-stamp q">Needs ID</span>` : "";
     return `<article class="post entry" data-obs="${o.id}">
       <div class="e-head"><span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}
         <a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span>${esc(name)}</span></a></div>
-      ${ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : ""}
-      <div class="e-note"><b class="e-sp">${esc(sp)}</b>${t.preferred_common_name && t.name ? ` <i>${esc(t.name)}</i>` : ""}
-${ph ? "" : stamp}</div>
-      ${o.place_guess ? `<div class="e-where"><span>${esc(o.place_guess)}</span></div>` : ""}
-      <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span>
-        <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">Open on iNaturalist</a></div></article>`; };
+      <div class="e-body">
+        ${ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : ""}
+        <div class="e-side">
+          <div class="e-row"><b class="e-sp">${esc(sp)}</b></div>
+          ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
+          <dl class="e-facts">${grp ? `<dt><span>Group</span></dt><dd><span>${esc(grp)}</span></dd>` : ""}${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}
+            <dt><span>ID</span></dt><dd><span>${o.quality_grade === "research" ? "Research grade" : o.quality_grade === "needs_id" ? "Needs ID" : "Casual"}</span></dd></dl>
+          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Good eye!">${eyeIcon}<span>Good eye</span></button><span class="eye-n"></span></div>
+          <div class="e-row e-open"><a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">Open on iNaturalist</a>${ph ? "" : stamp}</div>
+        </div>
+      </div>
+      <div class="e-comments"><ol class="c-list"></ol>
+        <form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form></div></article>`; };
+  // comments (table comments: id, obs_id, owner, body); names come from kwero profiles
+  const people = new Map([[meId, "You"]]);
+  const commentLi = c => `<li data-c="${esc(c.id)}"><b>${esc(people.get(c.owner) || "Someone")}</b> <span>${esc(c.body)}</span>${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}</li>`;
+  const loadComments = async ids => { if (!ids.length) return;
+    const { data: C } = await sb.from("comments").select("id, obs_id, owner, body, created_at").in("obs_id", ids).order("created_at");
+    const need = [...new Set((C || []).map(c => c.owner))].filter(id => !people.has(id));
+    if (need.length) { const { data: P } = await sb.from("profiles").select("id, display_name, inat_login").in("id", need); (P || []).forEach(p => people.set(p.id, p.display_name || p.inat_login || "Someone")); }
+    (C || []).forEach(c => { const el = posts.querySelector(`[data-obs="${c.obs_id}"] .c-list`); if (el) el.insertAdjacentHTML("beforeend", commentLi(c)); });
+    resnap(); };
   // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
   const eyes = new Map();   // obs id -> Set of user ids
   const paintEye = el => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(), mine = set.has(meId), b = el.querySelector(".eye");
@@ -325,17 +344,25 @@ ${ph ? "" : stamp}</div>
       const top = posts.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop;
       box.style.setProperty("--gy", (top + base + 2 - 31).toFixed(1) + "px"); }
     const o0 = posts.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
-    posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo");
+    posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body");
       if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
-        const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
-        f.style.marginBottom = up(b) + "px"; }
+        if (side && side.getBoundingClientRect().top > r.top + 20) {   // stacked (phone): the details start under the photo, so land them on a line
+          const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
+          f.style.marginBottom = up(b) + "px"; } }
+      if (body) { body.style.marginBottom = "0px"; body.style.marginBottom = up(body.getBoundingClientRect().bottom - o0) + "px"; }
       el.style.paddingBottom = "0px"; const eb = el.getBoundingClientRect().bottom - o0; el.style.paddingBottom = up(eb) + "px"; }); };
   let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };
   window.addEventListener("resize", resnap); if (document.fonts) document.fonts.ready.then(resnap);
   let page = 1, total = Infinity, busy = false, seen = 0;
   box.innerHTML = `<div id="s-posts"></div><div class="empty s-end" id="s-more">Loading…</div>`;
   const posts = $("#s-posts");
-  posts.addEventListener("click", e => { const b = e.target.closest(".eye"); if (b) toggleEye(b.closest(".post")); });
+  posts.addEventListener("click", async e => { const b = e.target.closest(".eye"); if (b) return toggleEye(b.closest(".post"));
+    const d = e.target.closest(".c-del"); if (d) { const li = d.closest("li"); const { error } = await sb.from("comments").delete().eq("id", li.dataset.c); if (error) return toast(error.message); li.remove(); resnap(); } });
+  posts.addEventListener("submit", async e => { const f = e.target.closest(".c-form"); if (!f) return; e.preventDefault();
+    const inp = f.querySelector(".c-in"), body = inp.value.trim(); if (!body) return; inp.disabled = true;
+    const { data, error } = await sb.from("comments").insert({obs_id: +f.closest(".post").dataset.obs, body}).select().single();
+    inp.disabled = false; if (error) return toast(error.message);
+    inp.value = ""; f.closest(".post").querySelector(".c-list").insertAdjacentHTML("beforeend", commentLi(data)); resnap(); });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
@@ -345,7 +372,8 @@ ${ph ? "" : stamp}</div>
       snap();
       if (obs.length) { const { data: E } = await sb.from("good_eyes").select("obs_id, owner").in("obs_id", obs.map(o => o.id));
         (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
-        obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); }); }
+        obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); });
+        loadComments(obs.map(o => o.id)); }
       const m = $("#s-more"); if (!obs.length) total = seen;
       if (m) m.innerHTML = seen < total ? "" : seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/feed/tracking">Track people</a> to see theirs too.`}`
         : `No sightings in the past month${friendsN ? " from you or the people you track" : ""}. ${friendsN ? "" : `<a href="#/feed/tracking">Track people</a> to see theirs.`}`;
