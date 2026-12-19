@@ -360,6 +360,7 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .e-side{min-width:0}
 .e-row{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .e-sp{font-size:36px;line-height:1;font-weight:700}
+.e-sp-row{height:calc(var(--g) + 10px);padding-bottom:10px;margin-bottom:-10px}   /* exactly one ruled line tall, without clipping the tails of big letters */
 .e-sci i{font:italic 16px/1 var(--body);color:var(--muted)}
 .e-facts{display:grid;grid-template-columns:auto 1fr;column-gap:14px;margin:0}
 .e-facts dt span{font:700 11px/1 var(--body);text-transform:uppercase;letter-spacing:.12em;color:var(--muted)}
