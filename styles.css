@@ -15,19 +15,17 @@
 :root[data-theme="dark"],:root.desk{
   --bg:#1b1713; --surface:#24201a; --ink:#f1e8d6; --muted:#b5a891; --line:#3a332a;
   --forest:#e07a60; --forest-soft:#3a241c; --gold:#f2c94c; --gold-ink:#f2c94c; --danger:#ff8a78; --silf:invert(.88); --tree:#e07a60; --tree-hover:#f09a82; --tree-ink:#f4b9a7; --hole:#1b1713; color-scheme:dark}
-:root.desk{--hole:#1a130d}
-/* the Feed's desk: dark oak planks (vertical boards with seams and a little tone variation), long wood grain, a warm lamp glow from above and darker edges */
-:root.desk body{background-color:#21170f;
+:root.desk{--hole:#1d1813}
+/* the Feed's desk: the original dark wood with a lamp glow, plus a few soft, sparse patches of antique colour (rust, moss, brass) like light catching an old desk */
+:root.desk body{background:#1d1813;
   background-image:
-    radial-gradient(ellipse 70% 55% at 50% 0%,rgba(255,206,140,.13),rgba(255,206,140,.04) 45%,transparent 70%),
-    radial-gradient(ellipse 120% 90% at 50% 40%,transparent 55%,rgba(0,0,0,.5)),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='900'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.16 0.005' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.08  0 0 0 0 0.05  0 0 0 0 0.02  0 0 0 2.2 -0.85'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 0.9  0 0 0 0 0.75  0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-    repeating-linear-gradient(90deg,rgba(0,0,0,.7) 0 2px,rgba(255,225,180,.07) 2px 3.5px,transparent 3.5px 210px),
-    repeating-linear-gradient(90deg,#2a1d13 0 210px,#22180f 210px 420px,#2e2116 420px 630px,#261b11 630px 840px);
-  background-attachment:fixed,fixed,scroll,scroll,scroll,scroll}
-:root.desk .top,:root.desk body::before{background:rgba(24,16,10,.82);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
-:root.desk .top{box-shadow:0 0 0 100vmax rgba(24,16,10,.82);clip-path:inset(0 -100vmax)}   /* the header bar runs the full width */
+    radial-gradient(ellipse at 50% 0%,rgba(255,236,200,.08),transparent 60%),
+    radial-gradient(circle 260px at 8% 32%,rgba(180,71,47,.2),transparent 70%),
+    radial-gradient(circle 300px at 93% 58%,rgba(112,128,64,.17),transparent 70%),
+    radial-gradient(circle 220px at 14% 88%,rgba(201,146,46,.15),transparent 70%),
+    radial-gradient(circle 180px at 90% 12%,rgba(201,146,46,.09),transparent 70%),
+    repeating-linear-gradient(92deg,rgba(255,255,255,.012) 0 2px,transparent 2px 9px,rgba(0,0,0,.05) 9px 11px,transparent 11px 23px);
+  background-attachment:fixed,fixed,fixed,fixed,fixed,scroll}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
