@@ -324,7 +324,7 @@ ${ph ? "" : stamp}</div>
       const base = p.getBoundingClientRect().top - head.getBoundingClientRect().top; p.remove();
       const top = posts.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop;
       box.style.setProperty("--gy", (top + base + 2 - 31).toFixed(1) + "px"); }
-    const o0 = posts.getBoundingClientRect().top, up = v => (G - ((v % G) + G) % G) % G;
+    const o0 = posts.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
     posts.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo");
       if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
         const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom

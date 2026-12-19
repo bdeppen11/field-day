@@ -337,12 +337,12 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .e-who{float:right;height:var(--g);display:inline-flex;align-items:center;gap:7px;color:var(--muted);text-decoration:none;font:600 13px/1 var(--body)}
 .e-who:hover span{color:var(--ink);text-decoration:underline}
 .e-who .avatar{width:24px;height:24px;font-size:11px;display:inline-grid;place-items:center}
-.e-photo{margin:6px auto 0;position:relative;background:#fffdf7;padding:9px 9px 26px;box-shadow:0 1px 2px rgba(40,28,15,.25),0 8px 18px -10px rgba(40,28,15,.5);transform:rotate(-1.1deg);width:92%}
+.e-photo{margin:16px auto 0;position:relative;background:#fffdf7;padding:9px 9px 26px;box-shadow:0 1px 2px rgba(40,28,15,.25),0 8px 18px -10px rgba(40,28,15,.5);transform:rotate(-1.1deg);width:92%}
 .journal .entry:nth-child(even) .e-photo{transform:rotate(.9deg)}
 .e-photo img{display:block;width:100%;height:auto;max-height:70vh;object-fit:cover}
-.tape{position:absolute;z-index:2;width:84px;height:24px;background:var(--tape);box-shadow:0 1px 1px rgba(40,28,15,.12);top:-11px}
-.tape.t1{left:-14px;transform:rotate(-32deg)}
-.tape.t2{right:-14px;transform:rotate(30deg)}
+.tape{position:absolute;z-index:2;width:72px;height:22px;background:var(--tape);box-shadow:0 1px 1px rgba(40,28,15,.12);top:-11px}
+.tape.t1{left:-12px;transform:rotate(-24deg)}
+.tape.t2{right:-12px;transform:rotate(22deg)}
 .journal .post-n{top:16px;right:16px}
 .e-note{padding:0 4px}
 .e-sp{font-size:29px;line-height:1;font-weight:600}
