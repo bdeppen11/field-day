@@ -45,7 +45,7 @@ function renderNav(){
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   $("#nav").innerHTML = tab(session ? "#/leagues" : "#/explore", "Leagues", at("#/leagues", "#/explore", "#/l", "#/new"))
     + tab(session ? "#/tree" : "#/login?next=tree", "Tree", at("#/tree"))
-    + tab(session ? "#/feed" : "#/login?next=feed", "Feed", at("#/feed", "#/stream", "#/friends"))
+    + tab(session ? "#/feed" : "#/login?next=feed", "Peer Review", at("#/feed", "#/stream", "#/friends"))
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
 }
