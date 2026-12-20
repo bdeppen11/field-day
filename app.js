@@ -572,7 +572,8 @@ function mountJournal(box, opt){
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
     const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a></div>`;
     const photo = ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
-    return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}">${side ? "" : head}
+    const own = !!profile?.inat_login && login.toLowerCase() === profile.inat_login.toLowerCase();   // no chirping your own sightings
+    return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}"${own ? ` data-own="1"` : ""}>${side ? "" : head}
       <div class="e-body">
         ${side ? "" : photo}
         <div class="e-side">${side ? head : ""}
@@ -580,7 +581,7 @@ function mountJournal(box, opt){
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(where(o.place_guess))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
-          <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button><span class="eye-n"></span>
+          <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
             <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
@@ -620,12 +621,13 @@ function mountJournal(box, opt){
   const chirpers = new Map(meId && profile ? [[meId, profile]] : []);
   const loadChirpers = async ids => { const need = [...new Set(ids)].filter(id => !chirpers.has(id)); if (!need.length) return;
     const { data: P } = await sb.from("profiles").select("*").in("id", need); (P || []).forEach(p => chirpers.set(p.id, p)); };
-  const paintEye = el => { const id = +el.dataset.obs, set = eyes.get(id) || new Set(), mine = set.has(meId), b = el.querySelector(".eye");
-    b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Chirped" : "Chirp";
+  const paintEye = el => { const id = +el.dataset.obs, set = new Set([...(eyes.get(id) || [])].filter(u => !(el.dataset.own && u === meId))),   // (an old chirp on your own sighting isn't counted)
+    mine = set.has(meId), b = el.querySelector(".eye");
+    if (b) { b.setAttribute("aria-pressed", mine); b.querySelector("span").textContent = mine ? "Chirped" : "Chirp"; }
     const who = [...set].sort((a, b) => (b === meId) - (a === meId)).slice(0, 3).map(uid => chirpers.get(uid)).filter(Boolean);
     const names = [...set].map(uid => uid === meId ? "You" : (chirpers.get(uid)?.display_name || chirpers.get(uid)?.inat_login)).filter(Boolean);
     el.querySelector(".eye-n").innerHTML = set.size ? `<span class="chirpers" title="${esc(names.join(", "))}">${who.map(p => avatarHTML(p.avatar_url, p.display_name || p.inat_login, "mini-av")).join("")}</span>${set.size} chirp${set.size === 1 ? "" : "s"}` : ""; };
-  const toggleEye = async (el, forceOn) => { if (!meId) { location.hash = "#/login?next=" + encodeURIComponent(location.hash.slice(2)); return; }
+  const toggleEye = async (el, forceOn) => { if (el.dataset.own) return; if (!meId) { location.hash = "#/login?next=" + encodeURIComponent(location.hash.slice(2)); return; }
     const id = +el.dataset.obs, set = eyes.get(id) || new Set(); eyes.set(id, set);
     const on = !set.has(meId); if (forceOn && !on) return; if (on) set.add(meId); else set.delete(meId); paintEye(el);
     if (on) { const pop = el.querySelector(".post-pop"); if (pop) { pop.classList.remove("go"); void pop.offsetWidth; pop.classList.add("go"); } }
