@@ -541,6 +541,11 @@ async function viewStream(){
 const handFont = () => { if (!document.querySelector("link[data-hand]")) document.head.insertAdjacentHTML("beforeend",
   `<link rel="stylesheet" data-hand href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap">`); };
 const plainText = html => { try { return (new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent || "").replace(/\s+\n/g, "\n").trim(); } catch(e) { return String(html || ""); } };
+// where a sighting was, as just town, state/province, country: "Wellesley Rd, Swarthmore, PA 19081, US" → "Swarthmore, PA, US"
+const STREET = /\b(rd|road|st|street|ave|avenue|dr|drive|ln|lane|blvd|boulevard|way|hwy|highway|ct|court|pl|place|pkwy|parkway|ter|terrace|cir|circle|trl|route|rte)\.?$/i;
+const where = g => { const parts = String(g || "").split(",").map(x => x.trim().replace(/\s*\b[A-Z]?\d[\dA-Z -]*$/i, "").trim()).filter(Boolean);
+  const keep = parts.filter((x, i) => !(i < parts.length - 1 && (/^\d/.test(x) || STREET.test(x))));   // drop street addresses and postcodes
+  return keep.slice(-3).join(", "); };
 // a ripped edge for a sheet of paper: a ragged line along the top and bottom (as a clip-path)
 const tear = () => { const top = [], bot = []; let x = 0;
   while (x < 100) { top.push(`${x.toFixed(1)}% ${(Math.random() * 7).toFixed(1)}px`); x += 1.2 + Math.random() * 2.6; } top.push(`100% ${(Math.random() * 7).toFixed(1)}px`);
@@ -573,7 +578,7 @@ function mountJournal(box, opt){
         <div class="e-side">${side ? head : ""}
           <div class="e-row e-sp-row"><b class="e-sp" title="${esc(sp)}">${esc(sp)}</b></div>
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
-          <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}</dl>
+          <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(where(o.place_guess))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
           <div class="post-act"><button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button><span class="eye-n"></span>
             <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
