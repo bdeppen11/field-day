@@ -41,7 +41,7 @@ async function loadProfile(){
 // The three main tabs. Each person can put them in their own order (Your Tabs, at the bottom of the profile page);
 // the top bar follows that order, and the first one is where kwero opens.
 const TABS = {
-  leagues: {label: "Leagues", href: () => session ? "#/leagues" : "#/explore", on: ["#/leagues", "#/explore", "#/l", "#/new"]},
+  leagues: {label: "Leagues", href: () => session ? "#/leagues" : "#/explore", on: ["#/leagues", "#/explore", "#/join", "#/l", "#/new"]},
   tree:    {label: "Tree", href: () => session ? "#/tree" : "#/login?next=tree", on: ["#/tree"]},
   review:  {label: "Peer Review", href: () => session ? "#/review" : "#/login?next=review", on: ["#/review", "#/feed", "#/stream", "#/friends"]}
 };
@@ -353,7 +353,7 @@ async function viewMe(params){
   if (!box || !document.body.contains(box)) return;
   const act = leagues.filter(isActive);
   box.querySelector(".empty").outerHTML = act.length ? act.map(l => leagueItem(l)).join("")
-    : `<div class="empty">${leagues.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
+    : `<div class="empty">${leagues.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/join">join one</a>.</div>`;
 }
 
 function whatCounts(L){
@@ -363,11 +363,29 @@ function whatCounts(L){
 }
 function dateText(L){ return L.format==="bigday" ? fmtDate(L.d1) : `${fmtDate(L.d1)} – ${fmtDate(L.d2)}`; }
 // ---------- Leagues tab: your leagues, start one, browse public ones ----------
-// switch between your own leagues and the public ones
-const leagueTabs = on => session ? `<div class="tabs" role="tablist"><a class="tab" href="#/leagues" role="tab" aria-pressed="${on === "mine"}">Your Leagues</a><a class="tab" href="#/explore" role="tab" aria-pressed="${on === "public"}">Public Leagues</a></div>` : "";
+// Join a League: public leagues to browse, or a private league by its name + password
+const joinHead = on => `<section class="lhead">${session ? `<a class="eyebrow back" href="#/leagues">← Your Leagues</a>` : ""}<h1>Join a League</h1>
+    <div class="tabs" role="tablist"><a class="tab" href="#/join" role="tab" aria-pressed="${on === "public"}">Public Leagues</a><a class="tab" href="#/join/private" role="tab" aria-pressed="${on === "private"}">Private League</a></div></section>`;
+function viewJoinPrivate(){
+  if (!requireAuth("join/private")) return;
+  view.innerHTML = joinHead("private") + `<section class="card" style="max-width:480px">
+      <form id="jp-form"><label for="jp-name">League name<input id="jp-name" required autocomplete="off" placeholder="e.g. Weekend Warblers"></label>
+        <label for="jp-pass">Password<input id="jp-pass" type="password" required autocomplete="off"></label>
+        <div class="err" id="jp-err" hidden></div><button class="btn primary" type="submit">Join League</button></form>
+      <p class="hint" style="margin:0">Ask the league's creator for its name and password. Got an invite link instead? Just open it, or paste it in the name box.</p></section>`;
+  $("#jp-form").onsubmit = async e => { e.preventDefault(); const err = $("#jp-err"); err.hidden = true;
+    const name = $("#jp-name").value.trim(), pass = $("#jp-pass").value, m = name.match(/\/l\/([a-z0-9]+)/i) || name.match(/^([a-f0-9]{8})$/i);
+    if (m) { location.hash = "#/l/" + m[1].toLowerCase(); return; }   // an invite link or code
+    const { data, error } = await sb.rpc("join_league_by_name", {p_name: name, p_password: pass});
+    if (error) { err.textContent = /function|schema cache/i.test(error.message) ? "Joining by name isn't switched on yet. Use the league's invite link for now." : error.message; err.hidden = false; return; }
+    toast("Joined"); location.hash = profile?.inat_login ? "#/l/" + data : "#/me?next=" + encodeURIComponent("l/" + data); };
+}
 async function viewLeagues(past){
-  view.innerHTML = `<section class="lhead">${leagueTabs("mine")}<h1>${past ? "Past Leagues" : "Active Leagues"}</h1>
-      <div class="row-wrap"><a class="btn primary" href="#/new">Start a League</a>${past ? `<a class="btn" href="#/leagues">Active Leagues</a>` : `<a class="btn" href="#/leagues/past">Past Leagues</a>`}</div></section>
+  view.innerHTML = `<section class="lg-acts">
+      <a class="lg-act" href="#/join"><b>Join a League</b><small>Browse public leagues, or enter a private one</small></a>
+      <a class="lg-act primary" href="#/new"><b>Start a League</b><small>Choose what counts and invite your friends</small></a></section>
+    <section class="lhead"><div class="row-wrap" style="justify-content:space-between"><h1>${past ? "Past Leagues" : "Active Leagues"}</h1>
+      ${past ? `<a class="btn small" href="#/leagues">Active Leagues</a>` : `<a class="btn small" href="#/leagues/past">Past Leagues</a>`}</div></section>
     <section class="list" id="mine"><div class="empty">Loading…</div></section>`;
   let leagues; try { leagues = await myLeagues(); } catch(e) { const b = $("#mine"); if (b) b.innerHTML = `<div class="err">${esc(errMsg(e))}</div>`; return; }
   const box = $("#mine"); if (!box) return;
@@ -375,7 +393,7 @@ async function viewLeagues(past){
   if (past) list.sort((a, b) => String(b.d2).localeCompare(String(a.d2)));   // most recently ended first
   box.innerHTML = list.length ? list.map(l => leagueItem(l)).join("")
     : past ? `<div class="empty">No past leagues yet. Leagues show up here once their end date has passed.</div>`
-    : `<div class="empty">${leagues.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/explore">find a public league</a>.</div>`;
+    : `<div class="empty">${leagues.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/join">join one</a>.</div>`;
 }
 
 // ---------- Tracking ----------
@@ -545,12 +563,13 @@ function mountJournal(box, opt){
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
-    return `<article class="post entry" data-obs="${o.id}">
-      <div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>
-        <span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}</div>
+    const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>
+        <span class="e-date">${esc(longDay(dayKey(o)))}</span>${clock(o) ? `<span class="e-time">${esc(clock(o))}</span>` : ""}</div>`;
+    const photo = ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
+    return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}">${side ? "" : head}
       <div class="e-body">
-        ${ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : ""}
-        <div class="e-side">
+        ${side ? "" : photo}
+        <div class="e-side">${side ? head : ""}
           <div class="e-row e-sp-row"><b class="e-sp" title="${esc(sp)}">${esc(sp)}</b></div>
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts">${grp ? `<dt><span>Group</span></dt><dd><span>${esc(grp)}</span></dd>` : ""}${o.place_guess ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(o.place_guess)}</span></dd>` : ""}</dl>
@@ -559,7 +578,7 @@ function mountJournal(box, opt){
             <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
-        </div>
+        </div>${side ? photo : ""}
       </div></article>`; };
   // the description: the poster's note on kwero if they wrote one, otherwise their iNaturalist description; they can edit it here
   const paintDesc = el => { const d = byObs.get(+el.dataset.obs), box2 = el.querySelector(".e-desc"); if (!d || !box2) return;
@@ -615,7 +634,7 @@ function mountJournal(box, opt){
     const head = inner.querySelector(".e-head");
     if (head) { const p = document.createElement("span"); p.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; head.appendChild(p);
       const base = p.getBoundingClientRect().top - head.getBoundingClientRect().top; p.remove();
-      const top = inner.getBoundingClientRect().top - pg.getBoundingClientRect().top - pg.clientTop;
+      const top = head.getBoundingClientRect().top - pg.getBoundingClientRect().top - pg.clientTop;
       pg.style.setProperty("--gy", (top + base + 2 - (G - 1)).toFixed(1) + "px"); }
     const o0 = inner.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
     inner.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body"), desc = el.querySelector(".e-desc");
@@ -791,7 +810,7 @@ function leagueCenter(L){
   return c && c.lat != null ? c : null;
 }
 async function viewExplore(){
-  view.innerHTML = `<section class="list">${session ? leagueTabs("public") : `<div class="eyebrow">Explore</div>`}<h1 style="font-size:32px">Public Leagues</h1>
+  view.innerHTML = joinHead("public") + `<section class="list">
     <div class="card" style="padding:14px;gap:10px">
       <div class="two">
         <label for="x-q">Search<input id="x-q" placeholder="League name, group or place: warblers, Boston…" autocomplete="off"></label>
@@ -2650,7 +2669,8 @@ async function route(){
     if (!parts.length) { if (session) { location.replace(TABS[tabOrder()[0]].href()); return; } viewHome(); }
     else if (parts[0]==="login") viewLogin(params);
     else if (parts[0]==="me") await (parts[1] === "following" ? viewTracking() : viewMe(params));
-    else if (parts[0]==="explore") await viewExplore();
+    else if (parts[0]==="explore" || (parts[0]==="join" && parts[1] !== "private")) await viewExplore();
+    else if (parts[0]==="join") viewJoinPrivate();
     else if (parts[0]==="leagues") await (session ? viewLeagues(parts[1] === "past") : viewExplore());
     else if (parts[0]==="review" || parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
     else if (parts[0]==="new") viewNew();

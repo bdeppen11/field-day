@@ -624,3 +624,26 @@ nav .bell svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:
 .note-t q{color:var(--muted)}
 .note-t small{display:block;margin-top:2px;color:var(--muted);font-size:12px}
 .note-ph{flex:none;width:42px;height:42px;border-radius:8px;object-fit:cover}
+/* Leagues page: the two choices first, then your leagues */
+.lg-acts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lg-act{display:flex;flex-direction:column;gap:4px;padding:18px 20px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s}
+.lg-act b{font:800 21px/1.15 var(--display)}
+.lg-act small{font-size:13.5px;color:var(--muted)}
+.lg-act:hover{border-color:var(--forest);transform:translateY(-1px)}
+.lg-act.primary{background:var(--forest);border-color:var(--forest);color:#fff}
+.lg-act.primary small{color:rgba(255,255,255,.85)}
+.lg-act.primary:hover{background:var(--forest-dark,#8E3522)}
+@media (max-width:520px){.lg-acts{grid-template-columns:1fr}}
+/* Peer Review entries: the byline and all the writing on the left, the photo (bigger) on the right */
+.e-split .e-head{height:auto;white-space:normal;text-align:left}
+.e-split .e-who{float:none;display:grid;grid-template-columns:auto minmax(0,1fr);align-content:center;column-gap:14px;row-gap:3px;height:calc(var(--g) * 2);max-width:100%}
+.e-split .e-who .avatar{grid-row:1/3;align-self:center;width:58px;height:58px;margin:0;font-size:24px}
+.e-split .e-who .e-name:last-child{grid-row:1/3;align-self:center}
+.e-split .e-name{font-size:24px}
+.e-split .e-at{font-size:15px}
+.e-split .e-time{margin-left:8px}
+@container (min-width:560px){
+  .e-split .e-body{grid-template-columns:minmax(0,1fr) minmax(0,55%);column-gap:30px}
+  .e-split .e-photo{margin-top:6px}
+  .e-split .e-photo img{max-height:560px}
+}
