@@ -438,10 +438,10 @@ async function loadNotes(force){
     const me = session.user.id, login = profile.inat_login.toLowerCase(), since = new Date(Date.now() - 45 * 864e5).toISOString();
     const [E, C, M, F] = await Promise.all([
       sb.from("good_eyes").select("obs_id, owner, created_at").neq("owner", me).gte("created_at", since).order("created_at", {ascending: false}).limit(1000),
-      sb.from("comments").select("obs_id, owner, body, created_at").neq("owner", me).gte("created_at", since).order("created_at", {ascending: false}).limit(1000),
-      sb.from("comments").select("obs_id").eq("owner", me).limit(1000),
+      sb.from("comments").select("*").neq("owner", me).gte("created_at", since).order("created_at", {ascending: false}).limit(1000),
+      sb.from("comments").select("id, obs_id").eq("owner", me).limit(1000),
       sb.from("friends").select("owner, created_at").ilike("inat_login", likeEsc(login)).neq("owner", me).gte("created_at", since).order("created_at", {ascending: false}).limit(500)]);
-    const iCommented = new Set((M.data || []).map(r => +r.obs_id));
+    const iCommented = new Set((M.data || []).map(r => +r.obs_id)), myComments = new Set((M.data || []).map(r => r.id));
     // whose sighting each one is (and what it was), from iNaturalist, 200 at a time
     const need = [...new Set([...(E.data || []), ...(C.data || [])].map(r => +r.obs_id))].filter(id => !obsInfo.has(id));
     for (let i = 0; i < need.length; i += 200) { const ids = need.slice(i, i + 200);
@@ -453,7 +453,8 @@ async function loadNotes(force){
       if (!g.who.includes(r.owner)) g.who.push(r.owner); if (Date.parse(r.created_at) > Date.parse(g.t)) g.t = r.created_at; };
     (E.data || []).forEach(r => { if (obsInfo.get(+r.obs_id)?.login === login) add("c:" + r.obs_id, "chirp", r); });
     (C.data || []).forEach(r => { const o = obsInfo.get(+r.obs_id); if (!o) return;
-      if (o.login === login) add("m:" + r.obs_id, "comment", r, {body: r.body});
+      if (r.parent_id && myComments.has(r.parent_id)) add("p:" + r.parent_id, "answer", r, {body: r.body});
+      else if (o.login === login) add("m:" + r.obs_id, "comment", r, {body: r.body});
       else if (iCommented.has(+r.obs_id)) add("r:" + r.obs_id, "reply", r, {body: r.body}); });
     (F.data || []).forEach(r => add("f:" + String(r.created_at).slice(0, 10), "follow", r));
     const who = [...new Set([...groups.values()].flatMap(g => g.who))].filter(id => !notePeople.has(id));
@@ -473,7 +474,8 @@ const noteHTML = (g, fresh) => {
   const names = ppl.length <= 1 ? `<b>${nm(ppl[0])}</b>` : ppl.length === 2 ? `<b>${nm(ppl[0])}</b> and <b>${nm(ppl[1])}</b>` : `<b>${nm(ppl[0])}</b> and ${ppl.length - 1} others`;
   const sp = esc(o.sp || "sighting"), quote = g.body ? ` <q>${esc(g.body.length > 70 ? g.body.slice(0, 68) + "…" : g.body)}</q>` : "";
   const text = g.kind === "chirp" ? `${names} chirped your ${sp}` : g.kind === "comment" ? `${names} commented on your ${sp}:${quote}`
-    : g.kind === "reply" ? `${names} also commented on @${esc(o.by)}'s ${sp}:${quote}` : `${names} started following you`;
+    : g.kind === "reply" ? `${names} also commented on @${esc(o.by)}'s ${sp}:${quote}`
+    : g.kind === "answer" ? `${names} replied to your comment on ${o.login === (profile?.inat_login || "").toLowerCase() ? "your" : "@" + esc(o.by) + "'s"} ${sp}:${quote}` : `${names} started following you`;
   const href = g.kind === "follow" ? (ppl.length === 1 && ppl[0].inat_login ? "#/tree/" + encodeURIComponent(ppl[0].inat_login) : "#/me/following") : "#/post/" + g.obs;
   const icon = g.kind === "chirp" ? eyeIcon : g.kind === "follow" ? "+" : "“";
   return `<a class="note${fresh ? " new" : ""}" href="${href}"><span class="note-av">${ppl.slice(0, 2).map(p => avatarHTML(p.avatar_url, p.display_name || p.inat_login, "mini-av")).join("")}<i class="note-k ${g.kind}">${icon}</i></span>
@@ -608,12 +610,16 @@ function mountJournal(box, opt){
     obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintDesc(el); }); resnap(); };
   // comments (table comments: id, obs_id, owner, body); names come from kwero profiles
   const people = new Map(meId ? [[meId, "You"]] : []);
-  const commentLi = c => `<li data-c="${esc(c.id)}"><b>${esc(people.get(c.owner) || "Someone")}</b> <span>${esc(c.body)}</span>${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}</li>`;
+  // replies (like Strava): each comment has a Reply link; replies sit indented under the comment they answer (one level deep)
+  const commentLi = c => { const who = people.get(c.owner) || "Someone";
+    return `<li data-c="${esc(c.id)}" data-who="${esc(who === "You" ? "" : who)}"${c.parent_id ? "" : ` class="c-top"`}><b>${esc(who)}</b> <span>${esc(c.body)}</span>${meId ? ` <button class="c-rep" type="button">Reply</button>` : ""}${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}${c.parent_id ? "" : `<ol class="c-replies"></ol>`}</li>`; };
+  const placeComment = (list, c) => { const par = c.parent_id && list.querySelector(`li.c-top[data-c="${c.parent_id}"] > .c-replies`);
+    (par || list).insertAdjacentHTML("beforeend", commentLi(par ? c : {...c, parent_id: null})); };
   const loadComments = async ids => { if (!ids.length) return;
-    const { data: C } = await sb.from("comments").select("id, obs_id, owner, body, created_at").in("obs_id", ids).order("created_at");
+    const { data: C } = await sb.from("comments").select("*").in("obs_id", ids).order("created_at");
     const need = [...new Set((C || []).map(c => c.owner))].filter(id => !people.has(id));
     if (need.length) { const { data: P } = await sb.from("profiles").select("id, display_name, inat_login").in("id", need); (P || []).forEach(p => people.set(p.id, p.display_name || p.inat_login || "Someone")); }
-    (C || []).forEach(c => { const el = posts.querySelector(`[data-obs="${c.obs_id}"] .c-list`); if (el) el.insertAdjacentHTML("beforeend", commentLi(c)); });
+    (C || []).forEach(c => { const el = posts.querySelector(`[data-obs="${c.obs_id}"] .c-list`); if (el) placeComment(el, c); });
     resnap(); };
   // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
   const eyes = new Map();   // obs id -> Set of user ids
@@ -664,14 +670,24 @@ function mountJournal(box, opt){
     if (t.closest(".d-cancel")) { paintDesc(el); return resnap(); }
     if (t.closest(".d-save")) return saveDesc(el, false);
     if (t.closest(".d-reset")) return saveDesc(el, true);
+    const r = t.closest(".c-rep"); if (r) { const li = r.closest("li"), top = li.closest("li.c-top"); if (!top) return;
+      el.querySelectorAll(".c-rf").forEach(x => x.remove());
+      const name = li.dataset.who; top.querySelector(".c-replies").insertAdjacentHTML("beforeend", `<li class="c-rf"><form class="c-form" data-parent="${esc(top.dataset.c)}">
+        <input class="c-in" maxlength="500" placeholder="Write a reply…" aria-label="Write a reply" autocomplete="off" value="${name ? "@" + esc(name) + " " : ""}"><button class="c-go" type="submit">Reply</button></form></li>`);
+      const inp = top.querySelector(".c-rf .c-in"); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); resnap(); return; }
     const d = t.closest(".c-del"); if (d) { const li = d.closest("li"); const { error } = await sb.from("comments").delete().eq("id", li.dataset.c); if (error) return toast(error.message); li.remove(); resnap(); } });
   posts.addEventListener("input", e => { if (e.target.closest(".d-in")) resnap(); });
   posts.addEventListener("load", e => { if (e.target.tagName === "IMG") resnap(); }, true);   // a photo without known dimensions changes height when it arrives
   posts.addEventListener("submit", async e => { const f = e.target.closest(".c-form"); if (!f) return; e.preventDefault();
-    const inp = f.querySelector(".c-in"), body = inp.value.trim(); if (!body) return; inp.disabled = true;
-    const { data, error } = await sb.from("comments").insert({obs_id: +f.closest(".post").dataset.obs, body}).select().single();
+    const inp = f.querySelector(".c-in"), body = inp.value.trim(), parent = f.dataset.parent || null; if (!body) return; inp.disabled = true;
+    const row = {obs_id: +f.closest(".post").dataset.obs, body}; if (parent) row.parent_id = parent;
+    let { data, error } = await sb.from("comments").insert(row).select().single();
+    if (error && parent && /parent_id/.test(error.message)) { delete row.parent_id; ({ data, error } = await sb.from("comments").insert(row).select().single()); }   // (before replies.sql has been run)
     inp.disabled = false; if (error) return toast(error.message);
-    inp.value = ""; f.closest(".post").querySelector(".c-list").insertAdjacentHTML("beforeend", commentLi(data)); resnap(); });
+    const list = f.closest(".post").querySelector(".c-list");
+    if (parent) { f.closest(".c-rf").remove(); placeComment(list, {...data, parent_id: data.parent_id || parent}); } else { inp.value = ""; placeComment(list, data); }
+    resnap(); });
+  posts.addEventListener("keydown", e => { if (e.key === "Escape" && e.target.closest(".c-rf")) { e.target.closest(".c-rf").remove(); resnap(); } });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
   const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) q.d1 = since; if (opt.ids) q.id = opt.ids.join(","); return inat("/observations", q); };
   const addObs = async obs => {   // write entries onto the page, then fill in descriptions, good eyes and comments

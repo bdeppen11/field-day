@@ -647,3 +647,9 @@ nav .bell svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:
   .e-split .e-photo{margin-top:6px}
   .e-split .e-photo img{max-height:560px}
 }
+/* comment replies, one level deep, indented under the comment they answer */
+.c-rep{border:0;background:none;padding:0 4px;color:var(--forest);font:600 12.5px/1 var(--body);cursor:pointer;opacity:.75}
+.c-rep:hover{opacity:1;text-decoration:underline;text-underline-offset:2px}
+.c-replies{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid rgba(180,71,47,.28)}
+.c-replies:empty{display:none}
+.c-rf .c-form{margin:0}
