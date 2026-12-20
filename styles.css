@@ -625,11 +625,11 @@ nav .bell svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:
 .note-t small{display:block;margin-top:2px;color:var(--muted);font-size:12px}
 .note-ph{flex:none;width:42px;height:42px;border-radius:8px;object-fit:cover}
 /* Leagues page: the two choices first, then your leagues */
-.lg-acts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.lg-act{display:flex;flex-direction:column;gap:4px;padding:18px 20px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;transition:border-color .15s,transform .15s}
+.lg-acts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.lg-act{display:flex;flex-direction:column;gap:4px;padding:18px 20px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;transition:border-color .15s,box-shadow .15s}
 .lg-act b{font:800 21px/1.15 var(--display)}
 .lg-act small{font-size:13.5px;color:var(--muted)}
-.lg-act:hover{border-color:var(--forest);transform:translateY(-1px)}
+.lg-act:hover{border-color:var(--forest);box-shadow:0 0 0 1px var(--forest)}
 .lg-act.primary{background:var(--forest);border-color:var(--forest);color:#fff}
 .lg-act.primary small{color:rgba(255,255,255,.85)}
 .lg-act.primary:hover{background:var(--forest-dark,#8E3522)}
