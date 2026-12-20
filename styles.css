@@ -525,7 +525,7 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .tv-rg:hover{border-color:var(--forest);color:var(--forest)}
 .tv-rg[aria-pressed="true"]{background:var(--forest);border-color:var(--forest);color:var(--bg);box-shadow:0 0 0 3px var(--forest-soft)}
 /* someone else's profile: a narrow card on the left, their tree beside it (a preview; tap to open it big) */
-.prof{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.prof{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0;align-items:stretch;padding:0;overflow:hidden}
 .prof-side{padding:28px 24px;gap:8px;align-items:center;justify-content:center;text-align:center;min-height:440px}
 .ps-photo{margin-bottom:8px}
 .ps-av{width:168px;height:168px;font:800 60px/1 var(--display);display:grid;place-items:center;object-fit:cover;box-shadow:0 0 0 3px var(--surface),0 0 0 4.5px var(--forest)}
@@ -546,9 +546,9 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .prof-tree.none:not(.open) #tree{display:flex}
 .prof-tree:not(.open) .tv-svg{pointer-events:none}
 /* the preview is exactly as tall as the profile card beside it; the tree shrinks to fit */
-.prof-tree:not(.open){position:relative;min-height:340px}
+.prof-tree:not(.open){position:relative;min-height:340px;border-left:1px solid var(--line);overflow:hidden}
 .prof-tree:not(.open) .pt-in{position:absolute;inset:0}
-.prof-tree:not(.open) .treeviz{position:absolute;inset:0;padding:8px;cursor:zoom-in}
+.prof-tree:not(.open) .treeviz{position:absolute;inset:0;padding:8px;cursor:zoom-in;border:0;border-radius:0;background:none}
 .prof-tree:not(.open) #tv{flex:1;min-height:0;display:flex}
 .prof-tree:not(.open) .tv-svg{aspect-ratio:auto!important;width:100%;height:100%}
 .prof-tree.none:not(.open) #tree{position:absolute;inset:0}
@@ -570,9 +570,10 @@ a.f-who:hover h3{color:var(--forest);text-decoration:underline;text-underline-of
 .prof-tree.open .pt-head{display:flex}
 .prof-tree.open .tv-svg{max-height:calc(100vh - 190px)}
 body.pt-lock{overflow:hidden}
-@media (max-width:700px){.prof{grid-template-columns:1fr}.prof-side{min-height:0}.prof-tree:not(.open){min-height:380px}.prof-tree.open{padding:6px}.prof-tree.open .pt-in{padding:10px}}
+@media (max-width:700px){.prof{grid-template-columns:1fr}.prof-side{min-height:0}.prof-tree:not(.open){min-height:380px;border-left:0;border-top:1px solid var(--line)}.prof-tree.open{padding:6px}.prof-tree.open .pt-in{padding:10px}}
 /* Your Tabs (profile): put the three main tabs in your own order */
-.tabs-pref{gap:10px}
+.tabs-pref{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:2px}
+.tabs-pref h3{font-size:17px}
 .tp-list{list-style:none;margin:4px 0 0;padding:0;display:flex;gap:10px;flex-wrap:wrap}
 .tp-item{flex:1 1 150px;display:flex;align-items:center;gap:6px;padding:8px 6px;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:grab;user-select:none;-webkit-user-select:none;transition:border-color .15s,box-shadow .15s,opacity .15s}
 .tp-item:active{cursor:grabbing}
@@ -593,3 +594,33 @@ body.pt-lock{overflow:hidden}
 .seg button[aria-checked="true"]{background:var(--forest);color:var(--bg)}
 .seg button:not([aria-checked="true"]):hover{color:var(--forest)}
 .priv-row .hint{font-size:12.5px}
+.prof .pt-cover{border-radius:0}
+/* Peer Review: a handwritten title, like the heading of a notebook page */
+.hand-head{flex-direction:column;align-items:flex-start;gap:0;max-width:860px;width:100%;margin:0 auto;padding:4px 6px 0}
+.hand-title{font:600 clamp(46px,9vw,64px)/1 Caveat,'Segoe Print','Bradley Hand',cursive;color:var(--forest);letter-spacing:.5px;transform:rotate(-1.5deg);transform-origin:left bottom;position:relative;padding-bottom:10px}
+.hand-title::after{content:"";position:absolute;left:-4px;right:-10px;bottom:0;height:12px;background:no-repeat center/100% 100% url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 12' preserveAspectRatio='none'%3E%3Cpath d='M2 7 C 60 3, 120 10, 180 5 S 270 4, 298 7' fill='none' stroke='%23B4472F' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M30 10 C 100 7, 190 11, 280 8' fill='none' stroke='%23B4472F' stroke-width='1.4' stroke-linecap='round' opacity='.55'/%3E%3C/svg%3E")}
+.hand-sub{margin:8px 0 0 6px;font:500 22px/1.1 Caveat,'Segoe Print',cursive;color:var(--muted);transform:rotate(-.8deg)}
+/* the bell (notifications) */
+.top{position:sticky}
+nav .bell{position:relative;width:34px;height:34px;border:0;border-radius:50%;background:none;color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0;margin-left:2px}
+nav .bell:hover{background:var(--forest-soft);color:var(--forest)}
+nav .bell svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.bell-n{position:absolute;top:1px;right:0;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#d6312b;color:#fff;font:700 10.5px/17px var(--body);text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.notes-pop{position:absolute;right:8px;top:calc(100% + 4px);width:min(400px,calc(100vw - 20px));max-height:min(520px,calc(100vh - 90px));overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.22);z-index:30}
+.np-h{position:sticky;top:0;background:var(--surface);padding:12px 16px 10px;border-bottom:1px solid var(--line);font-family:var(--display);font-size:17px}
+.np-list .empty{padding:18px 16px}
+.note{display:flex;gap:12px;align-items:center;padding:11px 14px;color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line);font-size:14px;line-height:1.35}
+.note:last-child{border-bottom:0}
+.note:hover{background:var(--bg)}
+.note.new{background:var(--forest-soft)}
+.note-av{position:relative;flex:none;display:flex;width:44px;height:36px}
+.note-av .mini-av{width:32px;height:32px;font-size:13px;box-shadow:0 0 0 2px var(--surface)}
+.note-av .mini-av + .mini-av{position:absolute;left:14px;top:6px;width:28px;height:28px}
+.note-k{position:absolute;right:-2px;bottom:-4px;width:19px;height:19px;border-radius:50%;background:var(--forest);color:var(--bg);display:grid;place-items:center;font:800 13px/1 var(--body);font-style:normal;box-shadow:0 0 0 2px var(--surface)}
+.note-k svg{width:13px;height:13px}
+.note-k.chirp svg path{stroke:var(--bg);fill:none}
+.note-k.chirp svg .e-dot{fill:var(--bg)}
+.note-t{flex:1;min-width:0}
+.note-t q{color:var(--muted)}
+.note-t small{display:block;margin-top:2px;color:var(--muted);font-size:12px}
+.note-ph{flex:none;width:42px;height:42px;border-radius:8px;object-fit:cover}

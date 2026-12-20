@@ -56,8 +56,10 @@ function renderNav(){
   const at = (...pre) => pre.some(x => r === x || r.startsWith(x + "/") || r.startsWith(x + "?"));
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on))).join("")
+    + (session ? `<button type="button" class="bell" id="bell" aria-label="Notifications" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4Z"/><path d="M10 20.3a2.1 2.1 0 0 0 4 0"/></svg><span class="bell-n" hidden></span></button>` : "")
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
+  paintBell();
 }
 function requireAuth(next){
   if (session) return true;
@@ -240,12 +242,12 @@ async function viewMe(params){
         <div class="err" id="p-err" hidden></div>
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><button class="btn" type="button" id="p-cancel">Done</button><span class="muted" id="p-status"></span></div>
       </form>
+      <div class="tabs-pref"><h3>Your Tabs</h3>
+        <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
+        <ol class="tp-list" id="tp-list"></ol></div>
     </div>
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
-    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}
-    <section class="card tabs-pref"><h2>Your Tabs</h2>
-      <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
-      <ol class="tp-list" id="tp-list"></ol></section>`;
+    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
       <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
@@ -399,13 +401,101 @@ async function trackCounts(login, pid){
 }
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 
+// ---------- Notifications: the bell ----------
+// Built from what's already in the database: chirps and comments on your sightings, comments on sightings you commented
+// on too, and new followers (past 45 days). Grouped like Strava: 10 chirps on one sighting = one notification. The red
+// number = groups with something new since you last opened the bell (profiles.notif_seen_at, and this browser).
+const obsInfo = new Map(), notePeople = new Map();
+let notes = {items: [], t: 0, busy: null};
+const seenKey = () => "fd.noteSeen.v1:" + (session ? session.user.id : "");
+const seenAt = () => Math.max(Date.parse(profile?.notif_seen_at || 0) || 0, store.get(seenKey()) || 0);
+const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 1 ? "just now" : m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : m < 10080 ? Math.round(m / 1440) + "d" : new Date(t).toLocaleDateString(undefined, {month: "short", day: "numeric"}); };
+async function loadNotes(force){
+  if (!session || !profile?.inat_login) return [];
+  if (notes.busy) return notes.busy;
+  if (!force && Date.now() - notes.t < 60000) return notes.items;
+  notes.busy = (async () => { try {
+    const me = session.user.id, login = profile.inat_login.toLowerCase(), since = new Date(Date.now() - 45 * 864e5).toISOString();
+    const [E, C, M, F] = await Promise.all([
+      sb.from("good_eyes").select("obs_id, owner, created_at").neq("owner", me).gte("created_at", since).order("created_at", {ascending: false}).limit(1000),
+      sb.from("comments").select("obs_id, owner, body, created_at").neq("owner", me).gte("created_at", since).order("created_at", {ascending: false}).limit(1000),
+      sb.from("comments").select("obs_id").eq("owner", me).limit(1000),
+      sb.from("friends").select("owner, created_at").ilike("inat_login", likeEsc(login)).neq("owner", me).gte("created_at", since).order("created_at", {ascending: false}).limit(500)]);
+    const iCommented = new Set((M.data || []).map(r => +r.obs_id));
+    // whose sighting each one is (and what it was), from iNaturalist, 200 at a time
+    const need = [...new Set([...(E.data || []), ...(C.data || [])].map(r => +r.obs_id))].filter(id => !obsInfo.has(id));
+    for (let i = 0; i < need.length; i += 200) { const ids = need.slice(i, i + 200);
+      try { const d = await inat("/observations", {id: ids.join(","), per_page: 200}); ids.forEach(id => obsInfo.set(id, {login: ""}));
+        (d.results || []).forEach(o => obsInfo.set(o.id, {login: String(o.user?.login || "").toLowerCase(), by: o.user?.login || "", sp: cap(o.taxon?.preferred_common_name || o.taxon?.name || "sighting"),
+          ph: o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : null})); } catch(e) {} }
+    const groups = new Map(), add = (key, kind, r, extra) => { let g = groups.get(key);
+      if (!g) groups.set(key, g = {key, kind, obs: +r.obs_id || null, who: [], t: r.created_at, ...extra});
+      if (!g.who.includes(r.owner)) g.who.push(r.owner); if (Date.parse(r.created_at) > Date.parse(g.t)) g.t = r.created_at; };
+    (E.data || []).forEach(r => { if (obsInfo.get(+r.obs_id)?.login === login) add("c:" + r.obs_id, "chirp", r); });
+    (C.data || []).forEach(r => { const o = obsInfo.get(+r.obs_id); if (!o) return;
+      if (o.login === login) add("m:" + r.obs_id, "comment", r, {body: r.body});
+      else if (iCommented.has(+r.obs_id)) add("r:" + r.obs_id, "reply", r, {body: r.body}); });
+    (F.data || []).forEach(r => add("f:" + String(r.created_at).slice(0, 10), "follow", r));
+    const who = [...new Set([...groups.values()].flatMap(g => g.who))].filter(id => !notePeople.has(id));
+    if (who.length) { const { data: P } = await sb.from("profiles").select("*").in("id", who); (P || []).forEach(p => notePeople.set(p.id, p)); }
+    notes.items = [...groups.values()].sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 60); notes.t = Date.now();
+  } catch(e) {} notes.busy = null; paintBell(); return notes.items; })();
+  return notes.busy;
+}
+function paintBell(){
+  const n = $("#nav .bell-n"); if (!n) return;
+  const k = notes.items.filter(g => Date.parse(g.t) > seenAt()).length;
+  n.hidden = !k; n.textContent = k > 9 ? "9+" : k;
+  $("#bell").setAttribute("aria-label", k ? `Notifications, ${k} new` : "Notifications");
+}
+const noteHTML = (g, fresh) => {
+  const ppl = g.who.map(id => notePeople.get(id)).filter(Boolean), nm = p => esc(p?.display_name || p?.inat_login || "Someone"), o = obsInfo.get(g.obs) || {};
+  const names = ppl.length <= 1 ? `<b>${nm(ppl[0])}</b>` : ppl.length === 2 ? `<b>${nm(ppl[0])}</b> and <b>${nm(ppl[1])}</b>` : `<b>${nm(ppl[0])}</b> and ${ppl.length - 1} others`;
+  const sp = esc(o.sp || "sighting"), quote = g.body ? ` <q>${esc(g.body.length > 70 ? g.body.slice(0, 68) + "…" : g.body)}</q>` : "";
+  const text = g.kind === "chirp" ? `${names} chirped your ${sp}` : g.kind === "comment" ? `${names} commented on your ${sp}:${quote}`
+    : g.kind === "reply" ? `${names} also commented on @${esc(o.by)}'s ${sp}:${quote}` : `${names} started following you`;
+  const href = g.kind === "follow" ? (ppl.length === 1 && ppl[0].inat_login ? "#/tree/" + encodeURIComponent(ppl[0].inat_login) : "#/me/following") : "#/post/" + g.obs;
+  const icon = g.kind === "chirp" ? eyeIcon : g.kind === "follow" ? "+" : "“";
+  return `<a class="note${fresh ? " new" : ""}" href="${href}"><span class="note-av">${ppl.slice(0, 2).map(p => avatarHTML(p.avatar_url, p.display_name || p.inat_login, "mini-av")).join("")}<i class="note-k ${g.kind}">${icon}</i></span>
+    <span class="note-t">${text}<small>${ago(g.t)}</small></span>${o.ph && g.kind !== "follow" ? `<img class="note-ph" alt="" src="${esc(o.ph)}">` : ""}</a>`; };
+async function openNotes(){
+  let pop = $("#notes-pop"); if (pop) { pop.remove(); return; }
+  const was = seenAt(), top = document.querySelector(".top");
+  pop = document.createElement("div"); pop.id = "notes-pop"; pop.className = "notes-pop"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Notifications");
+  pop.innerHTML = `<div class="np-h"><b>Notifications</b></div><div class="np-list"><div class="empty">Loading…</div></div>`; top.appendChild(pop);
+  const items = await loadNotes(true); if (!document.body.contains(pop)) return;
+  pop.querySelector(".np-list").innerHTML = items.length ? items.map(g => noteHTML(g, Date.parse(g.t) > was)).join("")
+    : `<div class="empty">Nothing yet. Chirps, comments and new followers will show up here.</div>`;
+  // seen: the red number goes away
+  const now = Date.now(); store.set(seenKey(), now); if (profile) profile.notif_seen_at = new Date(now).toISOString(); paintBell();
+  sb.from("profiles").update({notif_seen_at: new Date(now).toISOString()}).eq("id", session.user.id).then(() => {}, () => {});
+}
+document.addEventListener("click", e => { if (e.target.closest("#bell")) { openNotes(); return; }
+  const pop = $("#notes-pop"); if (pop && (!pop.contains(e.target) || e.target.closest("a"))) setTimeout(() => pop.remove(), 0); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#notes-pop")?.remove(); });
+setInterval(() => { if (session && !document.hidden) loadNotes(); }, 120000);
+
+// one sighting on its own page (where a notification leads): the same journal entry, with its chirps and comments
+async function viewPost(id){
+  handFont();
+  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Sighting</h1></section><section class="feed-col journal" id="one"><div class="empty">Loading…</div></section>`;
+  let o = null; try { o = (await inat("/observations", {id, per_page: 1})).results?.[0]; } catch(e) {}
+  const box = $("#one"); if (!box) return;
+  if (!o) { box.innerHTML = `<div class="err">Couldn't find that sighting on iNaturalist.</div>`; return; }
+  const login = o.user.login, p = sb ? await profileByLogin(login) : null, mine = (profile?.inat_login || "").toLowerCase() === login.toLowerCase();
+  mountJournal(box, {logins: [login], ids: [id], since: null, sheets: true,
+    names: new Map([[login.toLowerCase(), {login, name: p?.display_name || o.user.name || login, avatar: p?.avatar_url || null, me: mine}]]),
+    end: () => `<a href="#/review">← Peer Review</a>`});
+}
+
 // ---------- Feed tab ----------
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
 // or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
 const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M10.7 9.6C10.1 7.6 8.6 6.3 6.6 6.3 4.3 6.3 2.7 8.1 2.6 10.5c-.1 1.7.5 3 .9 4.4.4 1.3.3 2.6-.1 4.1h4.4c.1-1.6.7-2.8 2-3.5.5-.3.9-.6 1.1-.9"/><path class="e-beak" d="M10.3 9.5 23 7.2 11.2 12.1Z"/><path class="e-beak" d="M11.1 13.1 21.4 17.6 10.6 14.8Z"/><circle class="e-dot" cx="6.9" cy="9.7" r="1.1"/></svg>`;   // Chirp: a songbird's head and neck in profile, its long beak wide open
 async function viewStream(){
   if (!requireAuth("review")) return;
-  view.innerHTML = `<section class="lhead s-head"><h1>Peer Review</h1></section>
+  handFont();
+  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">the past month, from you &amp; the people you follow</p></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
@@ -556,7 +646,7 @@ function mountJournal(box, opt){
     inp.disabled = false; if (error) return toast(error.message);
     inp.value = ""; f.closest(".post").querySelector(".c-list").insertAdjacentHTML("beforeend", commentLi(data)); resnap(); });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
-  const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) q.d1 = since; return inat("/observations", q); };
+  const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) q.d1 = since; if (opt.ids) q.id = opt.ids.join(","); return inat("/observations", q); };
   const addObs = async obs => {   // write entries onto the page, then fill in descriptions, good eyes and comments
     if (!opt.sheets) posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
     else obs.forEach(o => { const login = String(o.user?.login || "").toLowerCase(), last = posts.lastElementChild;
@@ -2416,8 +2506,8 @@ async function viewTree(login, params){
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
     // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
     // research-grade switch, zoom and their List.
-    : `<section class="prof">
-      <aside class="card prof-side">
+    : `<section class="card prof">
+      <aside class="prof-side">
         <div class="ps-photo" id="t-av">${avatarHTML(u.icon_url, u.login, "avatar ps-av")}</div>
         <h2 class="ps-name" id="t-name">@${esc(u.login)}</h2><div class="ps-at">@${esc(u.login)} on iNaturalist</div>
         <p class="ps-bio" id="t-bio" hidden></p>
@@ -2564,6 +2654,7 @@ async function route(){
     else if (parts[0]==="leagues") await (session ? viewLeagues(parts[1] === "past") : viewExplore());
     else if (parts[0]==="review" || parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
     else if (parts[0]==="new") viewNew();
+    else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
     else if (parts[0]==="l" && parts[1]) await viewLeague(parts[1].toLowerCase());
@@ -2578,9 +2669,9 @@ window.addEventListener("hashchange", route);
   if (sb) {
     const { data } = await sb.auth.getSession();
     session = data.session; await loadProfile();
-    sb.auth.onAuthStateChange((_e, s) => { const had = !!session; session = s; if (had !== !!s) loadProfile().then(renderNav); });
+    sb.auth.onAuthStateChange((_e, s) => { const had = !!session; session = s; if (had !== !!s) { notes = {items: [], t: 0, busy: null}; loadProfile().then(() => { renderNav(); loadNotes(true); }); } });
   }
-  route();
+  route(); if (session) loadNotes(true);
 })();
 window.__fieldDay = { score, rarityPoints, obsParams };
 })();
