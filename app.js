@@ -125,6 +125,8 @@ function score(fmt, players){
 }
 
 // ---------- Views ----------
+// "← Label" link at the top of a page. hist: go back to the page you came from (if you came from inside kwero), else to href
+const backLink = (href, label, hist) => `<a class="eyebrow back" href="${href}"${hist ? " data-back" : ""}>← ${label}</a>`;
 function viewSetup(){
   view.innerHTML = `<div class="card"><h2>Almost There</h2><p>kwero isn't connected to its database yet. Add the Supabase project URL and publishable key to <code>config.js</code>.</p></div>`;
 }
@@ -496,7 +498,7 @@ setInterval(() => { if (session && !document.hidden) loadNotes(); }, 120000);
 // one sighting on its own page (where a notification leads): the same journal entry, with its chirps and comments
 async function viewPost(id){
   handFont();
-  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Sighting</h1></section><section class="feed-col journal" id="one"><div class="empty">Loading…</div></section>`;
+  view.innerHTML = `<section class="lhead s-head hand-head">${backLink("#/review", "Back", true)}<h1 class="hand-title">Sighting</h1></section><section class="feed-col journal" id="one"><div class="empty">Loading…</div></section>`;
   let o = null; try { o = (await inat("/observations", {id, per_page: 1})).results?.[0]; } catch(e) {}
   const box = $("#one"); if (!box) return;
   if (!o) { box.innerHTML = `<div class="err">Couldn't find that sighting on iNaturalist.</div>`; return; }
@@ -921,7 +923,7 @@ function viewNew(){
   if (!requireAuth("new")) return;
   const st = {taxa:[{id:3,name:"Birds"}], exclude:[], place:null, patch:null};
   const yr = today().slice(0,4);
-  view.innerHTML = `<div class="card">
+  view.innerHTML = `${backLink("#/leagues", "Your Leagues")}<div class="card">
     <div class="eyebrow">New league</div><h1 style="font-size:30px">Set Up Your League</h1>
     <form id="nForm">
       <label for="n-name">League name<input id="n-name" maxlength="60" required placeholder="Weekend Warblers"></label>
@@ -1027,7 +1029,7 @@ async function viewLeague(code){
   const isOwner = session && L.owner_id === session.user.id;
   const invite = location.origin + "/l/" + L.code;
   view.innerHTML = `
-    <section class="lhead">
+    <section class="lhead">${isMember ? backLink("#/leagues", "Your Leagues") : backLink(session ? "#/join" : "#/explore", session ? "Join a League" : "Public Leagues", true)}
       <div class="eyebrow">${esc(FORMATS[L.format].label)}</div>
       <h1>${esc(L.name)}</h1>
       ${L.description ? `<p class="muted" style="margin:0;max-width:60ch">${esc(L.description)}</p>` : ""}
@@ -1118,7 +1120,7 @@ async function viewEdit(code){
   }
   const { data: mem } = await sb.from("league_members").select("user_id, profile:profiles(display_name, inat_login)").eq("league_id", L.id);
   const others = (mem||[]).filter(m => m.user_id !== L.owner_id);
-  view.innerHTML = `<div class="card">
+  view.innerHTML = `${backLink("#/l/" + esc(code), "Back to the League")}<div class="card">
     <div class="eyebrow">Edit League</div><h1 style="font-size:30px">${esc(L.name)}</h1>
     <form id="eForm">
       <label for="e-name">League name<input id="e-name" maxlength="60" required value="${esc(L.name)}"></label>
@@ -1173,7 +1175,7 @@ async function viewJoin(code){
   const { data } = await sb.rpc("league_by_code", {p_code:code});
   const L = data && data[0];
   if (!L) { view.innerHTML = `<div class="card"><h2>League Not Found</h2><p class="muted">Check the invite link, or ask the league creator for a new one.</p></div>`; return; }
-  view.innerHTML = `<div class="card" style="max-width:520px;width:100%;margin:24px auto 0">
+  view.innerHTML = `<div style="max-width:520px;width:100%;margin:8px auto 0">${backLink(session ? "#/leagues" : "#/", session ? "Your Leagues" : "Home")}</div><div class="card" style="max-width:520px;width:100%;margin:0 auto">
     <div class="eyebrow">You're invited</div><h1 style="font-size:30px">${esc(L.name)}</h1>
     ${L.description?`<p class="muted" style="margin:0">${esc(L.description)}</p>`:""}
     <div class="row-wrap"><span class="chip">${esc(FORMATS[L.format]?.label)}</span><span class="chip">${esc(whatCounts(L))}</span><span class="chip">${esc(dateText(L))}</span><span class="chip">${L.member_count}${L.max_members ? " / " + L.max_members : ""} member${L.member_count==1&&!L.max_members?"":"s"}</span></div>
@@ -2525,7 +2527,7 @@ async function viewTree(login, params){
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
     // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
     // research-grade switch, zoom and their List.
-    : `<section class="card prof">
+    : `${backLink("#/review", "Back", true)}<section class="card prof">
       <aside class="prof-side">
         <div class="ps-photo" id="t-av">${avatarHTML(u.icon_url, u.login, "avatar ps-av")}</div>
         <h2 class="ps-name" id="t-name">@${esc(u.login)}</h2><div class="ps-at">@${esc(u.login)} on iNaturalist</div>
@@ -2684,7 +2686,9 @@ async function route(){
 // Real league URLs (/l/CODE) exist for link previews; inside the app we use hash routes.
 { const m = location.pathname.match(/^\/l\/([a-z0-9]+)\/?$/i); if (m) history.replaceState(null, "", "/#/l/" + m[1].toLowerCase()); }
 { const m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/); if (m) history.replaceState(null, "", "/#/tree/" + m[1]); }
-window.addEventListener("hashchange", route);
+let navDepth = 0;   // how many pages deep you've gone inside kwero this visit (so "Back" can go back)
+window.addEventListener("hashchange", () => { navDepth++; route(); });
+document.addEventListener("click", e => { const a = e.target.closest("a[data-back]"); if (a && navDepth > 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navDepth -= 2; history.back(); } });
 (async () => {
   if (sb) {
     const { data } = await sb.auth.getSession();
