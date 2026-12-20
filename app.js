@@ -2645,7 +2645,7 @@ async function route(){
   const [path, qs] = (location.hash.slice(1) || "/").split("?");
   const params = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean);
-  window.scrollTo(0,0); document.body.classList.remove("pt-lock");
+  window.scrollTo(0,0); document.body.classList.remove("pt-lock"); $("#notes-pop")?.remove();
   try {
     if (!parts.length) { if (session) { location.replace(TABS[tabOrder()[0]].href()); return; } viewHome(); }
     else if (parts[0]==="login") viewLogin(params);
