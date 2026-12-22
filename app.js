@@ -244,7 +244,7 @@ async function viewMe(params){
         <div class="err" id="p-err" hidden></div>
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><button class="btn" type="button" id="p-cancel">Done</button><span class="muted" id="p-status"></span></div>
       </form>
-      <div class="tabs-pref"><h3>Your Tabs</h3>
+      <div class="tabs-pref" style="display:none"><h3>Your Tabs</h3>
         <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
         <ol class="tp-list" id="tp-list"></ol></div>
     </div>
@@ -266,7 +266,7 @@ async function viewMe(params){
       if (error) return toast("Couldn't save: " + error.message);
       await loadProfile(); drawView(); toast(priv ? "Your profile is private" : "Your profile is public"); });
     if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
-  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on;
+  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on; $(".tabs-pref").style.display = on ? "" : "none";
     if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
     else { $("#p-adjbox").hidden = true; drawView(); } };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
