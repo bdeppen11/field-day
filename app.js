@@ -214,12 +214,44 @@ async function myLeagues(){
   return (rows || []).map(r => r.league).filter(Boolean).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+// ---- Cover: three photos someone picks from their own sightings: a favorite sighting, a favorite animal, a favorite plant ----
+// Stored as profiles.cover {fav, animal, plant}, each {o: observation id, u: photo url, sp: species name}.
+const COVER = [["fav", "Favorite Sighting"], ["animal", "Favorite Animal"], ["plant", "Favorite Plant"]];
+const coverHTML = (c, edit) => { c = c || {}; const tiles = COVER.filter(([k]) => edit || (c[k] && c[k].u));
+  if (!tiles.length) return "";
+  return `<div class="cover${edit ? " edit" : ""}">${tiles.map(([k, label]) => { const t = c[k];
+    return t && t.u ? `<figure class="cv-tile"><a href="#/post/${+t.o}" title="${esc(t.sp)}"><img alt="${esc(t.sp)}" src="${esc(t.u)}" loading="lazy"></a><figcaption><small>${label}</small><b>${esc(t.sp)}</b></figcaption>${edit ? `<button class="cv-pick" type="button" data-k="${k}">Change</button>` : ""}</figure>`
+      : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${label}</small></button>`; }).join("")}</div>`; };
+function pickCover(slot, label, login, onPick){
+  document.querySelector(".cv-modal")?.remove();
+  const m = document.createElement("div"); m.className = "cv-modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Choose your " + label.toLowerCase());
+  m.innerHTML = `<div class="cv-card"><button class="btn small cv-close" type="button" aria-label="Close">×</button>
+    <h2 style="font-size:22px">Choose Your ${esc(label)}</h2><input class="cv-q" type="search" placeholder="Search your sightings: robin, oak, fox…" autocomplete="off">
+    <div class="cv-grid"><div class="empty">Loading…</div></div></div>`;
+  document.body.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("keydown", onKey); }, onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey); m.querySelector(".cv-close").onclick = close; m.addEventListener("click", e => { if (e.target === m) close(); });
+  const ICON = {animal: "Animalia,Aves,Amphibia,Reptilia,Mammalia,Actinopterygii,Mollusca,Arachnida,Insecta", plant: "Plantae"};
+  const nm = o => cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown");
+  let seq = 0, list = [];
+  const load = async q => { const my = ++seq, grid = m.querySelector(".cv-grid");
+    try { const p = {user_id: login, photos: "true", per_page: 48, order_by: "votes"}; if (ICON[slot]) p.iconic_taxa = ICON[slot]; if (q) p.q = q;
+      const d = await inat("/observations", p); if (my !== seq) return; list = (d.results || []).filter(o => o.photos && o.photos[0]);
+      grid.innerHTML = list.length ? list.map((o, i) => `<button type="button" class="cv-opt" data-i="${i}" title="${esc(nm(o))}"><img alt="" loading="lazy" src="${esc(String(o.photos[0].url).replace("/square.", "/small."))}"><span>${esc(nm(o))}</span></button>`).join("")
+        : `<div class="empty">No ${slot === "plant" ? "plant " : slot === "animal" ? "animal " : ""}sightings with photos${q ? " match" : " yet"}.</div>`;
+    } catch(e) { grid.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; } };
+  let t; m.querySelector(".cv-q").oninput = e => { clearTimeout(t); t = setTimeout(() => load(e.target.value.trim()), 300); };
+  m.querySelector(".cv-grid").onclick = e => { const b = e.target.closest(".cv-opt"); if (!b) return; const o = list[+b.dataset.i];
+    onPick({o: o.id, u: String(o.photos[0].url).replace("/square.", "/medium."), sp: nm(o)}); close(); };
+  load("");
+}
 async function viewMe(params){
   if (!requireAuth("me")) return;
   const next = params.get("next");
   let photo = profile?.avatar_url || null;
   view.innerHTML = `<div class="card">
       <div class="row-wrap" style="justify-content:space-between"><h2>Your Profile</h2><button class="btn small" id="signout" type="button">Sign Out</button></div>
+      <div id="p-cover"></div>
       <div class="me-view" id="p-view"></div>
       <form id="pForm" hidden>
         <div class="me-top">
@@ -251,7 +283,8 @@ async function viewMe(params){
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="me-journal"></section>` : ""}`;
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
-  const drawView = () => { $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
+  const paintCover = edit => { const c = $("#p-cover"); if (c) c.innerHTML = coverHTML(profile?.cover, edit && !!profile?.inat_login); };
+  const drawView = () => { paintCover(false); $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
       <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
         ${profile?.inat_login ? `<a class="t-counts me-counts" href="#/me/following" id="p-counts">Followers · Following</a>` : ""}
@@ -266,9 +299,14 @@ async function viewMe(params){
       if (error) return toast("Couldn't save: " + error.message);
       await loadProfile(); drawView(); toast(priv ? "Your profile is private" : "Your profile is public"); });
     if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
-  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on; $(".tabs-pref").style.display = on ? "" : "none";
+  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on; $(".tabs-pref").style.display = on ? "" : "none"; if (on) paintCover(true);
     if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
     else { $("#p-adjbox").hidden = true; drawView(); } };
+  $("#p-cover").onclick = e => { const b = e.target.closest("button[data-k]"); if (!b) return; const k = b.dataset.k;
+    pickCover(k, COVER.find(x => x[0] === k)[1], profile.inat_login, async t => { const cv = {...(profile?.cover || {}), [k]: t};
+      const { error } = await sb.from("profiles").update({cover: cv}).eq("id", session.user.id);
+      if (error) return toast(/cover/.test(error.message) ? "Cover photos aren't switched on yet (run the SQL)." : error.message);
+      await loadProfile(); paintCover(true); toast("Cover updated"); }); };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
   if (profile?.inat_login) mountJournal($("#me-journal"), {logins: [profile.inat_login], since: null, editable: true, paged: 1,
@@ -517,7 +555,7 @@ const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid 
 async function viewStream(){
   if (!requireAuth("review")) return;
   handFont();
-  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">the past month, from you &amp; the people you follow</p></section>
+  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">posted in the past month by you &amp; the people you follow</p></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
@@ -532,7 +570,7 @@ async function viewStream(){
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Nothing to Review Yet</h2>
       <p class="muted" style="margin:0">Follow people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/me/following">Find People to Follow</a></div></div>`; return; }
   const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
-  mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true,
+  mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true, byUpload: true,
     end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/me/following">Follow people</a> to see theirs too.`}`
       : `No sightings in the past month${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/me/following">Follow people</a> to see theirs.`}`});
 }
@@ -689,7 +727,7 @@ function mountJournal(box, opt){
     resnap(); });
   posts.addEventListener("keydown", e => { if (e.key === "Escape" && e.target.closest(".c-rf")) { e.target.closest(".c-rf").remove(); resnap(); } });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
-  const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) q.d1 = since; if (opt.ids) q.id = opt.ids.join(","); return inat("/observations", q); };
+  const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) { if (opt.byUpload) q.created_d1 = since; else q.d1 = since; } if (opt.byUpload) q.order_by = "created_at"; if (opt.ids) q.id = opt.ids.join(","); return inat("/observations", q); };   // Peer Review: newest uploads first (so nobody's sighting gets missed); journals: by date seen
   const addObs = async obs => {   // write entries onto the page, then fill in descriptions, good eyes and comments
     if (!opt.sheets) posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
     else obs.forEach(o => { const login = String(o.user?.login || "").toLowerCase(), last = posts.lastElementChild;
@@ -2547,7 +2585,7 @@ async function viewTree(login, params){
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
     // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
     // research-grade switch, zoom and their List.
-    : `${backLink("#/review", "Back", true)}<section class="card prof">
+    : `${backLink("#/review", "Back", true)}<section class="card prof"><div class="cover-slot" id="t-cover"></div>
       <aside class="prof-side">
         <div class="ps-photo" id="t-av">${avatarHTML(u.icon_url, u.login, "avatar ps-av")}</div>
         <h2 class="ps-name" id="t-name">@${esc(u.login)}</h2><div class="ps-at">@${esc(u.login)} on iNaturalist</div>
@@ -2563,19 +2601,26 @@ async function viewTree(login, params){
           ${tree.count ? `<button class="pt-cover" type="button" disabled><span>Loading…</span></button>` : ""}
         </div>
       </div>
-    </section>`;
+    </section>
+    <section class="lhead me-j"><h2>Journal</h2></section><section class="feed-col journal" id="t-journal"><div class="empty">Loading…</div></section>`;
   const treeEl = $("#tree");
   if ($("#t-rg")) $("#t-rg").onclick = () => { const q = [research ? "" : "rg=1", mine ? "" : "open=1"].filter(Boolean).join("&"); location.hash = "#/tree/" + encodeURIComponent(u.login) + (q ? "?" + q : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied", mine ? "My tree of life on kwero" : `@${u.login}'s tree of life on kwero`);
   if (!mine) {   // the preview opens big only if their profile is public or you follow them
     const pt = $("#pt"), cover = pt.querySelector(".pt-cover");
+    // their cover photos, and their journal (paged like your own; private profiles only for people who follow them)
+    const showTheirs = (p, ok) => { const tc = $("#t-cover"); if (tc && !tc.dataset.done) { tc.dataset.done = 1; tc.innerHTML = coverHTML(p && p.cover); }
+      const j = $("#t-journal"); if (!j || j.dataset.state === (ok ? "on" : "off")) return; j.dataset.state = ok ? "on" : "off";
+      if (!ok) { j.innerHTML = `<div class="empty">Private profile. Follow @${esc(u.login)} to see their journal.</div>`; return; }
+      mountJournal(j, {logins: [u.login], since: null, paged: 1, names: new Map([[u.login.toLowerCase(), {login: u.login, name: (p && p.display_name) || u.login, avatar: (p && p.avatar_url) || u.icon_url}]]),
+        end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
     const close = () => { pt.classList.remove("open"); document.body.classList.remove("pt-lock"); const t = pt.querySelector('[data-view="tree"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); viz && viz.reset(); };
     const open = () => { pt.classList.add("open"); document.body.classList.add("pt-lock"); pt.querySelector(".pt-close").focus({preventScroll: true}); };
     pt.querySelector(".pt-close").onclick = close;
     pt.addEventListener("click", e => { if (e.target === pt) close(); });
     document.addEventListener("keydown", function esc(e){ if (!document.body.contains(pt)) return document.removeEventListener("keydown", esc); if (e.key === "Escape" && pt.classList.contains("open") && !document.querySelector(".leafbox")) close(); });
     if (cover) cover.onclick = open;
-    friendButton(u, st => { if (!cover) return; const ok = !st.private || st.following;
+    friendButton(u, st => { showTheirs(st.p, !st.private || st.following); if (!cover) return; const ok = !st.private || st.following;
       cover.disabled = !ok; cover.classList.toggle("locked", !ok); pt.classList.toggle("locked", !ok);
       cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
       if (ok && params.get("open") === "1" && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
@@ -2608,7 +2653,7 @@ async function viewTree(login, params){
       sec.hidden = !n; if (n) any = true; });
     treeEl.querySelector(".reg-none").hidden = any; };
   // the picture used when this tree's link is shared (only the owner can save it; redone when their species change)
-  if (mine && session && !research && viz) saveTreeCard($("#tv svg"), u, tree.count, counts, data.species);
+  if (session && !research && viz) saveTreeCard($("#tv svg"), u, tree.count, counts, data.species, mine);
 }
 
 // On someone else's tree: their trackers count and a Track button (one-way; they don't have to track you back)
@@ -2621,7 +2666,7 @@ async function friendButton(u, onState){
   const counts = async () => { try { const c = await trackCounts(u.login, p && p.id), el = $("#t-counts"); if (!el) return;
       el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}` + (c.tracking != null ? ` · <b>${c.tracking.toLocaleString()}</b> following` : ""); } catch(e) {} };
   counts();
-  const priv = !!(p && p.private), tell = following => onState && onState({private: priv, following});
+  const priv = !!(p && p.private), tell = following => onState && onState({private: priv, following, p});
   if (!session) { box.innerHTML = `<a class="btn small primary" href="#/login?next=${encodeURIComponent("tree/" + u.login)}">Follow</a>`; tell(false); return; }
   const draw = async () => { const on = await isTracking(u.login); tell(on);
     box.innerHTML = `<button class="btn small${on ? "" : " primary"}" type="button" title="${on ? "Tap to unfollow" : "Their sightings will show up in Peer Review"}">${on ? "Following ✓" : "Follow"}</button>`;
@@ -2637,10 +2682,13 @@ async function friendButton(u, onState){
 // Drawn in this browser from the tree on screen, then saved to Supabase Storage as trees/<login>.jpg (public); the /t/LOGIN
 // link (api/tree.js) points previews at it.
 const CARD_VERSION = 2;
-function saveTreeCard(svgEl, u, count, counts, species){
+async function saveTreeCard(svgEl, u, count, counts, species, mine){
   if (!svgEl || !sb) return;
   const key = "fd.card.v1:" + u.login.toLowerCase(), sig = CARD_VERSION + ":" + species.map(x => x.id).sort((a, b) => a - b).join(",");
   const hit = store.get(key); if (hit && hit.sig === sig && Date.now() - hit.t < 7 * 864e5) return;
+  // someone else's tree: only draw its picture if there isn't one yet or it's over a week old (their own visits keep it fresh)
+  if (!mine) { try { const r = await fetch(sb.storage.from("trees").getPublicUrl(u.login.toLowerCase() + ".jpg").data.publicUrl + "?x=" + Date.now(), {method: "HEAD", cache: "no-store"});
+      const lm = Date.parse(r.headers.get("last-modified") || ""); if (r.ok && lm && Date.now() - lm < 7 * 864e5) { store.set(key, {sig, t: Date.now()}); return; } } catch(e) {} }
   // copy the tree now (before anyone zooms it) with every element's look written in, in the light "paper" theme
   const root = document.documentElement, prev = root.getAttribute("data-theme"), clone = svgEl.cloneNode(true);
   const PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "opacity", "font-family", "font-size", "font-weight", "font-style", "display", "visibility"];

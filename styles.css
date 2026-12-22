@@ -653,3 +653,27 @@ nav .bell svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:
 .c-replies{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid rgba(180,71,47,.28)}
 .c-replies:empty{display:none}
 .c-rf .c-form{margin:0}
+/* cover: three photos of your own (favorite sighting, animal, plant) at the top of a profile */
+.cover{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cv-tile{position:relative;margin:0;border-radius:12px;overflow:hidden;aspect-ratio:4/3;background:var(--bg);border:1px solid var(--line)}
+.cv-tile > a{display:block;width:100%;height:100%}
+.cv-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.cv-tile figcaption{position:absolute;left:0;right:0;bottom:0;padding:20px 10px 7px;background:linear-gradient(to top,rgba(20,16,12,.78),rgba(20,16,12,0));color:#fff;display:flex;flex-direction:column;gap:1px;pointer-events:none}
+.cv-tile figcaption small{font:700 10px/1.2 var(--body);letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+.cv-tile figcaption b{font:700 14px/1.2 var(--body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-pick{position:absolute;top:6px;right:6px;border:0;border-radius:999px;background:rgba(20,16,12,.7);color:#fff;font:700 11.5px/1 var(--body);padding:5px 9px;cursor:pointer}
+.cv-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1.5px dashed var(--line);background:none;color:var(--muted);cursor:pointer;font:inherit}
+.cv-empty span{font:600 26px/1 var(--body);color:var(--forest)}
+.cv-empty small{font:700 11px/1.2 var(--body);text-transform:uppercase;letter-spacing:.05em}
+.cv-empty:hover{border-color:var(--forest);color:var(--forest)}
+.prof .cover-slot{grid-column:1/-1;padding:12px 12px 0}
+.prof .cover-slot:empty{display:none}
+.cv-modal{position:fixed;inset:0;z-index:60;background:rgba(20,16,12,.6);display:grid;place-items:center;padding:16px}
+.cv-card{position:relative;width:100%;max-width:760px;max-height:calc(100vh - 32px);overflow:auto;background:var(--bg);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.cv-close{position:absolute;top:14px;right:14px}
+.cv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.cv-opt{border:1px solid var(--line);border-radius:10px;overflow:hidden;padding:0;background:var(--surface);cursor:pointer;display:flex;flex-direction:column;text-align:left;color:var(--ink)}
+.cv-opt img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.cv-opt span{font:600 12px/1.25 var(--body);padding:5px 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-opt:hover{border-color:var(--forest);box-shadow:0 0 0 1px var(--forest)}
+@media (max-width:520px){.cover{gap:5px}.cv-tile figcaption{padding:14px 6px 5px}.cv-tile figcaption b{font-size:12px}.cv-tile figcaption small{font-size:8.5px}}
