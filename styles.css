@@ -677,3 +677,85 @@ nav .bell svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:
 .cv-opt span{font:600 12px/1.25 var(--body);padding:5px 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cv-opt:hover{border-color:var(--forest);box-shadow:0 0 0 1px var(--forest)}
 @media (max-width:520px){.cover{gap:5px}.cv-tile figcaption{padding:14px 6px 5px}.cv-tile figcaption b{font-size:12px}.cv-tile figcaption small{font-size:8.5px}}
+
+/* a profile's journal: closed on its cover (a leather notebook, their name on a paper label, three photos taped on) until opened */
+.jbook{width:100%;max-width:860px;margin:0 auto}
+.jb-cover{position:relative;display:flex;flex-direction:column;gap:20px;padding:30px 70px 22px 58px;border-radius:8px 18px 18px 8px;cursor:pointer;color:#f6ead3;
+  background:#7a3a24 linear-gradient(135deg,rgba(255,255,255,.08),rgba(0,0,0,.2));
+  box-shadow:inset 16px 0 0 rgba(0,0,0,.2),inset 18px 0 0 rgba(255,255,255,.06),0 2px 4px rgba(0,0,0,.25),0 18px 36px -16px rgba(0,0,0,.55);transition:transform .2s ease}
+.jb-cover::before{content:"";position:absolute;inset:10px 12px 10px 30px;border:1.5px dashed rgba(246,234,211,.35);border-radius:6px 12px 12px 6px;pointer-events:none}
+.jb-cover:not(.edit):not(.locked):hover{transform:translateY(-2px) rotate(-.3deg)}
+.jb-cover.locked{cursor:default}
+.jb-band{position:absolute;top:0;bottom:0;right:30px;width:12px;background:linear-gradient(90deg,#2c1d14,#4a3122 50%,#2c1d14);box-shadow:0 0 3px rgba(0,0,0,.4)}
+.jb-label{align-self:center;position:relative;z-index:1;background:#fbf6e8;color:#2a2620;padding:10px 26px 12px;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.35);text-align:center;transform:rotate(-1deg);display:flex;flex-direction:column;gap:3px;min-width:220px;max-width:90%}
+.jb-label small{font:700 11px/1 var(--body);letter-spacing:.16em;text-transform:uppercase;color:#b4472f}
+.jb-label b{font:700 36px/1.05 Caveat,"Segoe Print","Bradley Hand",cursive;overflow-wrap:anywhere}
+.jb-label i{font:500 13px/1.2 var(--body);font-style:normal;color:#5a5145}
+.jb-cover .cover{position:relative;z-index:1;gap:22px;padding:6px 6px 0;align-items:start}
+.jb-cover .cv-tile{border:0;border-radius:2px;background:#fffdf7;padding:8px 8px 40px;aspect-ratio:auto;overflow:visible;box-shadow:0 2px 6px rgba(0,0,0,.4);transform:rotate(-2.2deg)}
+.jb-cover .cv-tile:nth-child(2){transform:rotate(1.6deg) translateY(8px)}
+.jb-cover .cv-tile:nth-child(3){transform:rotate(-.9deg)}
+.jb-cover .cv-tile img{aspect-ratio:4/3;height:auto}
+.jb-cover .cv-tile figcaption{left:8px;right:8px;bottom:5px;padding:0;background:none;color:#2a2620;gap:0}
+.jb-cover .cv-tile figcaption small{color:#b4472f;opacity:1;font-size:9.5px}
+.jb-cover .cv-tile figcaption b{font:600 20px/1.05 Caveat,"Segoe Print","Bradley Hand",cursive}
+.jb-cover .cv-tile .tape{top:-10px;left:50%;margin-left:-30px;width:60px;transform:rotate(-4deg)}
+.jb-cover .cv-empty{background:rgba(255,255,255,.07);border:1.5px dashed rgba(246,234,211,.6);color:#f6ead3;min-height:150px;padding:0;transform:none!important}
+.jb-cover .cv-empty span{color:#f6ead3}
+.jb-cover .cv-empty:hover{border-color:#fff;color:#fff}
+.jb-cover .cv-pick{top:12px;right:12px}
+.jb-foot{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;min-height:34px}
+.jb-open{font:600 26px/1 Caveat,"Segoe Print","Bradley Hand",cursive;color:#f6ead3}
+.jb-edit{border:0;background:none;padding:2px;color:rgba(246,234,211,.85);font:600 13px/1 var(--body);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.jb-edit:hover{color:#fff}
+.jb-lock{font:600 14px/1.35 var(--body);color:#f6ead3;text-align:center;max-width:40ch}
+.jb-bar{display:flex;justify-content:flex-end;margin:0 0 12px}
+@media (max-width:560px){.jb-cover{padding:22px 34px 16px 34px}.jb-band{right:12px;width:9px}.jb-cover::before{inset:8px 8px 8px 20px}
+  .jb-cover .cover{gap:8px;padding:4px 0 0}.jb-cover .cv-tile{padding:4px 4px 26px}.jb-cover .cv-tile figcaption{left:4px;right:4px;bottom:3px}.jb-cover .cv-tile figcaption b{font-size:14px}.jb-cover .cv-tile figcaption small{font-size:7.5px}
+  .jb-label{min-width:0;padding:8px 16px 10px}.jb-label b{font-size:28px}.jb-cover .cv-empty{min-height:90px}}
+/* messages */
+.dm-row{justify-content:flex-start;gap:12px}
+.dm-row .avatar{flex:none}
+.dm-t{flex:1;min-width:0}
+.dm-h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.dm-h b{font-size:16px}
+.dm-h small{color:var(--muted);font-size:12px;flex:none}
+.dm-t p{margin:2px 0 0;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-row.new{border-color:var(--forest)}
+.dm-row.new p{color:var(--ink);font-weight:600}
+.dm-dot{flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--forest);color:#fff;font:700 12px/22px var(--body);text-align:center}
+.dm-thread{gap:12px;max-width:680px;width:100%;margin:0 auto}
+.dm-who{display:flex;align-items:center;gap:12px;color:var(--ink);text-decoration:none;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.dm-who span{display:flex;flex-direction:column;min-width:0}
+.dm-who b{font:800 19px/1.2 var(--display)}
+.dm-who small{color:var(--muted);font-size:13px}
+.dm-who:hover b{color:var(--forest)}
+.dm-msgs{list-style:none;margin:0;padding:4px 2px;display:flex;flex-direction:column;gap:8px;min-height:240px;max-height:min(60vh,560px);overflow-y:auto}
+.dm-m{align-self:flex-start;max-width:78%;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.dm-m p{margin:0;padding:9px 13px;border-radius:16px 16px 16px 4px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}
+.dm-m.me{align-self:flex-end;align-items:flex-end}
+.dm-m.me p{background:var(--forest);border-color:var(--forest);color:#fff;border-radius:16px 16px 4px 16px}
+.dm-m > small{font-size:11px;color:var(--muted);padding:0 4px}
+.dm-obs{display:inline-flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-decoration:none;font-size:13px;font-weight:600;max-width:100%}
+.dm-obs img{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none}
+.dm-obs span{display:flex;flex-direction:column;min-width:0}
+.dm-obs small{font-weight:500;color:var(--muted)}
+.dm-obs:hover{border-color:var(--forest)}
+.dm-about{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.dm-about[hidden]{display:none}
+.dm-about button{border:0;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
+.dm-form{flex-direction:row;align-items:flex-end;gap:8px}
+.dm-form textarea{flex:1;min-height:42px;max-height:160px;resize:none;border-radius:20px;padding:10px 14px;line-height:1.35}
+.e-split .e-head{display:flex;align-items:center;gap:12px}
+.e-split .e-head .e-who{flex:1 1 auto;min-width:0}
+.e-dm{flex:none;margin-left:auto;border:1.5px solid var(--forest);border-radius:999px;padding:5px 12px;font:700 12.5px/1 var(--body);color:var(--forest);text-decoration:none;background:rgba(255,253,247,.6)}
+.e-dm:hover{background:var(--forest);color:#fffbf1}
+nav a.acct{position:relative;overflow:visible}
+.acct-n{position:absolute;top:-5px;right:-7px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#d6312b;color:#fff;font:700 10.5px/17px var(--body);text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.btn .dm-n{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#d6312b;color:#fff;font:700 11px/18px var(--body);text-align:center}
+.dm-n[hidden]{display:none}
+.ps-btns #t-dm{display:block}
+.ps-btns #t-dm:empty{display:none}
+.ps-btns #t-dm > *{width:100%;justify-content:center}
+/* the profile journal's page turner sits on a scrap of paper (it lies on the page background, like the sheets) */
+.journal.sheets .j-pager{margin-top:24px;padding:4px 22px;border-top:0;background:var(--page);border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.25),0 8px 14px -8px rgba(0,0,0,.35)}
