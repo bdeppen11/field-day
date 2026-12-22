@@ -2500,7 +2500,7 @@ async function viewTree(login, params){
   }
   const research = params.get("rg") === "1";
   const mine = profile?.inat_login && profile.inat_login.toLowerCase() === login.toLowerCase();
-  view.innerHTML = `<section class="lhead"><div class="eyebrow">Tree of life</div><h1>${mine ? "Your Tree" : "@" + esc(login) + "'s Tree"}</h1>
+  view.innerHTML = `<section class="lhead">${mine ? "" : `<div class="eyebrow">Tree of life</div><h1>@${esc(login)}'s Tree</h1>`}
     <p class="muted" id="t-status" style="margin:0">Reading sightings from iNaturalist…</p></section>`;
   let data;
   try {
@@ -2541,9 +2541,7 @@ async function viewTree(login, params){
   const credit = `<p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
   const tabs = `<div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>`;
   view.innerHTML = mine ? `
-    <section class="lhead"><div class="eyebrow">Tree of life</div>
-      <div class="thead">${avatarHTML(profile?.avatar_url || u.icon_url, u.login)}
-        <div><h1>Your Tree</h1>${profile?.bio ? `<p class="t-bio">${esc(profile.bio)}</p>` : ""}<p class="muted" style="margin:0">Every species you've found on iNaturalist, on the tree of life.</p></div></div>
+    <section class="lhead">
       <div class="row-wrap" style="justify-content:space-between">${tabs}<button class="btn small" id="t-share" type="button">Share Tree</button></div>
     </section>${treeBox}${regBox}${credit}`
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
