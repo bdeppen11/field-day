@@ -1,7 +1,7 @@
 // Shared helpers for the link-preview functions (Vercel Edge runtime).
 const INAT = "https://api.inaturalist.org/v1";
-export const FORMATS = { race: "Season race", bigday: "Big Day", rarity: "Rarity points", unique: "Only-you finds" };
-export const UNITS = { race: "species", bigday: "species", rarity: "points", unique: "only-you" };
+export const FORMATS = { race: "Season race", bigday: "Big Day", rarity: "Rarity points", unique: "Only-you finds", branch: "Branch Race" };
+export const UNITS = { race: "species", bigday: "species", rarity: "points", unique: "only-you", branch: "points" };
 
 // Read the Supabase URL + publishable key from the site's own public config.js.
 export async function siteConfig(origin) {
@@ -44,7 +44,7 @@ async function speciesFor(L, login) {
   const r = await fetch(`${INAT}/observations/species_counts?${q}`, { headers: { Accept: "application/json" } });
   if (!r.ok) return null;
   const d = await r.json();
-  return (d.results || []).map(x => ({ id: x.taxon?.id, obs: x.taxon?.observations_count }));
+  return (d.results || []).map(x => ({ id: x.taxon?.id, obs: x.taxon?.observations_count, anc: x.taxon?.ancestor_ids || [] }));
 }
 
 // Compute standings (first page of each player's species list is plenty for a preview).
@@ -57,7 +57,8 @@ export async function standings(L, limit = 12) {
   players.forEach(p => {
     const only = p.species.filter(s => players.length > 1 && owners.get(s.id) === 1).length;
     const pts = p.species.reduce((a, s) => a + rarityPoints(s.obs), 0);
-    p.score = L.format === "rarity" ? pts : L.format === "unique" ? only : p.species.length;
+    const br = new Set(); p.species.forEach(s => [...(s.anc || []), s.id].forEach(id => id && id !== 48460 && br.add(id)));   // Branch Race: species + new branches
+    p.score = L.format === "branch" ? br.size : L.format === "rarity" ? pts : L.format === "unique" ? only : p.species.length;
   });
   return players.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 }
