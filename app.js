@@ -9,7 +9,8 @@ const FORMATS = {
   race:   {label:"Season race",    unit:"species",  blurb:"Most species in the date range."},
   bigday: {label:"Big Day",        unit:"species",  blurb:"Most species on a single date."},
   rarity: {label:"Rarity points",  unit:"points",   blurb:"Rarer species are worth more points."},
-  unique: {label:"Only-you finds", unit:"only-you", blurb:"Species nobody else in the league found."}
+  unique: {label:"Only-you finds", unit:"only-you", blurb:"Species nobody else in the league found."},
+  branch: {label:"Branch Race",    unit:"points",   blurb:"A point per species, plus a point for every new branch it opens on your tree."}
 };
 const PRESETS = [
   {id:3,name:"Birds"},{id:47126,name:"Plants"},{id:47170,name:"Fungi"},{id:47158,name:"Insects"},
@@ -105,7 +106,7 @@ async function loadPlayer(L, member){
       total = d.total_results || 0;
       (d.results||[]).forEach(r => { const t = r.taxon || {};
         pl.species.push({id:t.id, sci:t.name, common:t.preferred_common_name || t.name, obs:t.observations_count,
-          photo:t.default_photo && t.default_photo.square_url, n:r.count}); });
+          photo:t.default_photo && t.default_photo.square_url, n:r.count, anc:t.ancestor_ids || []}); });
       page++;
     }
   } catch(e){ pl.error = "Couldn't reach iNaturalist (" + errMsg(e) + ")"; }
@@ -119,7 +120,12 @@ function score(fmt, players){
     p.species.forEach(s => { s.only = players.length > 1 && owners.get(s.id) === 1; s.pts = rarityPoints(s.obs); });
     p.onlyCount = p.species.filter(s=>s.only).length;
     p.points = p.species.reduce((a,s)=>a+s.pts,0);
-    p.score = fmt==="rarity" ? p.points : fmt==="unique" ? p.onlyCount : p.species.length;
+    // Branch Race: every species is a point, and so is every branch of the tree of life it opens (genus, family, order...) that the
+    // player didn't have yet. Common species are counted first, so a species' extra points show which branches it opened.
+    if (fmt === "branch") { const seen = new Set([48460]); p.branchPts = 0;
+      p.species.slice().sort((a, b) => (b.obs || 0) - (a.obs || 0) || a.id - b.id).forEach(s => { let n = 0;
+        [...(s.anc || []), s.id].forEach(id => { if (!seen.has(id)) { seen.add(id); n++; } }); s.pts = Math.max(1, n); p.branchPts += s.pts; }); }
+    p.score = fmt==="branch" ? p.branchPts : fmt==="rarity" ? p.points : fmt==="unique" ? p.onlyCount : p.species.length;
   });
   return players.slice().sort((a,b)=>(!!a.error-!!b.error)||(b.score-a.score)||(b.species.length-a.species.length)||a.name.localeCompare(b.name));
 }
@@ -139,6 +145,9 @@ function viewHome(){
     <p>kwero (from Latin <i>quaero</i>, “I seek”) turns your iNaturalist sightings into leagues. Pick what counts (all birds, just warblers, fish, mushrooms, anything) and a date range, invite your group chat, and watch the leaderboard update as everyone gets outside.</p>
     <div class="row-wrap"><a class="btn primary" href="${session ? "#/new" : "#/login?next=new"}">Start a League</a><a class="btn" href="#/explore">Browse Public Leagues</a></div>
   </section>
+  <section class="card home-tree"><div class="eyebrow">Your tree of life</div><h2>Every New Species Grows a Leaf</h2>
+    <p class="muted" style="margin:0;max-width:62ch">kwero draws everything you've found as one living tree. Each species is a leaf with your own photo on it, set where it belongs on the tree of life. Find a new family and a new branch grows, and every first find is stamped <b>New Leaf</b> in your journal.</p>
+    <div><a class="btn primary" href="${session ? "#/tree" : "#/login?next=tree"}">See Your Tree</a></div></section>
   <section class="card">
     <h2>How It Works</h2>
     <ol class="steps">
@@ -588,6 +597,7 @@ async function viewPost(id){
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
 // or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
 const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M10.7 9.6C10.1 7.6 8.6 6.3 6.6 6.3 4.3 6.3 2.7 8.1 2.6 10.5c-.1 1.7.5 3 .9 4.4.4 1.3.3 2.6-.1 4.1h4.4c.1-1.6.7-2.8 2-3.5.5-.3.9-.6 1.1-.9"/><path class="e-beak" d="M10.3 9.5 23 7.2 11.2 12.1Z"/><path class="e-beak" d="M11.1 13.1 21.4 17.6 10.6 14.8Z"/><circle class="e-dot" cx="6.9" cy="9.7" r="1.1"/></svg>`;   // Chirp: a songbird's head and neck in profile, its long beak wide open
+const leafIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 18.5C4.8 10.4 10 5 19.5 4.5c.4 9.4-5.3 14.6-14 14Z"/><path d="M5.5 18.5 14 10"/></svg>`;   // a leaf: the tree, everywhere
 async function viewStream(){
   if (!requireAuth("review")) return;
   handFont();
@@ -627,6 +637,7 @@ const tear = () => { const top = [], bot = []; let x = 0;
   while (x < 100) { top.push(`${x.toFixed(1)}% ${(Math.random() * 7).toFixed(1)}px`); x += 1.2 + Math.random() * 2.6; } top.push(`100% ${(Math.random() * 7).toFixed(1)}px`);
   x = 100; while (x > 0) { bot.push(`${x.toFixed(1)}% calc(100% - ${(Math.random() * 7).toFixed(1)}px)`); x -= 1.2 + Math.random() * 2.6; } bot.push(`0% calc(100% - ${(Math.random() * 7).toFixed(1)}px)`);
   return `polygon(${top.join(",")},${bot.join(",")})`; };
+const firstSeen = new Map();   // "login:species id" → id of their first sighting of it (0 = none in what was checked)
 function mountJournal(box, opt){
   handFont(); if (opt.sheets) box.classList.add("sheets");
   const meId = session ? session.user.id : null, names = opt.names, logins = opt.logins, since = opt.since;
@@ -658,7 +669,7 @@ function mountJournal(box, opt){
           <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(where(o.place_guess))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
           <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
-            <a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
+            ${t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : ""}<a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
         </div>${side ? photo : ""}
@@ -763,6 +774,23 @@ function mountJournal(box, opt){
     resnap(); });
   posts.addEventListener("keydown", e => { if (e.key === "Escape" && e.target.closest(".c-rf")) { e.target.closest(".c-rf").remove(); resnap(); } });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
+  // New Leaf: a sighting that was the first time its poster found that species (their earliest verifiable sighting of it) gets a stamp,
+  // linked to that leaf on their tree. One iNaturalist request per person per page of posts.
+  const markLeaves = async obs => {
+    const by = new Map();
+    obs.forEach(o => { const t = o.taxon || {}, l = String(o.user?.login || ""); if (!l || !t.id || (t.rank_level || 99) > 10 || o.quality_grade === "casual") return;
+      if (!by.has(l)) by.set(l, new Map()); by.get(l).set(o.id, t.min_species_taxon_id || t.id); });
+    for (const [l, m] of by) { const key = sp => l.toLowerCase() + ":" + sp;
+      const need = [...new Set(m.values())].filter(sp => !firstSeen.has(key(sp)));
+      for (let i = 0; i < need.length; i += 30) { const ids = need.slice(i, i + 30);
+        try { const d = await inat("/observations", {user_login: l, taxon_id: ids.join(","), verifiable: "true", order_by: "observed_on", order: "asc", per_page: 200});
+          (d.results || []).forEach(x => { const sp = x.taxon && (x.taxon.min_species_taxon_id || x.taxon.id); if (sp && !firstSeen.has(key(sp))) firstSeen.set(key(sp), x.id); });
+          if ((d.total_results || 0) <= 200) ids.forEach(sp => { if (!firstSeen.has(key(sp))) firstSeen.set(key(sp), 0); });
+        } catch(e) {} }
+      for (const [oid, sp] of m) { if (firstSeen.get(key(sp)) !== oid) continue;
+        const el = posts.querySelector(`[data-obs="${oid}"] .e-photo`); if (!el || el.querySelector(".e-leaf")) continue;
+        el.insertAdjacentHTML("beforeend", `<a class="e-leaf" href="#/tree/${encodeURIComponent(l)}?leaf=${sp}" title="The first time @${esc(l)} found this species: a new leaf on their tree">${leafIcon}<span>New Leaf</span></a>`); } } };
+
   const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) { if (opt.byUpload) q.created_d1 = since; else q.d1 = since; } if (opt.byUpload) q.order_by = "created_at"; if (opt.ids) q.id = opt.ids.join(","); return inat("/observations", q); };   // Peer Review: newest uploads first (so nobody's sighting gets missed); journals: by date seen
   const addObs = async obs => {   // write entries onto the page, then fill in descriptions, good eyes and comments
     if (!opt.sheets) posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
@@ -775,7 +803,7 @@ function mountJournal(box, opt){
       (E || []).forEach(r => { if (!eyes.has(+r.obs_id)) eyes.set(+r.obs_id, new Set()); eyes.get(+r.obs_id).add(r.owner); });
       await loadChirpers((E || []).map(r => r.owner)).catch(() => {});
       obs.forEach(o => { const el = posts.querySelector(`[data-obs="${o.id}"]`); if (el) paintEye(el); });
-      loadComments(obs.map(o => o.id)); loadNotes(obs); } };
+      loadComments(obs.map(o => o.id)); loadNotes(obs); markLeaves(obs); } };
   // A paged journal (your profile): a few entries per page, numbered like a real notebook (page 1 = your first sightings, the
   // last page = the latest). It opens on the last page; flip back for older ones, or jump straight to a page number.
   if (opt.paged) { const per = opt.paged; let pages = 0, cur = 0, busyP = false;
@@ -1110,7 +1138,7 @@ function viewNew(){
       p_name:$("#n-name").value.trim(), p_description:$("#n-desc").value.trim(), p_visibility:vis,
       p_password: vis==="private" ? $("#n-pass").value : "", p_format:fmt, p_taxa:st.taxa, p_exclude_taxa:st.exclude,
       p_place:st.place, p_patch:st.patch, p_d1:d1, p_d2:d2, p_research_grade:$("#n-rg").checked, p_max_members: +$("#n-max").value >= 2 ? Math.floor(+$("#n-max").value) : null });
-    if (error) { err.textContent = error.message; err.hidden = false; return; }
+    if (error) { err.textContent = fmt === "branch" && /format/i.test(error.message) ? "Branch Race isn't switched on yet (run branch.sql in Supabase)." : error.message; err.hidden = false; return; }
     toast("League created"); location.hash = "#/l/" + data.code;
   };
 }
@@ -1191,7 +1219,7 @@ async function viewLeague(code){
     const list = p.species.filter(s => filter==="all" || s.only).sort((a,b)=>(b.only-a.only)||(b.pts-a.pts)||a.common.localeCompare(b.common));
     $("#species").innerHTML = list.length ? list.map(s => `<a class="sp" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">
       ${s.photo?`<img src="${esc(s.photo)}" alt="" loading="lazy">`:`<div class="ph"></div>`}
-      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} obs`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
+      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"||L.format==="branch"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} obs`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
       : `<div class="empty">${filter==="only" ? "Nothing only this player has yet." : "No species yet. Time to get outside."}</div>`;
   };
   $("#ledgerTabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; filter = b.dataset.f;
@@ -1308,7 +1336,7 @@ async function lifeList(login, research, onProgress){
     const d = await inat("/observations/species_counts", q);
     total = d.total_results || 0;
     (d.results||[]).forEach(r => { const t = r.taxon || {};
-      species.push({id:t.id, sci:t.name, common:t.preferred_common_name || "", n:r.count}); });
+      species.push({id:t.id, sci:t.name, common:t.preferred_common_name || "", n:r.count, anc:t.ancestor_ids || []}); });
     onProgress && onProgress(species.length, total);
     page++; if ((page-1)*500 < total) await sleep(1000);
   }
@@ -2532,7 +2560,7 @@ function openLeaf(s, from, p, color, login, research, anc){
       <dl class="lb-facts"><dt>Observed</dt><dd data-f="date">…</dd><dt>Status</dt><dd data-f="grade">…</dd><dt>Where</dt><dd data-f="place">…</dd>
         <dt>Your sightings</dt><dd>${s.n} observation${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
       <div class="lb-links"><a class="btn primary small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist</a>
-        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species</a></div>
+        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species</a><a class="btn small" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Journal Entry</a></div>
       ${p && p.by ? `<p class="lb-credit">Photo by ${esc(p.by)}</p>` : ""}
     </div></div>`;
   document.body.appendChild(box);
@@ -2541,6 +2569,7 @@ function openLeaf(s, from, p, color, login, research, anc){
   document.addEventListener("keydown", onKey);
   box.addEventListener("click", e => { if (e.target === box) close(); });
   box.querySelector(".lb-close").onclick = close;
+  window.addEventListener("hashchange", close, {once: true});   // e.g. Journal Entry: the card closes as the page changes
   const leafSvg = box.querySelector(".lb-leaf"), full = box.querySelector(".lb-full");
   if (full) { leafSvg.onclick = () => { leafSvg.hidden = true; full.hidden = false; box.querySelector(".lb-hint").hidden = true; };
     full.onclick = () => { full.hidden = true; leafSvg.hidden = false; }; }
@@ -2560,10 +2589,32 @@ function openLeaf(s, from, p, color, login, research, anc){
       const o = p ? (await inat("/observations/" + p.o, {})).results?.[0] : (await inat("/observations", {...base, order: "desc"})).results?.[0];
       set("date", when(o)); set("grade", grade(o && o.quality_grade));
       set("place", o ? (o.place_guess ? esc(o.place_guess) : o.obscured || o.geoprivacy ? "Location hidden" : "Not given") : "Unknown");
-      if (o) box.querySelector('[data-f="obs"]').href = o.uri || "https://www.inaturalist.org/observations/" + o.id;
+      if (o) { box.querySelector('[data-f="obs"]').href = o.uri || "https://www.inaturalist.org/observations/" + o.id; const pj = box.querySelector('[data-f="post"]'); pj.href = "#/post/" + o.id; pj.hidden = false; }
       const f = (await inat("/observations", {...base, order: "asc"})).results?.[0]; set("first", when(f));
     } catch(e) { ["date", "grade", "place", "first"].forEach(k => { const el = box.querySelector(`[data-f="${k}"]`); if (el && el.textContent === "…") el.textContent = "Couldn't load"; }); }
   })();
+}
+
+// Grow Your Tree (your own tree page): common species near your latest sighting that you haven't found yet, and where each one would
+// grow on your tree (a new leaf, or new branches). A nudge to go find something new, kept off the tree itself.
+async function growCard(u, species, nodes){
+  const box = $("#t-grow"); if (!box) return;
+  try {
+    const last = ((await inat("/observations", {user_id: u.id, per_page: 5, order_by: "observed_on", order: "desc", verifiable: "true"})).results || []).find(o => o.location);
+    if (!last) return; const [lat, lng] = String(last.location).split(",").map(Number); if (!isFinite(lat) || !isFinite(lng)) return;
+    const d = await inat("/observations/species_counts", {unobserved_by_user_id: u.id, lat, lng, radius: 15, verifiable: "true", per_page: 40});
+    const have = new Set(); species.forEach(s => (s.anc || []).forEach(id => have.add(id)));
+    const opts = (d.results || []).filter(r => r.taxon && r.taxon.rank === "species").map(r => { const t = r.taxon, anc = (t.ancestor_ids || []).filter(id => id !== t.id);
+      let on = null; for (let i = anc.length - 1; i >= 0; i--) { const nd = nodes.get(String(anc[i])); if (nd) { on = nd.node; break; } }
+      return {t, n: r.count, newB: anc.filter(id => !have.has(id)).length, on}; });
+    if (!opts.length || !document.body.contains(box)) return;
+    const pick = opts.slice(0, 5); opts.filter(x => x.newB && !pick.includes(x)).sort((a, b) => b.newB - a.newB || b.n - a.n).slice(0, 3).forEach(x => pick.push(x));
+    box.innerHTML = `<div class="grow-h"><h2>Grow Your Tree</h2><p class="muted">Seen near your latest sighting, but not by you yet. Find one and your tree grows a new leaf; some would grow whole new branches.</p></div>
+      <div class="grow-list">${pick.map(x => { const nm = cap(x.t.preferred_common_name || x.t.name), ph = x.t.default_photo && (x.t.default_photo.medium_url || x.t.default_photo.square_url), on = x.on ? cap(x.on.common || x.on.name) : "";
+        return `<a class="grow-i" href="https://www.inaturalist.org/taxa/${x.t.id}" target="_blank" rel="noopener" title="About ${esc(nm)} on iNaturalist">${ph ? `<img alt="" loading="lazy" src="${esc(ph)}">` : `<span class="ph"></span>`}
+          <span class="grow-t"><b>${esc(nm)}</b><i>${esc(x.t.name)}</i><small class="gl">${x.newB ? `+${x.newB} new branch${x.newB > 1 ? "es" : ""}${on ? ` off ${esc(on)}` : ""}` : `+1 leaf${on ? ` on ${esc(on)}` : ""}`}</small><small>${x.n.toLocaleString()} sighting${x.n === 1 ? "" : "s"} nearby</small></span></a>`; }).join("")}</div>`;
+    box.hidden = false;
+  } catch(e) {}
 }
 
 async function viewTree(login, params){
@@ -2617,7 +2668,7 @@ async function viewTree(login, params){
   view.innerHTML = mine ? `
     <section class="lhead">
       <div class="row-wrap" style="justify-content:space-between">${tabs}<button class="btn small" id="t-share" type="button">Share Tree</button></div>
-    </section>${treeBox}${regBox}${credit}`
+    </section>${treeBox}${regBox}<section class="card grow" id="t-grow" hidden></section>${credit}`
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
     // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
     // research-grade switch, zoom and their List.
@@ -2661,6 +2712,7 @@ async function viewTree(login, params){
       cover.disabled = !ok; cover.classList.toggle("locked", !ok); pt.classList.toggle("locked", !ok);
       cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
       if (ok && params.get("open") === "1" && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
+      if (ok) showLeaf();
       if (!ok && pt.classList.contains("open")) close(); });
   }
   // illustrated tree
@@ -2677,6 +2729,10 @@ async function viewTree(login, params){
     onLeaf: (s, from) => openLeaf(s, from, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc)
   }) : null;
   store.set(seenKey, data.species.map(s => s.id));
+  // ?leaf=ID (from a post or a journal entry): open that species' leaf card
+  function showLeaf(){ const id = +params.get("leaf"); if (!id || showLeaf.done) return; const s = data.species.find(x => x.id === id); if (!s) return; showLeaf.done = 1;
+    setTimeout(() => openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc), 350); }
+  if (mine) { showLeaf(); if (data.species.length) growCard(u, data.species, nodes); }
   if (newOnes.length && viz && viewMode === "tree") toast(newOnes.length === 1 ? `A new leaf: ${cap(newOnes[0].common || newOnes[0].sci)}` : `${newOnes.length} new leaves since you last looked`);
   if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
   $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
