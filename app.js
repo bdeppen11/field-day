@@ -56,8 +56,7 @@ function renderNav(){
   const at = (...pre) => pre.some(x => r === x || r.startsWith(x + "/") || r.startsWith(x + "?"));
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on))).join("")
-    + (session ? `<a href="#/dm" class="dmnav${at("#/dm") ? " on" : ""}" aria-label="Messages" title="Messages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/><path d="M8 9.5h8M8 12.5h5"/></svg><span class="dm-n bell-n" hidden></span></a>` : "")
-    + (session ? `<button type="button" class="bell" id="bell" aria-label="Notifications" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4Z"/><path d="M10 20.3a2.1 2.1 0 0 0 4 0"/></svg><span class="bell-n" hidden></span></button>` : "")
+    + (session ? `<button type="button" class="bell${at("#/dm") ? " on" : ""}" id="bell" aria-label="Notifications and messages" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4Z"/><path d="M10 20.3a2.1 2.1 0 0 0 4 0"/></svg><span class="bell-n" hidden></span></button>` : "")
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
   paintBell(); paintDM();
@@ -530,9 +529,9 @@ async function loadNotes(force){
 }
 function paintBell(){
   const n = $("#nav .bell-n"); if (!n) return;
-  const k = notes.items.filter(g => Date.parse(g.t) > seenAt()).length;
+  const k = notes.items.filter(g => Date.parse(g.t) > seenAt()).length + dmUnread;   // new notifications + unread messages
   n.hidden = !k; n.textContent = k > 9 ? "9+" : k;
-  $("#bell").setAttribute("aria-label", k ? `Notifications, ${k} new` : "Notifications");
+  $("#bell").setAttribute("aria-label", k ? `Notifications and messages, ${k} new` : "Notifications and messages");
 }
 const noteHTML = (g, fresh) => {
   const ppl = g.who.map(id => notePeople.get(id)).filter(Boolean), nm = p => esc(p?.display_name || p?.inat_login || "Someone"), o = obsInfo.get(g.obs) || {};
@@ -545,17 +544,27 @@ const noteHTML = (g, fresh) => {
   const icon = g.kind === "chirp" ? eyeIcon : g.kind === "follow" ? "+" : "“";
   return `<a class="note${fresh ? " new" : ""}" href="${href}"><span class="note-av">${ppl.slice(0, 2).map(p => avatarHTML(p.avatar_url, p.display_name || p.inat_login, "mini-av")).join("")}<i class="note-k ${g.kind}">${icon}</i></span>
     <span class="note-t">${text}<small>${ago(g.t)}</small></span>${o.ph && g.kind !== "follow" ? `<img class="note-ph" alt="" src="${esc(o.ph)}">` : ""}</a>`; };
-async function openNotes(){
+// the bell: two tabs, Notifications (chirps, comments, follows) and Messages (your latest conversations); it opens on Messages when only messages are new
+async function openNotes(tab){
   let pop = $("#notes-pop"); if (pop) { pop.remove(); return; }
   const was = seenAt(), top = document.querySelector(".top");
-  pop = document.createElement("div"); pop.id = "notes-pop"; pop.className = "notes-pop"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Notifications");
-  pop.innerHTML = `<div class="np-h"><b>Notifications</b></div><div class="np-list"><div class="empty">Loading…</div></div>`; top.appendChild(pop);
-  const items = await loadNotes(true); if (!document.body.contains(pop)) return;
-  pop.querySelector(".np-list").innerHTML = items.length ? items.map(g => noteHTML(g, Date.parse(g.t) > was)).join("")
-    : `<div class="empty">Nothing yet. Chirps, comments and new followers will show up here.</div>`;
-  // seen: the red number goes away
-  const now = Date.now(); store.set(seenKey(), now); if (profile) profile.notif_seen_at = new Date(now).toISOString(); paintBell();
-  sb.from("profiles").update({notif_seen_at: new Date(now).toISOString()}).eq("id", session.user.id).then(() => {}, () => {});
+  pop = document.createElement("div"); pop.id = "notes-pop"; pop.className = "notes-pop"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Notifications and messages");
+  pop.innerHTML = `<div class="np-h"><div class="np-tabs" role="tablist"><button type="button" role="tab" data-t="n">Notifications<i class="np-c" hidden></i></button><button type="button" role="tab" data-t="m">Messages<i class="np-c" hidden></i></button></div></div><div class="np-list"><div class="empty">Loading…</div></div>`;
+  top.appendChild(pop);
+  const list = pop.querySelector(".np-list"), newN = () => notes.items.filter(g => Date.parse(g.t) > was).length;
+  const counts = () => { const [a, b] = pop.querySelectorAll(".np-c"), n = newN();
+    a.hidden = !n; a.textContent = n > 9 ? "9+" : n; b.hidden = !dmUnread; b.textContent = dmUnread > 9 ? "9+" : dmUnread; };
+  let seq = 0;
+  const show = async t => { const my = ++seq; pop.querySelectorAll(".np-tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.t === t)); list.innerHTML = `<div class="empty">Loading…</div>`;
+    if (t === "m") { await dmList(list, true); if (my !== seq || !document.body.contains(pop)) return;
+      list.insertAdjacentHTML("beforeend", `<a class="np-all" href="#/dm">See all messages ›</a>`); return; }
+    const items = await loadNotes(true); if (my !== seq || !document.body.contains(pop)) return; counts();
+    list.innerHTML = items.length ? items.map(g => noteHTML(g, Date.parse(g.t) > was)).join("") : `<div class="empty">Nothing yet. Chirps, comments and new followers will show up here.</div>`;
+    // seen: their part of the red number goes away
+    const now = Date.now(); store.set(seenKey(), now); if (profile) profile.notif_seen_at = new Date(now).toISOString(); paintBell();
+    sb.from("profiles").update({notif_seen_at: new Date(now).toISOString()}).eq("id", session.user.id).then(() => {}, () => {}); };
+  pop.querySelector(".np-tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.t); });
+  counts(); show(tab || (dmUnread && !newN() ? "m" : "n"));
 }
 document.addEventListener("click", e => { if (e.target.closest("#bell")) { openNotes(); return; }
   const pop = $("#notes-pop"); if (pop && (!pop.contains(e.target) || e.target.closest("a"))) setTimeout(() => pop.remove(), 0); });
@@ -2758,13 +2767,13 @@ async function saveTreeCard(svgEl, u, count, counts, species, mine){
 // ---------- Messages (DMs) ----------
 // Table messages (sender, recipient → profiles, body, obs_id = the sighting it's about, read_at). Only the two people in a conversation
 // can read it. Anyone on kwero can message anyone else on kwero, from their profile or from one of their posts. The inbox is the speech-bubble
-// button beside the bell in the top bar (red number = unread). Checked every 6 s while open.
+// Messages tab of the bell in the top bar (its red number counts unread messages too); #/dm is the full inbox. Checked every 6 s while open.
 let dmUnread = 0;
 function dmMissing(e){ return !!e && /messages|schema cache|relation/i.test(e.message || ""); }
 async function loadDMCount(){ if (!session || !sb) return 0;
   const { count, error } = await sb.from("messages").select("id", {count: "exact", head: true}).eq("recipient", session.user.id).is("read_at", null);
   dmUnread = error ? 0 : count || 0; paintDM(); return dmUnread; }
-function paintDM(){ document.querySelectorAll(".dm-n").forEach(el => { el.hidden = !dmUnread; el.textContent = dmUnread > 9 ? "9+" : dmUnread; }); }
+function paintDM(){ document.querySelectorAll(".dm-n").forEach(el => { el.hidden = !dmUnread; el.textContent = dmUnread > 9 ? "9+" : dmUnread; }); paintBell(); }
 async function needObs(ids){ const need = [...new Set(ids.map(Number))].filter(id => id && !obsInfo.has(id)); if (!need.length) return;
   try { const d = await inat("/observations", {id: need.join(","), per_page: 200}); need.forEach(id => obsInfo.set(id, {login: ""}));
     (d.results || []).forEach(o => obsInfo.set(o.id, {login: String(o.user?.login || "").toLowerCase(), by: o.user?.login || "", sp: cap(o.taxon?.preferred_common_name || o.taxon?.name || "sighting"),
@@ -2775,17 +2784,23 @@ async function viewInbox(){
     <section class="card" style="gap:8px"><form id="dm-new" class="f-add"><label for="dm-to">New message<input id="dm-to" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label><button class="btn primary" type="submit">Message</button></form></section>
     <section class="list dm-list" id="dm-list"><div class="empty">Loading…</div></section>`;
   $("#dm-new").onsubmit = e => { e.preventDefault(); const l = $("#dm-to").value.trim().replace(/^@/, ""); if (l) location.hash = "#/dm/" + encodeURIComponent(l); };
+  dmList($("#dm-list"), false);
+}
+async function dmList(box, compact){
   const me = session.user.id;
   const { data, error } = await sb.from("messages").select("*").or(`sender.eq.${me},recipient.eq.${me}`).order("created_at", {ascending: false}).limit(500);
-  const box = $("#dm-list"); if (!box) return;
+  if (!document.body.contains(box)) return;
   if (error) { box.innerHTML = `<div class="empty">${dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : esc(error.message)}</div>`; return; }
   const convo = new Map(); (data || []).forEach(m => { const other = m.sender === me ? m.recipient : m.sender; let c = convo.get(other);
     if (!c) convo.set(other, c = {other, last: m, unread: 0}); if (m.recipient === me && !m.read_at) c.unread++; });
   if (!convo.size) { box.innerHTML = `<div class="empty">No messages yet. Message someone from their profile, or from one of their posts in Peer Review.</div>`; return; }
   const { data: P } = await sb.from("profiles").select("*").in("id", [...convo.keys()]); const pm = new Map((P || []).map(p => [p.id, p]));
-  box.innerHTML = [...convo.values()].map(c => { const p = pm.get(c.other) || {}, nm = p.display_name || p.inat_login || "Someone", mine = c.last.sender === me, b = String(c.last.body || "");
-    return `<a class="item dm-row${c.unread ? " new" : ""}" href="#/dm/${encodeURIComponent(p.inat_login || c.other)}">${avatarHTML(p.avatar_url, nm, "avatar")}
-      <div class="dm-t"><div class="dm-h"><b>${esc(nm)}</b><small>${ago(c.last.created_at)}</small></div><p>${mine ? "You: " : ""}${esc(b.length > 90 ? b.slice(0, 88) + "…" : b)}</p></div>${c.unread ? `<span class="dm-dot">${c.unread}</span>` : ""}</a>`; }).join("");
+  if (!document.body.contains(box)) return;
+  box.innerHTML = [...convo.values()].slice(0, compact ? 8 : 500).map(c => { const p = pm.get(c.other) || {}, nm = p.display_name || p.inat_login || "Someone", mine = c.last.sender === me, b = String(c.last.body || "");
+    const href = "#/dm/" + encodeURIComponent(p.inat_login || c.other), snip = esc(b.length > 90 ? b.slice(0, 88) + "…" : b), dot = c.unread ? `<span class="dm-dot">${c.unread}</span>` : "";
+    return compact ? `<a class="note dm-note${c.unread ? " new" : ""}" href="${href}"><span class="note-av">${avatarHTML(p.avatar_url, nm, "mini-av")}</span><span class="note-t"><b>${esc(nm)}</b><span class="dm-snip">${mine ? "You: " : ""}${snip}</span><small>${ago(c.last.created_at)}</small></span>${dot}</a>`
+      : `<a class="item dm-row${c.unread ? " new" : ""}" href="${href}">${avatarHTML(p.avatar_url, nm, "avatar")}
+      <div class="dm-t"><div class="dm-h"><b>${esc(nm)}</b><small>${ago(c.last.created_at)}</small></div><p>${mine ? "You: " : ""}${snip}</p></div>${dot}</a>`; }).join("");
 }
 async function viewThread(who, params){
   if (!requireAuth("dm/" + encodeURIComponent(who))) return;

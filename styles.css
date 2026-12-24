@@ -767,3 +767,17 @@ nav a.dmnav{position:relative;width:34px;height:34px;padding:0;border-radius:50%
 nav a.dmnav:hover,nav a.dmnav.on{background:var(--forest-soft);color:var(--forest)}
 nav a.dmnav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 nav a.dmnav + .bell{margin-left:0}
+/* the bell holds both: Notifications | Messages tabs at the top of its dropdown */
+.np-h{padding:6px 8px 0}
+.np-tabs{display:flex;gap:2px}
+.np-tabs button{flex:1;border:0;background:none;padding:9px 6px 10px;font:800 15px/1 var(--display);color:var(--muted);border-bottom:2.5px solid transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.np-tabs button:hover{color:var(--ink)}
+.np-tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--forest)}
+.np-c{font-style:normal;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#d6312b;color:#fff;font:700 10.5px/17px var(--body);text-align:center}
+.np-c[hidden]{display:none}
+.dm-note .note-t b{display:block}
+.dm-snip{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-note.new .dm-snip{color:var(--ink);font-weight:600}
+.np-all{display:block;padding:12px 16px;text-align:center;font-weight:700;font-size:14px;color:var(--forest);text-decoration:none;border-top:1px solid var(--line)}
+.np-all:hover{background:var(--bg)}
+nav .bell.on{background:var(--forest-soft);color:var(--forest)}
