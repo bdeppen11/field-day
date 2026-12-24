@@ -807,3 +807,20 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
 .home-tree h2{font-size:26px}
 .journal .eye-n,.journal .post-open{white-space:nowrap}
 .e-split .post-act{gap:8px}
+/* posts: actions on one row (Chirp, Comment, leaf), who chirped + comments + iNaturalist on the next; comments folded to the newest one */
+.journal .act{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:4px 12px 4px 9px;font:700 14px/1 var(--body);cursor:pointer;white-space:nowrap}
+.journal .act svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.journal .act:hover,.journal .act[aria-pressed="true"]{border-color:var(--forest);color:var(--forest)}
+.journal .post-act{gap:8px}
+.journal .post-act .post-tree{margin-left:0}
+.journal .post-meta{display:flex;align-items:center;gap:14px;height:var(--g);min-width:0}
+.journal .post-meta .eye-n{white-space:nowrap;min-width:0}
+.journal .post-meta .post-open{margin-left:auto;flex:none}
+.c-count{border:0;background:none;padding:0;font:600 13px/1 var(--body);color:var(--muted);cursor:pointer;white-space:nowrap}
+.c-count:hover{color:var(--forest);text-decoration:underline;text-underline-offset:3px}
+.e-comments:not(.open) .c-list > li.c-top:not(:last-child){display:none}
+.e-comments:not(.open) .c-replies,.e-comments:not(.open) .c-rep,.e-comments:not(.open) .c-del,.e-comments:not(.open) > .c-form{display:none}
+.e-comments:not(.open) .c-list > li.c-top{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.e-dm{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-radius:50%}
+.e-dm svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.grow-t small.gl.big{text-transform:none}

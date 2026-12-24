@@ -10,7 +10,7 @@ const FORMATS = {
   bigday: {label:"Big Day",        unit:"species",  blurb:"Most species on a single date."},
   rarity: {label:"Rarity points",  unit:"points",   blurb:"Rarer species are worth more points."},
   unique: {label:"Only-you finds", unit:"only-you", blurb:"Species nobody else in the league found."},
-  branch: {label:"Branch Race",    unit:"points",   blurb:"A point per species, plus a point for every new branch it opens on your tree."}
+  branch: {label:"Branch Race",    unit:"points",   blurb:"A point per species, plus a point for each new genus, family, order, class, phylum or kingdom it adds to your tree."}
 };
 const PRESETS = [
   {id:3,name:"Birds"},{id:47126,name:"Plants"},{id:47170,name:"Fungi"},{id:47158,name:"Insects"},
@@ -84,6 +84,8 @@ async function findInatUser(login){
   const u = await inat("/users/autocomplete", {q:login, per_page:10});
   return (u.results||[]).find(x => (x.login||"").toLowerCase() === login.toLowerCase()) || null;
 }
+// the main levels of the tree of life: Branch Race counts only these (not subfamilies, tribes, sections...)
+const MAIN_RANKS = new Set(["kingdom", "phylum", "class", "order", "family", "genus"]);
 function obsParams(L){
   const q = {d1:L.d1, d2:L.d2};
   if (L.taxa?.length) q.taxon_id = L.taxa.map(t=>t.id).join(",");
@@ -109,6 +111,8 @@ async function loadPlayer(L, member){
           photo:t.default_photo && t.default_photo.square_url, n:r.count, anc:t.ancestor_ids || []}); });
       page++;
     }
+    // Branch Race: which main branches (kingdom … genus) their finds cover, from iNaturalist's taxonomy of their sightings
+    if (L.format === "branch") { try { const tx = await inat("/observations/taxonomy", {...obsParams(L), user_id: u.id}); pl.main = new Set((tx.results || []).filter(x => MAIN_RANKS.has(x.rank)).map(x => x.id)); } catch(e) {} }
   } catch(e){ pl.error = "Couldn't reach iNaturalist (" + errMsg(e) + ")"; }
   return pl;
 }
@@ -120,11 +124,11 @@ function score(fmt, players){
     p.species.forEach(s => { s.only = players.length > 1 && owners.get(s.id) === 1; s.pts = rarityPoints(s.obs); });
     p.onlyCount = p.species.filter(s=>s.only).length;
     p.points = p.species.reduce((a,s)=>a+s.pts,0);
-    // Branch Race: every species is a point, and so is every branch of the tree of life it opens (genus, family, order...) that the
-    // player didn't have yet. Common species are counted first, so a species' extra points show which branches it opened.
+    // Branch Race: every species is a point, and so is every main branch of the tree of life it opens (genus, family, order, class,
+    // phylum, kingdom) that the player didn't have yet. Common species are counted first, so a species' extra points show which branches it opened.
     if (fmt === "branch") { const seen = new Set([48460]); p.branchPts = 0;
       p.species.slice().sort((a, b) => (b.obs || 0) - (a.obs || 0) || a.id - b.id).forEach(s => { let n = 0;
-        [...(s.anc || []), s.id].forEach(id => { if (!seen.has(id)) { seen.add(id); n++; } }); s.pts = Math.max(1, n); p.branchPts += s.pts; }); }
+        [...(s.anc || []).filter(id => !p.main || p.main.has(id)), s.id].forEach(id => { if (!seen.has(id)) { seen.add(id); n++; } }); s.pts = Math.max(1, n); p.branchPts += s.pts; }); }
     p.score = fmt==="branch" ? p.branchPts : fmt==="rarity" ? p.points : fmt==="unique" ? p.onlyCount : p.species.length;
   });
   return players.slice().sort((a,b)=>(!!a.error-!!b.error)||(b.score-a.score)||(b.species.length-a.species.length)||a.name.localeCompare(b.name));
@@ -597,6 +601,8 @@ async function viewPost(id){
 // Only the sightings of people you track (plus your own) from the past month, newest sighting first. Nothing is recommended
 // or ranked: it's just what they've seen, in date order. Each post can get a "Good eye" (kwero's like) from anyone signed in.
 const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid e-bird" d="M10.7 9.6C10.1 7.6 8.6 6.3 6.6 6.3 4.3 6.3 2.7 8.1 2.6 10.5c-.1 1.7.5 3 .9 4.4.4 1.3.3 2.6-.1 4.1h4.4c.1-1.6.7-2.8 2-3.5.5-.3.9-.6 1.1-.9"/><path class="e-beak" d="M10.3 9.5 23 7.2 11.2 12.1Z"/><path class="e-beak" d="M11.1 13.1 21.4 17.6 10.6 14.8Z"/><circle class="e-dot" cx="6.9" cy="9.7" r="1.1"/></svg>`;   // Chirp: a songbird's head and neck in profile, its long beak wide open
+const commentIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>`;
+const dmIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.2 13.8"/><path d="M21 3 14.6 21l-4.4-7.2L3 9.4Z"/></svg>`;
 const leafIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 18.5C4.8 10.4 10 5 19.5 4.5c.4 9.4-5.3 14.6-14 14Z"/><path d="M5.5 18.5 14 10"/></svg>`;   // a leaf: the tree, everywhere
 async function viewStream(){
   if (!requireAuth("review")) return;
@@ -657,7 +663,7 @@ function mountJournal(box, opt){
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
-    const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${meId && login.toLowerCase() !== String(profile?.inat_login || "").toLowerCase() ? `<a class="e-dm" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}" title="Send ${esc(name)} a message about this sighting">Message</a>` : ""}</div>`;
+    const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${meId && login.toLowerCase() !== String(profile?.inat_login || "").toLowerCase() ? `<a class="e-dm" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}" title="Message ${esc(name)} about this sighting" aria-label="Message ${esc(name)} about this sighting">${dmIcon}</a>` : ""}</div>`;
     const photo = ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
     const own = !!profile?.inat_login && login.toLowerCase() === profile.inat_login.toLowerCase();   // no chirping your own sightings
     return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}"${own ? ` data-own="1"` : ""}>${side ? "" : head}
@@ -668,8 +674,9 @@ function mountJournal(box, opt){
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(where(o.place_guess))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
-          <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
-            ${t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : ""}<a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
+          <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}${meId ? `<button class="act c-tog" type="button" aria-pressed="false" title="Comment">${commentIcon}<span>Comment</span></button>` : ""}
+            ${t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : ""}</div>
+          <div class="post-meta"><span class="eye-n"></span><button class="c-count" type="button" hidden></button><a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
         </div>${side ? photo : ""}
@@ -700,11 +707,18 @@ function mountJournal(box, opt){
     return `<li data-c="${esc(c.id)}" data-who="${esc(who === "You" ? "" : who)}"${c.parent_id ? "" : ` class="c-top"`}><b>${esc(who)}</b> <span>${esc(c.body)}</span>${meId ? ` <button class="c-rep" type="button">Reply</button>` : ""}${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}${c.parent_id ? "" : `<ol class="c-replies"></ol>`}</li>`; };
   const placeComment = (list, c) => { const par = c.parent_id && list.querySelector(`li.c-top[data-c="${c.parent_id}"] > .c-replies`);
     (par || list).insertAdjacentHTML("beforeend", commentLi(par ? c : {...c, parent_id: null})); };
+  // comments are folded like Instagram: the newest one shows, and "View all N comments" (or Comment) opens the rest and the reply box
+  const paintCount = el => { if (!el) return; const n = el.querySelectorAll(".c-list li[data-c]").length, b = el.querySelector(".c-count"), open = el.querySelector(".e-comments").classList.contains("open");
+    if (b) { b.hidden = !n || (n === 1 && !open); b.textContent = open ? "Hide comments" : `View all ${n} comments`; } };
+  const toggleComments = (el, on) => { const c = el.querySelector(".e-comments"); on = on == null ? !c.classList.contains("open") : on; c.classList.toggle("open", on);
+    const tg = el.querySelector(".c-tog"); if (tg) tg.setAttribute("aria-pressed", on); paintCount(el);
+    if (on) { const i = c.querySelector(":scope > .c-form .c-in"); if (i) i.focus({preventScroll: true}); } resnap(); };
   const loadComments = async ids => { if (!ids.length) return;
     const { data: C } = await sb.from("comments").select("*").in("obs_id", ids).order("created_at");
     const need = [...new Set((C || []).map(c => c.owner))].filter(id => !people.has(id));
     if (need.length) { const { data: P } = await sb.from("profiles").select("id, display_name, inat_login").in("id", need); (P || []).forEach(p => people.set(p.id, p.display_name || p.inat_login || "Someone")); }
     (C || []).forEach(c => { const el = posts.querySelector(`[data-obs="${c.obs_id}"] .c-list`); if (el) placeComment(el, c); });
+    ids.forEach(id => paintCount(posts.querySelector(`[data-obs="${id}"]`)));
     resnap(); };
   // Good eyes: who gave one to each post (table good_eyes: owner, obs_id)
   const eyes = new Map();   // obs id -> Set of user ids
@@ -750,6 +764,7 @@ function mountJournal(box, opt){
   box.innerHTML = `<div class="j-posts"></div><div class="empty s-end"${opt.sheets ? ` style="--tear:${tear()}"` : ""}>Loading…</div>`;
   const posts = box.querySelector(".j-posts"), endEl = box.querySelector(".s-end");
   posts.addEventListener("click", async e => { const t = e.target, el = t.closest(".post"); if (!el) return;
+    if (t.closest(".c-tog") || t.closest(".c-count")) return toggleComments(el);
     if (t.closest(".eye")) return toggleEye(el);
     if (t.closest(".d-edit")) return editDesc(el);
     if (t.closest(".d-cancel")) { paintDesc(el); return resnap(); }
@@ -760,7 +775,7 @@ function mountJournal(box, opt){
       const name = li.dataset.who; top.querySelector(".c-replies").insertAdjacentHTML("beforeend", `<li class="c-rf"><form class="c-form" data-parent="${esc(top.dataset.c)}">
         <input class="c-in" maxlength="500" placeholder="Write a reply…" aria-label="Write a reply" autocomplete="off" value="${name ? "@" + esc(name) + " " : ""}"><button class="c-go" type="submit">Reply</button></form></li>`);
       const inp = top.querySelector(".c-rf .c-in"); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); resnap(); return; }
-    const d = t.closest(".c-del"); if (d) { const li = d.closest("li"); const { error } = await sb.from("comments").delete().eq("id", li.dataset.c); if (error) return toast(error.message); li.remove(); resnap(); } });
+    const d = t.closest(".c-del"); if (d) { const li = d.closest("li"); const { error } = await sb.from("comments").delete().eq("id", li.dataset.c); if (error) return toast(error.message); li.remove(); paintCount(el); resnap(); } });
   posts.addEventListener("input", e => { if (e.target.closest(".d-in")) resnap(); });
   posts.addEventListener("load", e => { if (e.target.tagName === "IMG") resnap(); }, true);   // a photo without known dimensions changes height when it arrives
   posts.addEventListener("submit", async e => { const f = e.target.closest(".c-form"); if (!f) return; e.preventDefault();
@@ -771,7 +786,7 @@ function mountJournal(box, opt){
     inp.disabled = false; if (error) return toast(error.message);
     const list = f.closest(".post").querySelector(".c-list");
     if (parent) { f.closest(".c-rf").remove(); placeComment(list, {...data, parent_id: data.parent_id || parent}); } else { inp.value = ""; placeComment(list, data); }
-    resnap(); });
+    paintCount(list.closest(".post")); resnap(); });
   posts.addEventListener("keydown", e => { if (e.key === "Escape" && e.target.closest(".c-rf")) { e.target.closest(".c-rf").remove(); resnap(); } });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
   // New Leaf: a sighting that was the first time its poster found that species (their earliest verifiable sighting of it) gets a stamp,
@@ -2597,22 +2612,28 @@ function openLeaf(s, from, p, color, login, research, anc){
 
 // Grow Your Tree (your own tree page): common species near your latest sighting that you haven't found yet, and where each one would
 // grow on your tree (a new leaf, or new branches). A nudge to go find something new, kept off the tree itself.
-async function growCard(u, species, nodes){
+async function growCard(u, species, details){
   const box = $("#t-grow"); if (!box) return;
   try {
     const last = ((await inat("/observations", {user_id: u.id, per_page: 5, order_by: "observed_on", order: "desc", verifiable: "true"})).results || []).find(o => o.location);
     if (!last) return; const [lat, lng] = String(last.location).split(",").map(Number); if (!isFinite(lat) || !isFinite(lng)) return;
-    const d = await inat("/observations/species_counts", {unobserved_by_user_id: u.id, lat, lng, radius: 15, verifiable: "true", per_page: 40});
-    const have = new Set(); species.forEach(s => (s.anc || []).forEach(id => have.add(id)));
-    const opts = (d.results || []).filter(r => r.taxon && r.taxon.rank === "species").map(r => { const t = r.taxon, anc = (t.ancestor_ids || []).filter(id => id !== t.id);
-      let on = null; for (let i = anc.length - 1; i >= 0; i--) { const nd = nodes.get(String(anc[i])); if (nd) { on = nd.node; break; } }
-      return {t, n: r.count, newB: anc.filter(id => !have.has(id)).length, on}; });
-    if (!opts.length || !document.body.contains(box)) return;
-    const pick = opts.slice(0, 5); opts.filter(x => x.newB && !pick.includes(x)).sort((a, b) => b.newB - a.newB || b.n - a.n).slice(0, 3).forEach(x => pick.push(x));
-    box.innerHTML = `<div class="grow-h"><h2>Grow Your Tree</h2><p class="muted">Seen near your latest sighting, but not by you yet. Find one and your tree grows a new leaf; some would grow whole new branches.</p></div>
-      <div class="grow-list">${pick.map(x => { const nm = cap(x.t.preferred_common_name || x.t.name), ph = x.t.default_photo && (x.t.default_photo.medium_url || x.t.default_photo.square_url), on = x.on ? cap(x.on.common || x.on.name) : "";
+    const d = await inat("/observations/species_counts", {unobserved_by_user_id: u.id, lat, lng, radius: 15, verifiable: "true", per_page: 30});
+    const cands = (d.results || []).filter(r => r.taxon && r.taxon.rank === "species"); if (!cands.length) return;
+    const genus = n => String(n || "").split(" ")[0], have = new Set();
+    species.forEach(s => { ((details[s.id] || {}).anc || []).forEach(a => have.add(a.id)); have.add("g:" + genus(s.sci)); });
+    const cd = await taxonDetails(cands.map(r => r.taxon.id));
+    const opts = cands.map(r => { const t = r.taxon, anc = (cd[t.id] || {}).anc || [], g = genus(t.name);
+      const miss = anc.filter(a => !have.has(a.id)).map(a => ({rank: a.rank, name: cap(a.common || a.name)}));
+      if (!have.has("g:" + g)) miss.push({rank: "genus", name: g});
+      const on = anc.slice().reverse().find(a => have.has(a.id));
+      return {t, n: r.count, miss, on: on ? cap(on.common || on.name) : ""}; });
+    const pick = opts.slice(0, 5); opts.filter(x => x.miss.length > 1 && !pick.includes(x)).sort((a, b) => b.miss.length - a.miss.length || b.n - a.n).slice(0, 3).forEach(x => pick.push(x));
+    if (!document.body.contains(box)) return;
+    box.innerHTML = `<div class="grow-h"><h2>Grow Your Tree</h2><p class="muted">Seen near your latest sighting, but not by you yet. Each one would grow a new leaf; some would grow a whole new branch.</p></div>
+      <div class="grow-list">${pick.map(x => { const nm = cap(x.t.preferred_common_name || x.t.name), ph = x.t.default_photo && (x.t.default_photo.medium_url || x.t.default_photo.square_url), top = x.miss.find(m => m.rank !== "genus") || null;
+        const lbl = top ? `New ${top.rank}: ${esc(top.name)}` : x.miss.length ? `New genus on ${esc(x.on || "your tree")}` : `+1 leaf on ${esc(x.on || "your tree")}`;
         return `<a class="grow-i" href="https://www.inaturalist.org/taxa/${x.t.id}" target="_blank" rel="noopener" title="About ${esc(nm)} on iNaturalist">${ph ? `<img alt="" loading="lazy" src="${esc(ph)}">` : `<span class="ph"></span>`}
-          <span class="grow-t"><b>${esc(nm)}</b><i>${esc(x.t.name)}</i><small class="gl">${x.newB ? `+${x.newB} new branch${x.newB > 1 ? "es" : ""}${on ? ` off ${esc(on)}` : ""}` : `+1 leaf${on ? ` on ${esc(on)}` : ""}`}</small><small>${x.n.toLocaleString()} sighting${x.n === 1 ? "" : "s"} nearby</small></span></a>`; }).join("")}</div>`;
+          <span class="grow-t"><b>${esc(nm)}</b><i>${esc(x.t.name)}</i><small class="gl${top ? " big" : ""}">${lbl}</small><small>${x.n.toLocaleString()} sighting${x.n === 1 ? "" : "s"} nearby</small></span></a>`; }).join("")}</div>`;
     box.hidden = false;
   } catch(e) {}
 }
@@ -2732,7 +2753,7 @@ async function viewTree(login, params){
   // ?leaf=ID (from a post or a journal entry): open that species' leaf card
   function showLeaf(){ const id = +params.get("leaf"); if (!id || showLeaf.done) return; const s = data.species.find(x => x.id === id); if (!s) return; showLeaf.done = 1;
     setTimeout(() => openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc), 350); }
-  if (mine) { showLeaf(); if (data.species.length) growCard(u, data.species, nodes); }
+  if (mine) { showLeaf(); if (data.species.length) growCard(u, data.species, details); }
   if (newOnes.length && viz && viewMode === "tree") toast(newOnes.length === 1 ? `A new leaf: ${cap(newOnes[0].common || newOnes[0].sci)}` : `${newOnes.length} new leaves since you last looked`);
   if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
   $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
