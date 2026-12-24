@@ -762,3 +762,8 @@ nav a.acct{position:relative;overflow:visible}
 /* private profile you don't follow: the cover photos are blurred, like the tree preview */
 .jb-cover.locked .cover{filter:blur(9px) saturate(.75);pointer-events:none;user-select:none}
 .jb-cover.locked .cv-tile figcaption{visibility:hidden}
+/* Messages: a speech-bubble button beside the bell in the top bar */
+nav a.dmnav{position:relative;width:34px;height:34px;padding:0;border-radius:50%;display:grid;place-items:center;color:var(--ink);margin-left:4px}
+nav a.dmnav:hover,nav a.dmnav.on{background:var(--forest-soft);color:var(--forest)}
+nav a.dmnav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+nav a.dmnav + .bell{margin-left:0}

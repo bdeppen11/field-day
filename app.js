@@ -56,8 +56,9 @@ function renderNav(){
   const at = (...pre) => pre.some(x => r === x || r.startsWith(x + "/") || r.startsWith(x + "?"));
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on))).join("")
+    + (session ? `<a href="#/dm" class="dmnav${at("#/dm") ? " on" : ""}" aria-label="Messages" title="Messages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/><path d="M8 9.5h8M8 12.5h5"/></svg><span class="dm-n bell-n" hidden></span></a>` : "")
     + (session ? `<button type="button" class="bell" id="bell" aria-label="Notifications" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4Z"/><path d="M10 20.3a2.1 2.1 0 0 0 4 0"/></svg><span class="bell-n" hidden></span></button>` : "")
-    + (session ? `<a href="#/me" class="acct${at("#/me", "#/dm") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}<span class="dm-n acct-n" hidden></span></a>`
+    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
   paintBell(); paintDM();
 }
@@ -318,7 +319,7 @@ async function viewMe(params){
         ${profile?.inat_login ? `<div class="priv-row"><div class="seg" role="radiogroup" aria-label="Who can explore your tree">
           <button type="button" role="radio" data-p="0" aria-checked="${!profile?.private}">Public</button><button type="button" role="radio" data-p="1" aria-checked="${!!profile?.private}">Private</button></div>
           <span class="hint" id="p-privhint">${profile?.private ? "Only people who follow you can explore your tree. Everyone else sees it blurred." : "Anyone can explore your tree and list."}</span></div>` : ""}
-        <div class="row-wrap"><button class="btn small primary" type="button" id="p-edit">Edit</button><a class="btn small" href="#/dm" id="p-dm">Messages <span class="dm-n" hidden></span></a></div></div>`;
+        <div class="row-wrap"><button class="btn small primary" type="button" id="p-edit">Edit</button></div></div>`;
     $("#p-edit").onclick = () => editMode(true); paintDM(); loadDMCount();
     // public / private, saved as soon as you pick one
     $("#p-view").querySelectorAll(".seg [data-p]").forEach(b => b.onclick = async () => { const priv = b.dataset.p === "1"; if (!!profile?.private === priv) return;
@@ -2756,7 +2757,8 @@ async function saveTreeCard(svgEl, u, count, counts, species, mine){
 
 // ---------- Messages (DMs) ----------
 // Table messages (sender, recipient → profiles, body, obs_id = the sighting it's about, read_at). Only the two people in a conversation
-// can read it. Anyone on kwero can message anyone else on kwero, from their profile or from one of their posts. Checked every 6 s while open.
+// can read it. Anyone on kwero can message anyone else on kwero, from their profile or from one of their posts. The inbox is the speech-bubble
+// button beside the bell in the top bar (red number = unread). Checked every 6 s while open.
 let dmUnread = 0;
 function dmMissing(e){ return !!e && /messages|schema cache|relation/i.test(e.message || ""); }
 async function loadDMCount(){ if (!session || !sb) return 0;
@@ -2769,7 +2771,7 @@ async function needObs(ids){ const need = [...new Set(ids.map(Number))].filter(i
       ph: o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : null})); } catch(e) {} }
 async function viewInbox(){
   if (!requireAuth("dm")) return;
-  view.innerHTML = `<section class="lhead">${backLink("#/me", "Your Profile")}<h1>Messages</h1></section>
+  view.innerHTML = `<section class="lhead"><h1>Messages</h1></section>
     <section class="card" style="gap:8px"><form id="dm-new" class="f-add"><label for="dm-to">New message<input id="dm-to" placeholder="Their iNaturalist username" autocomplete="off" autocapitalize="off"></label><button class="btn primary" type="submit">Message</button></form></section>
     <section class="list dm-list" id="dm-list"><div class="empty">Loading…</div></section>`;
   $("#dm-new").onsubmit = e => { e.preventDefault(); const l = $("#dm-to").value.trim().replace(/^@/, ""); if (l) location.hash = "#/dm/" + encodeURIComponent(l); };
