@@ -877,3 +877,14 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
 .inat-go{margin-top:6px;align-self:flex-start}
 #l-upd{align-self:center}
 .home-three .feature h3{color:var(--forest)}
+
+/* Dec 26: the journal cover is a collage (favorite animal, you, favorite plant overlap and tilt; no labels). Labels show only while editing. */
+.jb-cover:not(.edit) .cover{display:flex;justify-content:center;align-items:center;gap:0;padding:16px 0 10px}
+.jb-cover:not(.edit) .cv-tile{flex:0 1 33%;max-width:230px;padding:6px;border-radius:3px;margin:0 -3.5%;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.jb-cover:not(.edit) .cv-tile img{aspect-ratio:4/5}
+.jb-cover:not(.edit) .cv-tile figcaption,.jb-cover:not(.edit) .cv-tile .tape{display:none}
+.jb-cover:not(.edit) .cv-tile:first-child{transform:rotate(-8deg) translateY(10px);z-index:1}
+.jb-cover:not(.edit) .cv-tile:last-child{transform:rotate(7deg) translateY(14px);z-index:1}
+.jb-cover:not(.edit) .cv-me{flex-basis:37%;max-width:260px;transform:rotate(1.5deg) translateY(-4px)!important;z-index:2}
+.jb-cover:not(.edit) .cv-me .tape{display:block}
+@media (max-width:560px){.jb-cover:not(.edit) .cv-tile{padding:3px}}
