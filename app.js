@@ -895,6 +895,7 @@ function mountJournal(box, opt){
     // one ruled page (profile), or one per torn sheet (Feed): line the writing up with each page's own rules
     (opt.sheets ? [...posts.querySelectorAll(".sheet")].map(sh => [sh, sh.querySelector(".sheet-posts")]) : [[box, posts]]).forEach(([pg, inner]) => snapPage(pg, inner)); };
   const snapPage = (pg, inner) => {
+    const G = parseFloat(getComputedStyle(pg).getPropertyValue("--g")) || 36;   // the ruled line height (tighter on phones)
     const head = inner.querySelector(".e-head");
     if (head) { const p = document.createElement("span"); p.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; head.appendChild(p);
       const base = p.getBoundingClientRect().top - head.getBoundingClientRect().top; p.remove();
@@ -3154,5 +3155,7 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
 { const offBar = () => { const b = document.getElementById("offline"); if (navigator.onLine) { if (b) b.remove(); return; }
     if (!b) document.body.insertAdjacentHTML("afterbegin", `<div id="offline" class="offline" role="status">You're offline. kwero will catch up when you're back online.</div>`); };
   addEventListener("online", offBar); addEventListener("offline", offBar); offBar(); }
+// phones: a post's description shows two lines; tap it to read the rest (and tap again to fold it)
+document.addEventListener("click", e => { const d = e.target.closest(".e-split .d-text"); if (!d) return; d.classList.toggle("open"); window.dispatchEvent(new Event("resize")); });
 window.__fieldDay = { score, rarityPoints, obsParams };
 })();

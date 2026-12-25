@@ -903,3 +903,45 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
   .e-split .e-name{font-size:17px}
   .e-split .e-who .e-at{display:none}
 }
+
+/* Dec 26 (Brendan): a whole post fits on a phone screen. Tighter ruled lines (32px), species + scientific name on one line,
+   When · Where on one line, description cut to two lines (tap to read it all), square photo. */
+@media (max-width:560px){
+  .feed-col.journal{--g:32px}
+  .feed-col.journal,.journal.sheets .sheet{background-image:repeating-linear-gradient(to bottom,transparent 0 31px,var(--rule) 31px 32px)}
+  .feed-col.journal:not(.sheets),.journal.sheets .sheet{padding-top:24px;padding-bottom:24px}
+  .journal.sheets .sheet-wrap + .sheet-wrap{margin-top:18px}
+  .e-row,.e-head,.e-facts dt,.e-facts dd,.c-list li,.d-text{font-size:26px}
+}
+@container (max-width:559px){
+  .e-split .e-body{flex-flow:row wrap;align-items:baseline}
+  .e-split .e-body > *,.e-split .e-side > *{flex:1 1 100%;min-width:0}
+  .e-split .e-sp-row{flex:0 1 auto;max-width:100%;margin-right:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .e-split .e-sp{font-size:28px}
+  .e-split .e-sci{flex:1 1 0;min-width:28%;height:var(--g);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .e-split .e-sci i{font-size:14px}
+  .e-split .e-facts{display:flex;align-items:baseline;gap:0;height:var(--g);overflow:hidden;white-space:nowrap}
+  .e-split .e-facts dt{display:none}
+  .e-split .e-facts dd{flex:0 1 auto;min-width:0}
+  .e-split .e-facts dd + dt + dd{flex:1 1 0}
+  .e-split .e-facts dd + dt + dd::before{content:"·";margin:0 7px;font:500 14px/1 var(--body);color:var(--muted)}
+  .e-split .e-facts dd span{font-size:14px}
+  .e-split .d-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+  .e-split .d-text.open{display:block;-webkit-line-clamp:unset;overflow:visible}
+  .e-split .e-photo{padding:6px 6px 14px;margin-top:4px}
+  .e-split .e-photo img{aspect-ratio:1/1!important;max-height:none;object-fit:cover}
+}
+
+/* Research grade: a red rubber stamp (true stamp-pad red, inky and a little worn), not the brand rust */
+.e-stamp{right:8px;bottom:6px;transform:rotate(-7deg);background:rgba(255,246,242,.78);color:#c8102e;border:3px solid #c8102e;border-radius:4px;padding:5px 11px 4px;
+  box-shadow:inset 0 0 0 2px rgba(255,246,242,.78),inset 0 0 0 3.5px #c8102e;font:900 12.5px/1 var(--body);letter-spacing:.16em;text-transform:uppercase;
+  -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.5 1.95'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='60'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.5 1.95'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* New Leaf: a round green seal (leaf on top, words underneath, dashed inner ring) */
+.e-leaf{left:8px;bottom:6px;white-space:nowrap;flex-direction:column;justify-content:center;gap:1px;width:62px;height:62px;padding:0;border-radius:50%;transform:rotate(-10deg);
+  background:rgba(242,250,238,.88);color:#2e7d32;border:2.5px solid #2e7d32;box-shadow:none;outline:1.5px dashed rgba(46,125,50,.8);outline-offset:-7px;
+  font:800 8.5px/1 var(--body);letter-spacing:.1em;text-align:center}
+.e-leaf svg{width:20px;height:20px;fill:rgba(46,125,50,.25)}
+.e-leaf:hover{background:#2e7d32;color:#f2faee}
+@media (max-width:560px){.e-leaf{width:58px;height:58px;font-size:7px;letter-spacing:.05em;outline-offset:-6px}.e-leaf svg{width:17px;height:17px}.e-stamp{font-size:11px;padding:4px 9px 3px}}
+@container (max-width:559px){.e-split .e-photo .tape{top:-6px;width:40px;height:14px}}
