@@ -355,7 +355,7 @@ async function viewMe(params){
               <button type="button" id="p-rm"${photo ? "" : " hidden"}>Remove Photo</button></div></div>
           <div class="me-fields">
             <div class="two">
-              <label for="p-name">Display name<input id="p-name" maxlength="40" required value="${esc(profile?.display_name)}"></label>
+              <label for="p-name">Your name <span class="hint">Shows on your posts and profile instead of your username</span><input id="p-name" maxlength="40" required placeholder="e.g. Sam Rivera" value="${esc(profile?.display_name)}"></label>
               <label for="p-inat">iNaturalist username <span class="hint">From your iNaturalist profile link</span><input id="p-inat" autocomplete="off" value="${esc(profile?.inat_login || "")}" placeholder="e.g. birdnerd22"><button type="button" class="btn small inat-go" id="p-inat-go" hidden>Connect with iNaturalist</button></label>
             </div>
             <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
@@ -807,7 +807,9 @@ function mountJournal(box, opt){
   const byObs = new Map();   // obs id -> {o, mine, inatDesc, note}
   // the photo on the left and its details beside it (like the leaf card), with the poster's own description and the comments
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
-    const name = (who && who.name) || o.user?.name || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
+    // the person's name, not their username: their kwero display name, else the name on their iNaturalist profile, else the username
+    const kn = who && who.name && who.name.toLowerCase() !== login.toLowerCase() ? who.name : "";
+    const name = kn || (o.user?.name || "").trim() || (who && who.name) || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
     const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name);
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
@@ -902,7 +904,7 @@ function mountJournal(box, opt){
     inner.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body"), desc = el.querySelector(".e-desc");
       if (desc) { desc.style.paddingBottom = "0px"; desc.style.paddingBottom = up(desc.getBoundingClientRect().bottom - o0) + "px"; }
       if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
-        if (side && side.getBoundingClientRect().top > r.top + 20) {   // stacked (phone): the details start under the photo, so land them on a line
+        if (side && (getComputedStyle(side).display === "contents" || side.getBoundingClientRect().top > r.top + 20)) {   // stacked (phone): what follows the photo starts on a line
           const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
           f.style.marginBottom = up(b) + "px"; } }
       if (body) { body.style.paddingBottom = "0px"; body.style.paddingBottom = up(body.getBoundingClientRect().bottom - o0) + "px"; }   // padding, not margin (a margin would leak out of the entry)

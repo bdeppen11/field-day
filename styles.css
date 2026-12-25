@@ -888,3 +888,18 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
 .jb-cover:not(.edit) .cv-me{flex-basis:37%;max-width:260px;transform:rotate(1.5deg) translateY(-4px)!important;z-index:2}
 .jb-cover:not(.edit) .cv-me .tape{display:block}
 @media (max-width:560px){.jb-cover:not(.edit) .cv-tile{padding:3px}}
+
+/* Dec 26 (Brendan): posts on phones. Smaller byline (photo + name on one line), then species, when/where, description,
+   then the photo, then Chirp / Comment / leaf, who chirped, and comments, all below the photo. */
+@container (max-width:559px){
+  .e-split .e-body{display:flex;flex-direction:column}
+  .e-split .e-side{display:contents}
+  .e-split .e-photo{order:5;margin-top:4px}
+  .e-split .post-act{order:6}
+  .e-split .post-meta{order:7}
+  .e-split .e-comments{order:8}
+  .e-split .e-who{height:var(--g);display:inline-flex;align-items:center;gap:10px}
+  .e-split .e-who .avatar{width:32px;height:32px;font-size:15px}
+  .e-split .e-name{font-size:17px}
+  .e-split .e-who .e-at{display:none}
+}
