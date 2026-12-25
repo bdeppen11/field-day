@@ -473,11 +473,17 @@ async function viewMe(params){
     if (login) {
       $("#p-status").textContent = "Checking iNaturalist…";
       try { const u = await findInatUser(login); if (!u) { err.textContent = `No iNaturalist user named "${login}".`; err.hidden = false; $("#p-status").textContent=""; return; } canonical = u.login; }
-      catch(x){ err.textContent = "Couldn't reach iNaturalist. Try again in a moment."; err.hidden = false; return; }
+      catch(x){ err.textContent = "Couldn't reach iNaturalist. Try again in a moment."; err.hidden = false; $("#p-status").textContent = ""; return; }
+    }
+    // one iNaturalist username per kwero account (the database enforces it too once unique_inat.sql is run)
+    const taken = async () => `@${canonical} is already linked to another kwero account. If it's yours, sign in to that account instead.` + (await inatApp() ? " Or use Connect with iNaturalist to prove it's yours." : "");
+    if (canonical && canonical.toLowerCase() !== String(profile?.inat_login || "").toLowerCase()) {
+      const { data: dup } = await sb.from("profiles").select("id").ilike("inat_login", likeEsc(canonical)).neq("id", session.user.id).limit(1);
+      if (dup && dup.length) { err.textContent = await taken(); err.hidden = false; $("#p-status").textContent = ""; return; }
     }
     let { error } = await sb.from("profiles").update({display_name:name, inat_login:canonical, bio: bio || null}).eq("id", session.user.id);
     if (error && /bio/.test(error.message)) ({ error } = await sb.from("profiles").update({display_name:name, inat_login:canonical}).eq("id", session.user.id));   // (before profile_extras.sql has been run)
-    if (error) { err.textContent = error.message; err.hidden = false; return; }
+    if (error) { err.textContent = /inat_login_unique|duplicate key/i.test(error.message) ? await taken() : error.message; err.hidden = false; $("#p-status").textContent = ""; return; }
     await loadProfile(); renderNav(); $("#p-status").textContent = "Saved."; if (!next) editMode(false);
     if (next) location.hash = "#/" + next;
   };
