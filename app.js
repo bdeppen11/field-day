@@ -6,10 +6,10 @@ const configured = CFG.supabaseUrl && !CFG.supabaseUrl.startsWith("PASTE");
 const sb = configured ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey) : null;
 
 const FORMATS = {
-  race:   {label:"Season race",    unit:"species",  blurb:"Most species in the date range."},
+  race:   {label:"Season Race",    unit:"species",  blurb:"Most species in the date range."},
   bigday: {label:"Big Day",        unit:"species",  blurb:"Most species on a single date."},
-  rarity: {label:"Rarity points",  unit:"points",   blurb:"Rarer species are worth more points."},
-  unique: {label:"Only-you finds", unit:"only-you", blurb:"Species nobody else in the league found."}
+  rarity: {label:"Rarity Points",  unit:"points",   blurb:"Rarer species are worth more points."},
+  unique: {label:"Only-You Finds", unit:"only-you", blurb:"Species nobody else in the league found."}
 };
 const PRESETS = [
   {id:3,name:"Birds"},{id:47126,name:"Plants"},{id:47170,name:"Fungi"},{id:47158,name:"Insects"},
@@ -80,6 +80,12 @@ async function inat(path, params){
   cache.set(url, {t:Date.now(), v});
   return v;
 }
+// run fn over items, at most n at a time, keeping their order
+async function pool(items, n, fn){
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({length: Math.min(n, items.length)}, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); } }));
+  return out;
+}
 async function findInatUser(login){
   const u = await inat("/users/autocomplete", {q:login, per_page:10});
   return (u.results||[]).find(x => (x.login||"").toLowerCase() === login.toLowerCase()) || null;
@@ -125,6 +131,42 @@ function score(fmt, players){
   return players.slice().sort((a,b)=>(!!a.error-!!b.error)||(b.score-a.score)||(b.species.length-a.species.length)||a.name.localeCompare(b.name));
 }
 
+// ---------- Connect with iNaturalist (verified link) ----------
+// Switched off until Brendan sets INAT_APP_ID in Vercel (api/inat.js reports it) and runs inat_verify.sql.
+// Flow: iNaturalist sign-in page (PKCE, no secret in the browser) → /auth/inaturalist → api/inat.js swaps the code for a token →
+// the database itself asks iNaturalist whose token it is (verify_inat) and marks the profile verified.
+const verifiedMark = `<span class="verified" title="Confirmed by signing in to iNaturalist">✓ Verified</span>`;
+let inatAppP = null;
+const inatApp = () => inatAppP || (inatAppP = fetch("/api/inat").then(r => r.ok ? r.json() : {}).then(d => d.app_id || null).catch(() => null));
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function startInat(next){
+  const id = await inatApp(); if (!id) return toast("Connecting with iNaturalist isn't switched on yet");
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48))), state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem("kw:inat", JSON.stringify({verifier, state, next}));
+  location.href = "https://www.inaturalist.org/oauth/authorize?" + new URLSearchParams({client_id: id, redirect_uri: location.origin + "/auth/inaturalist",
+    response_type: "code", scope: "login", code_challenge: challenge, code_challenge_method: "S256", state});
+}
+async function finishInat(q){
+  let saved = null; try { saved = JSON.parse(sessionStorage.getItem("kw:inat") || "null"); } catch(e) {}
+  sessionStorage.removeItem("kw:inat");
+  const go = h => { location.hash = "#/" + (h || "me"); };
+  if (q.get("error")) { toast("iNaturalist sign-in was cancelled"); return go(saved?.next); }
+  if (!saved || q.get("state") !== saved.state || !q.get("code")) { toast("That iNaturalist sign-in didn't match. Try again from Your Profile."); return go("me"); }
+  if (!session) { toast("Sign in to kwero first, then connect iNaturalist"); return go("login?next=me"); }
+  toast("Checking with iNaturalist…");
+  try {
+    const r = await fetch("/api/inat", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({code: q.get("code"), verifier: saved.verifier, redirect_uri: location.origin + "/auth/inaturalist"})});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.access_token) throw new Error(d.error || "iNaturalist didn't accept the sign-in");
+    const { data, error } = await sb.rpc("verify_inat", {p_token: d.access_token});
+    if (error) throw new Error(/verify_inat/.test(error.message) ? "Verification isn't switched on yet (run inat_verify.sql in Supabase)." : error.message);
+    await loadProfile(); renderNav(); toast("Connected: @" + (data?.login || profile?.inat_login) + " on iNaturalist ✓");
+  } catch(e) { toast(errMsg(e)); }
+  go(saved.next);
+}
+
 // ---------- Views ----------
 // "← Label" link at the top of a page. hist: go back to the page you came from (if you came from inside kwero), else to href
 const backLink = (href, label, hist) => `<a class="eyebrow back" href="${href}"${hist ? " data-back" : ""}>← ${label}</a>`;
@@ -137,8 +179,13 @@ function viewHome(){
   <section class="hero">
     <div class="eyebrow">Friendly competition, outdoors</div>
     <h1>Make Nature a Game With Your Friends.</h1>
-    <p>kwero (from Latin <i>quaero</i>, “I seek”) turns your iNaturalist sightings into leagues. Pick what counts (all birds, just warblers, fish, mushrooms, anything) and a date range, invite your group chat, and watch the leaderboard update as everyone gets outside.</p>
-    <div class="row-wrap"><a class="btn primary" href="${session ? "#/new" : "#/login?next=new"}">Start a League</a><a class="btn" href="#/explore">Public Leagues</a></div>
+    <p>kwero (from Latin <i>quaero</i>, “I seek”) is a game for anyone who likes noticing nature. Start a league with friends, watch the standings change as everyone finds new species, grow a tree of everything you've seen, and share your best finds.</p>
+    <div class="row-wrap">${session ? `<a class="btn primary" href="#/new">Start a League</a>` : `<a class="btn primary" href="#/login?mode=signup&next=me">Create a Free Account</a>`}<a class="btn" href="#/explore">Public Leagues</a></div>
+  </section>
+  <section class="grid home-three">
+    <div class="feature"><h3>Leagues</h3><p>Pick what counts (all birds, just warblers, mushrooms, anything), a place and a date range. Invite your group chat and race.</p></div>
+    <div class="feature"><h3>Your Tree</h3><p>Every species you find becomes a leaf on one living tree of life, with your own photo on it.</p></div>
+    <div class="feature"><h3>Peer Review</h3><p>A feed of finds from people you follow. Chirp at a good one, comment, or send a message.</p></div>
   </section>
   <section class="card home-tree"><div class="eyebrow">Your tree of life</div><h2>Every New Species Grows a Leaf</h2>
     <p class="muted" style="margin:0;max-width:62ch">kwero draws everything you've found as one living tree. Each species is a leaf with your own photo on it, set where it belongs on the tree of life. Find a new family and a new branch grows, and every first find is stamped <b>New Leaf</b> in your journal.</p>
@@ -146,10 +193,10 @@ function viewHome(){
   <section class="card">
     <h2>How It Works</h2>
     <ol class="steps">
-      <li><b>Log sightings in iNaturalist</b> like you normally would: snap a photo, upload it.</li>
-      <li><b>Link your iNaturalist username</b> to your kwero account. No extra logging.</li>
+      <li><b>Make a free kwero account.</b> It's your home base: your profile, who you follow, your messages and your leagues.</li>
+      <li><b>Link iNaturalist.</b> For now, kwero reads your sightings from <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>, a free nature app where a community helps confirm what you found. Already on it? Your past sightings count right away. New to it? <a href="https://www.inaturalist.org/signup" target="_blank" rel="noopener">Joining</a> takes a minute, and then you snap a photo and upload it like normal.</li>
       <li><b>Create or join a league.</b> Public leagues are open to anyone; private ones join by invite link, with an optional password.</li>
-      <li><b>Compete.</b> Standings come straight from iNaturalist, so new finds show up within minutes.</li>
+      <li><b>Compete and share.</b> Standings update as new finds come in from iNaturalist, usually within minutes.</li>
     </ol>
   </section>
   <section class="grid">
@@ -165,7 +212,7 @@ function viewHome(){
 function viewLogin(params){
   const next = params.get("next") || "me";
   if (session) { location.hash = "#/" + next; return; }
-  let mode = "signin";
+  let mode = params.get("mode") === "signup" ? "signup" : "signin";
   const draw = () => {
     view.innerHTML = `<div class="card" style="max-width:440px;width:100%;margin:24px auto 0">
       <h2>${mode==="signin" ? "Sign In" : "Create Your Account"}</h2>
@@ -182,11 +229,11 @@ function viewLogin(params){
     $("#authForm").onsubmit = async e => {
       e.preventDefault();
       const email = $("#a-email").value.trim(), password = $("#a-pass").value, err = $("#a-err");
-      err.hidden = true;
+      err.hidden = true; err.className = "err";
       const fn = mode==="signin" ? sb.auth.signInWithPassword({email,password}) : sb.auth.signUp({email,password,options:{emailRedirectTo: location.origin + location.pathname + "#/me"}});
       const { data, error } = await fn;
       if (error) { err.textContent = error.message; err.hidden = false; return; }
-      if (mode==="signup" && !data.session) { err.textContent = "Check your email to confirm your account, then sign in."; err.hidden = false; return; }
+      if (mode==="signup" && !data.session) { err.className = "hint"; err.textContent = "Check your email to confirm your account, then sign in."; err.hidden = false; return; }
       session = data.session; await loadProfile();
       location.hash = (profile && profile.inat_login) ? "#/" + next : "#/me?next=" + encodeURIComponent(next);
     };
@@ -294,7 +341,7 @@ async function viewMe(params){
           <div class="me-fields">
             <div class="two">
               <label for="p-name">Display name<input id="p-name" maxlength="40" required value="${esc(profile?.display_name)}"></label>
-              <label for="p-inat">iNaturalist username <span class="hint">From your iNaturalist profile link</span><input id="p-inat" autocomplete="off" value="${esc(profile?.inat_login || "")}" placeholder="e.g. birdnerd22"></label>
+              <label for="p-inat">iNaturalist username <span class="hint">From your iNaturalist profile link</span><input id="p-inat" autocomplete="off" value="${esc(profile?.inat_login || "")}" placeholder="e.g. birdnerd22"><button type="button" class="btn small inat-go" id="p-inat-go" hidden>Connect with iNaturalist</button></label>
             </div>
             <label for="p-bio">Bio <span class="hint">A line or two about you: where you look, what you're after</span><textarea id="p-bio" maxlength="300" rows="3" placeholder="e.g. Warbler chaser in Cambridge, MA. Slowly learning mushrooms.">${esc(profile?.bio || "")}</textarea></label>
           </div>
@@ -318,7 +365,7 @@ async function viewMe(params){
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const paintCover = () => {};
   const drawView = () => { paintCover(false); $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
-      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
+      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist${profile.inat_verified ? verifiedMark : ""}</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
         ${profile?.inat_login ? `<a class="t-counts me-counts" href="#/me/following" id="p-counts">Followers · Following</a>` : ""}
         ${profile?.inat_login ? `<div class="priv-row"><div class="seg" role="radiogroup" aria-label="Who can explore your tree">
@@ -345,6 +392,7 @@ async function viewMe(params){
       await loadProfile(); done(profile?.cover || cv); toast("Cover updated"); })});
 
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
+  inatApp().then(id => { const b = $("#p-inat-go"); if (!b || !id) return; b.hidden = false; b.onclick = () => startInat(next || "me"); });
   // Your Tabs: drag a tab (or use its arrows) to reorder; saved to your profile (and this browser) and shown in the top bar right away
   { const list = $("#tp-list"); let order = tabOrder(), dragK = null;
     const save = async () => { store.set(TAB_KEY, order); if (profile) profile.tab_order = order.slice(); renderNav();
@@ -446,6 +494,8 @@ function whatCounts(L){
   const ex = (L.exclude_taxa||[]).length ? " (minus " + L.exclude_taxa.map(t=>t.name).join(", ") + ")" : "";
   return inc + ex;
 }
+// where a league counts: its patch circle, its iNaturalist place, or anywhere
+function whereText(L){ return L.patch?.radius_km != null ? `Within ${L.patch.radius_km} km patch` : L.place?.name || "Anywhere"; }
 function dateText(L){ return L.format==="bigday" ? fmtDate(L.d1) : `${fmtDate(L.d1)} – ${fmtDate(L.d2)}`; }
 // ---------- Leagues tab: your leagues, start one, browse public ones ----------
 // Join a League: public leagues to browse, or a private league by its name + password
@@ -1006,7 +1056,7 @@ async function viewTracking(){
 
 function leagueItem(L, km){
   return `<a class="item" href="#/l/${esc(L.code)}"><div><h3>${esc(L.name)}</h3>
-    <div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(dateText(L))} · ${L.research_grade ? "Research grade only" : "Any verifiable sighting"}</div></div>
+    <div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(whereText(L))} · ${esc(dateText(L))} · ${L.research_grade ? "Research grade only" : "Any verifiable sighting"}</div></div>
     <span class="row-wrap" style="flex:none">${!isActive(L) && km == null ? `<span class="chip ended">Ended</span>` : ""}<span class="chip${L.visibility==="public"?"":" gold"}">${km === 0 ? "You're in this area" : km != null ? (km < 10 ? km.toFixed(1) : Math.round(km)) + " km away" : L.visibility==="public"?"Public":"Private"}</span></span></a>`;
 }
 
@@ -1258,7 +1308,7 @@ async function viewLeague(code){
       <div class="row-wrap">
         ${isMember ? `<button class="btn primary" id="l-invite" type="button">Copy Invite Link</button>` : session
           ? `<button class="btn primary" id="l-join" type="button">Join League</button>` : `<a class="btn primary" href="#/login?next=${encodeURIComponent("l/"+L.code)}">Sign In to Join</a>`}
-        <button class="btn" id="l-refresh" type="button">Refresh</button>
+        <button class="btn" id="l-refresh" type="button">Refresh</button><span class="hint" id="l-upd" aria-live="polite"></span>
         ${isMember && !isOwner ? `<button class="btn danger" id="l-leave" type="button">Leave</button>` : ""}
         ${isOwner ? `<a class="btn" href="#/l/${esc(L.code)}/edit">Edit League</a><button class="btn danger" id="l-delete" type="button">Delete League</button>` : ""}
       </div>
@@ -1310,17 +1360,36 @@ async function viewLeague(code){
     const list = p.species.filter(s => filter==="all" || s.only).sort((a,b)=>(b.only-a.only)||(b.pts-a.pts)||a.common.localeCompare(b.common));
     $("#species").innerHTML = list.length ? list.map(s => `<a class="sp" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">
       ${s.photo?`<img src="${esc(s.photo)}" alt="" loading="lazy">`:`<div class="ph"></div>`}
-      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} obs`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
+      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} sighting${s.n === 1 ? "" : "s"}`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
       : `<div class="empty">${filter==="only" ? "Nothing only this player has yet." : "No species yet. Time to get outside."}</div>`;
   };
   $("#ledgerTabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; filter = b.dataset.f;
     $("#ledgerTabs").querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-pressed", t===b)); drawLedger(); };
+  // Standings: the last ones this device saw show at once, then fresh ones from iNaturalist replace them (players load 4 at a time).
+  const KEY = "kw:st:" + L.code, who = members.map(m => m.user_id).sort().join();
+  const upd = t => { const e = $("#l-upd"); if (e) e.textContent = t; };
+  const since = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"; };
   const load = async (force) => {
     if (force) cache.clear();
-    $("#board").innerHTML = members.map(m=>`<div class="prow"><div class="rank">·</div><div class="avatar"></div><div class="who"><div class="name">${esc(m.display_name||"Player")}</div><div class="sub">Loading sightings…</div></div><div></div></div>`).join("");
-    const players = [];
-    for (const m of members) players.push(await loadPlayer(L, m));
-    ranked = score(L.format, players); drawBoard(); drawLedger();
+    let old = null; try { old = JSON.parse(localStorage.getItem(KEY) || "null"); } catch(e) {}
+    if (old && (old.who !== who || !Array.isArray(old.p))) old = null;
+    if (old && !force) {
+      ranked = score(L.format, old.p); drawBoard(); drawLedger();
+      if (Date.now() - old.t < 120000) return upd("Updated " + since(old.t));
+      upd("Updated " + since(old.t) + " · checking for new sightings…");
+    } else {
+      upd(members.length ? "Loading sightings…" : "");
+      $("#board").innerHTML = members.map(m=>`<div class="prow"><div class="rank">·</div><div class="avatar"></div><div class="who"><div class="name">${esc(m.display_name||"Player")}</div><div class="sub">Loading sightings…</div></div><div></div></div>`).join("") || `<div class="empty">No members yet.</div>`;
+    }
+    const players = await pool(members, 4, m => loadPlayer(L, m));
+    if (old && players.length && players.every(p => p.error)) return upd("Couldn't reach iNaturalist. Showing standings from " + since(old.t) + ".");
+    ranked = score(L.format, players); drawBoard(); drawLedger(); upd("Updated just now");
+    try {
+      localStorage.setItem(KEY, JSON.stringify({t: Date.now(), who, p: players.map(p => ({key:p.key, login:p.login, name:p.name, icon:p.icon, error:p.error,
+        species: p.species.map(s => ({id:s.id, sci:s.sci, common:s.common, obs:s.obs, photo:s.photo, n:s.n}))}))}));
+      const ks = Object.keys(localStorage).filter(k => k.startsWith("kw:st:")).map(k => { try { return [k, JSON.parse(localStorage.getItem(k)).t || 0]; } catch(e) { return [k, 0]; } });
+      ks.sort((a, b) => b[1] - a[1]).slice(8).forEach(([k]) => localStorage.removeItem(k));   // keep the 8 most recent leagues
+    } catch(e) {}
   };
   $("#l-refresh").onclick = () => load(true);
   load(false);
@@ -2649,7 +2718,7 @@ function openLeaf(s, from, p, color, login, research, anc){
       <div class="lb-name">${esc(name)}</div><div class="lb-sci">${esc(s.sci)}</div>
       <ol class="lb-lin" aria-label="Line of descent">${lin.map(x => `<li><small>${esc(x.rank)}</small><span><b${x.italic ? ` class="it"` : ""}>${esc(x.name)}</b>${x.common && x.rank !== "Species" && x.common.toLowerCase() !== x.name.toLowerCase() ? `<i>${esc(cap(x.common))}</i>` : ""}</span></li>`).join("")}</ol>
       <dl class="lb-facts"><dt>Observed</dt><dd data-f="date">…</dd><dt>Status</dt><dd data-f="grade">…</dd><dt>Where</dt><dd data-f="place">…</dd>
-        <dt>Your sightings</dt><dd>${s.n} observation${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
+        <dt>Your sightings</dt><dd>${s.n} sighting${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
       <div class="lb-links"><a class="btn primary small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist</a>
         <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species</a><a class="btn small" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Journal Entry</a></div>
       ${p && p.by ? `<p class="lb-credit">Photo by ${esc(p.by)}</p>` : ""}
@@ -2762,7 +2831,7 @@ async function viewTree(login, params){
       <button class="tv-rg" type="button" id="t-rg" aria-pressed="${research}" title="${research ? "Showing research-grade sightings only. Tap to show all." : "Show only research-grade sightings"}">✓ Research Grade</button></section>` : "";
   const regBox = `<section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
       : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>`;
-  const credit = `<p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (the player's own observations).</p>`;
+  const credit = `<p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (their own sightings).</p>`;
   const tabs = `<div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>`;
   view.innerHTML = mine ? `
     <section class="lhead">
@@ -2807,7 +2876,7 @@ async function viewTree(login, params){
     pt.addEventListener("click", e => { if (e.target === pt) close(); });
     document.addEventListener("keydown", function esc(e){ if (!document.body.contains(pt)) return document.removeEventListener("keydown", esc); if (e.key === "Escape" && pt.classList.contains("open") && !document.querySelector(".leafbox")) close(); });
     if (cover) cover.onclick = open;
-    friendButton(u, st => { { const mb = $("#t-mod"); if (mb && session && st.p && st.p.id !== session.user.id) { mb.hidden = false; mb.onclick = () => moderate({id: st.p.id, name: st.p.display_name || u.login, kind: "profile", ref: u.login}); } }
+    friendButton(u, st => { if (st.p?.inat_verified && !document.querySelector(".ps-at .verified")) $(".ps-at")?.insertAdjacentHTML("beforeend", verifiedMark); { const mb = $("#t-mod"); if (mb && session && st.p && st.p.id !== session.user.id) { mb.hidden = false; mb.onclick = () => moderate({id: st.p.id, name: st.p.display_name || u.login, kind: "profile", ref: u.login}); } }
       showTheirs(st.p, !st.private || st.following); const dmb = $("#t-dm"); if (dmb) dmb.innerHTML = session && st.p && st.p.id !== session.user.id ? `<a class="btn small" href="#/dm/${encodeURIComponent(u.login)}">Message</a>` : ""; if (!cover) return; const ok = !st.private || st.following;
       cover.disabled = !ok; cover.classList.toggle("locked", !ok); pt.classList.toggle("locked", !ok);
       cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
@@ -3037,6 +3106,9 @@ async function route(){
 // Real league URLs (/l/CODE) exist for link previews; inside the app we use hash routes.
 { const m = location.pathname.match(/^\/l\/([a-z0-9]+)\/?$/i); if (m) history.replaceState(null, "", "/#/l/" + m[1].toLowerCase()); }
 { const m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/); if (m) history.replaceState(null, "", "/#/tree/" + m[1]); }
+// back from iNaturalist's sign-in page (/auth/inaturalist?code=…&state=…): finished once we know who's signed in
+const inatReturn = location.pathname.replace(/\/$/, "") === "/auth/inaturalist" ? new URLSearchParams(location.search) : null;
+if (inatReturn) history.replaceState(null, "", "/#/me");
 let navDepth = 0;   // how many pages deep you've gone inside kwero this visit (so "Back" can go back)
 window.addEventListener("hashchange", () => { navDepth++; route(); });
 document.addEventListener("click", e => { const a = e.target.closest("a[data-back]"); if (a && navDepth > 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navDepth -= 2; history.back(); } });
@@ -3047,6 +3119,7 @@ document.addEventListener("click", e => { const a = e.target.closest("a[data-bac
     sb.auth.onAuthStateChange((_e, s) => { const had = !!session; session = s; if (had !== !!s) { notes = {items: [], t: 0, busy: null}; loadProfile().then(() => { renderNav(); loadNotes(true); }); } });
   }
   route(); if (session) { loadNotes(true); loadDMCount(); }
+  if (inatReturn) finishInat(inatReturn);
 })();
 // installable app: the service worker shows a friendly offline page when there's no connection (see sw.js)
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));

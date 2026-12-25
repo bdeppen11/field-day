@@ -7,6 +7,10 @@
     {
       "source": "/t/:login",
       "destination": "/api/tree?login=:login"
+    },
+    {
+      "source": "/auth/inaturalist",
+      "destination": "/index.html"
     }
   ],
   "crons": [

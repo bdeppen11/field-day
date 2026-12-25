@@ -871,3 +871,9 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
 .legal p,.legal ul{margin:0}
 .legal ul{padding-left:20px;display:flex;flex-direction:column;gap:4px}
 .legal-draft{background:color-mix(in srgb,var(--gold) 20%,transparent);color:var(--ink);border:1px solid var(--gold);border-radius:10px;padding:10px 14px;font-size:14px}
+
+/* Dec 26: verified iNaturalist link, connect button, standings freshness, home's three ways to play */
+.verified{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--forest-soft);color:var(--forest);font-size:12px;font-weight:600;vertical-align:1px;white-space:nowrap}
+.inat-go{margin-top:6px;align-self:flex-start}
+#l-upd{align-self:center}
+.home-three .feature h3{color:var(--forest)}
