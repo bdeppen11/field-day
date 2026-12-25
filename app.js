@@ -287,8 +287,11 @@ function coverHTML(c, o){
 }
 // the middle cover photo: any picture of you from your phone or computer (saved as avatars/<your id>-cover.jpg)
 function pickMePhoto(save){
-  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
-  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; toast("Saving photo…");
+  // (the picker must be in the page: phones, iPhones especially, ignore the choice from a detached one)
+  document.getElementById("me-pick")?.remove();
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.id = "me-pick";
+  inp.style.cssText = "position:fixed;left:-9999px;width:1px;height:1px;opacity:0"; document.body.appendChild(inp);
+  inp.onchange = async () => { const f = inp.files[0]; inp.remove(); if (!f) return; toast("Saving photo…");
     try { const blob = await fitJpeg(f, 1000), path = session.user.id + "-cover.jpg";
       const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"});
       if (error) throw new Error(/security|policy|unauthori[sz]ed|403/i.test(error.message) ? "Your cover photo isn't switched on yet (run cover_photo.sql in Supabase)." : error.message);
