@@ -331,14 +331,47 @@ function pickCover(slot, label, login, onPick){
   load("");
 }
 // a profile's journal: closed on its cover until tapped; then it opens on the newest entry, laid out exactly like Peer Review
+// The journal's Index: every one of someone's sightings with a photo (newest 2,000), A–Z by species, with a search box
+// (species, scientific name, place or date). Each row opens that sighting's journal entry. Remembered for 6 hours.
+async function journalIndex(panel, login){
+  if (panel.dataset.ready) { panel.querySelector(".ji-q")?.focus({preventScroll: true}); return; }
+  panel.dataset.ready = 1;
+  panel.innerHTML = `<input class="ji-q" type="search" placeholder="Search the journal: species, place, date…" aria-label="Search the journal" autocomplete="off"><p class="hint ji-n">Loading the index…</p><div class="ji-list"></div>`;
+  const key = "fd.jindex.v1:" + login.toLowerCase(), hit = store.get(key); let rows = hit && Date.now() - hit.t < 6 * 36e5 ? hit.r : null;
+  if (!rows) { rows = [];
+    try { for (let page = 1, total = Infinity; (page - 1) * 200 < total && page <= 10; page++) {
+        const q = new URLSearchParams({user_login: login, photos: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc",
+          fields: "id,observed_on,place_guess,taxon.name,taxon.preferred_common_name"});
+        const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) break;
+        const j = await r.json(); total = j.total_results || 0;
+        (j.results || []).forEach(x => rows.push([x.id, cap(x.taxon?.preferred_common_name || x.taxon?.name || "Unknown"), x.taxon?.preferred_common_name ? x.taxon.name : "", x.observed_on || "", townState(where(x.place_guess || ""))]));
+        const n = panel.querySelector(".ji-n"); if (n) n.textContent = `Loading the index… ${rows.length.toLocaleString()} of ${total.toLocaleString()}`;
+        if (page * 200 < total) await sleep(1000); }
+      store.set(key, {t: Date.now(), r: rows}); } catch(e) {} }
+  if (!document.body.contains(panel)) return;
+  const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  rows.sort((a, b) => a[1].localeCompare(b[1], undefined, {sensitivity: "base"}) || String(b[3]).localeCompare(String(a[3])));
+  const day = d => d ? new Date(d + "T12:00:00").toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
+  let html = "", last = null;
+  rows.forEach(([id, nm, sci, d, pl]) => { const L = /[a-z]/i.test(nm[0]) ? nm[0].toUpperCase() : "#"; if (L !== last) { html += `<h4 class="ji-l">${L}</h4>`; last = L; }
+    html += `<a class="ji-row" href="#/post/${id}" data-q="${esc(norm([nm, sci, pl, day(d), d].join(" ")))}"><b>${esc(nm)}</b>${sci ? `<i>${esc(sci)}</i>` : ""}<span>${esc([day(d), pl].filter(Boolean).join(" · "))}</span></a>`; });
+  const list = panel.querySelector(".ji-list"), n = panel.querySelector(".ji-n"), qi = panel.querySelector(".ji-q");
+  list.innerHTML = html || `<p class="muted">No sightings with photos yet.</p>`;
+  const count = () => { const v = norm(qi.value.trim()); let k = 0;
+    list.querySelectorAll(".ji-row").forEach(a => { const on = !v || a.dataset.q.includes(v); a.hidden = !on; if (on) k++; });
+    list.querySelectorAll(".ji-l").forEach(h => { let x = h.nextElementSibling, any = false; while (x && !x.matches(".ji-l")) { if (!x.hidden) any = true; x = x.nextElementSibling; } h.hidden = !any; });
+    n.textContent = v ? `${k.toLocaleString()} of ${rows.length.toLocaleString()} sightings` : `${rows.length.toLocaleString()} sightings with photos${rows.length >= 2000 ? " (the newest 2,000)" : ""}. Tap one to open it.`; };
+  qi.oninput = count; count(); qi.focus({preventScroll: true});
+}
 function mountBook(box, o){
   const opts = () => ({title: o.title, sub: o.sub, own: o.own, locked: o.locked});
   const shut = () => { box.className = "jbook"; box.innerHTML = coverHTML(o.cover, opts()); };
   const open = () => { if (o.locked) return; box.className = "jbook open";
-    box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button></div><section class="feed-col journal"></section>`;
+    box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Index</button></div><div class="jb-index" hidden></div><section class="feed-col journal"></section>`;
     mountJournal(box.querySelector(".journal"), {logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
       end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
   box.addEventListener("click", e => { const t = e.target;
+    if (t.closest(".jb-idx")) { const b = t.closest(".jb-idx"), p = box.querySelector(".jb-index"), on = p.hidden; p.hidden = !on; b.setAttribute("aria-expanded", on); if (on) journalIndex(p, o.login); return; }
     if (t.closest(".jb-close")) { shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
     if (t.closest(".jb-edit")) { box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
     if (t.closest(".jb-done")) { shut(); return; }
@@ -682,7 +715,7 @@ async function viewPost(id){
   const login = o.user.login, p = sb ? await profileByLogin(login) : null, mine = (profile?.inat_login || "").toLowerCase() === login.toLowerCase();
   mountJournal(box, {logins: [login], ids: [id], since: null, sheets: true,
     names: new Map([[login.toLowerCase(), {login, name: p?.display_name || o.user.name || login, avatar: p?.avatar_url || null, me: mine}]]),
-    end: () => `<a href="#/review">← Peer Review</a>`});
+    end: () => `<a href="${esc(o.uri || "https://www.inaturalist.org/observations/" + o.id)}" target="_blank" rel="noopener">Open on iNaturalist ↗</a> · <a href="#/review">← Peer Review</a>`});
 }
 
 // ---------- Feed tab ----------
@@ -1533,6 +1566,13 @@ const store = {
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
 };
 
+// a fingerprint of someone's sightings: how many there are and when the latest change was (a new sighting, an ID, a deletion
+// changes it). One small request; fresh from iNaturalist, never from the in-memory cache.
+async function lifeSig(uid, research){
+  const q = new URLSearchParams({user_id: uid, per_page: "1", order_by: "updated_at", order: "desc"}); q.set(research ? "quality_grade" : "verifiable", research ? "research" : "true");
+  const r = await fetch(INAT + "/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) throw new Error("iNaturalist returned " + r.status);
+  const d = await r.json(); return (d.total_results || 0) + "|" + (d.results?.[0]?.updated_at || "");
+}
 async function lifeList(login, research, onProgress){
   const u = await findInatUser(login);
   if (!u) return null;
@@ -2702,7 +2742,12 @@ function treeViz(host, tree, opt){
     const path = strokes[+br.dataset.s].path || [], from = path.indexOf(focus);
     for (const k of path.slice(from + 1)) { const d = nodeByKey.get(k); if (d && d !== nodeByKey.get(focus) && parentN.get(d) === nodeByKey.get(focus)) { focusOn(k); return; } }
     for (const k of path.slice(from + 1)) { const d = nodeByKey.get(k); if (d && d !== nodeByKey.get(focus)) { focusOn(k); return; } } });
-  return {zoomTo, reset: () => focusOn(rootKey), zoomBy: f => zoomBy(f)};
+  // one species' leaf: zoom to it and let it glow for a moment
+  const showLeaf = id => { const i = leafEls.findIndex(l => l.spc.id === id); if (i < 0) return false;
+    const el = leafDom[i], sr = svg.getBoundingClientRect(), lr = el.getBoundingClientRect(); if (!el || !sr.width) return false;
+    const cx = vb[0] + ((lr.left + lr.right) / 2 - sr.left) / sr.width * vb[2], cy = vb[1] + ((lr.top + lr.bottom) / 2 - sr.top) / sr.height * vb[3], r = LEAF * 3;   // where the leaf is drawn, in tree units
+    animateTo(fit([cx - r, cy - r, cx + r, cy + r])); el.classList.remove("tv-hi"); void el.getBoundingClientRect(); el.classList.add("tv-hi"); setTimeout(() => el.classList.remove("tv-hi"), 3200); return true; };
+  return {zoomTo, reset: () => focusOn(rootKey), zoomBy: f => zoomBy(f), showLeaf};
 }
 
 // The player's own observation photos: one per species (research grade first, then most-faved).
@@ -2744,6 +2789,14 @@ function lineageOf(s, anc){
   if (sp) out.push({rank: "Genus", name: sci.split(" ")[0], italic: true});
   out.push({rank: sp ? "Species" : "Taxon", name: sci, common: s.common, italic: sp});
   return out;
+}
+// tap a leaf: go to that species' journal entry (their photo's sighting; otherwise their latest sighting of it).
+// The journal entry links on to iNaturalist. (The old leaf card, openLeaf below, is no longer used.)
+async function openEntry(login, s, p, research){
+  if (p && p.o) { location.hash = "#/post/" + p.o; return; }
+  try { const q = {user_login: login, taxon_id: s.id, per_page: 1, order_by: "observed_on", order: "desc"}; if (research) q.quality_grade = "research"; else q.verifiable = "true";
+    const o = (await inat("/observations", q)).results?.[0]; if (o) { location.hash = "#/post/" + o.id; return; } } catch(e) {}
+  toast("Couldn't find that sighting. Opening iNaturalist instead."); window.open("https://www.inaturalist.org/observations?user_id=" + encodeURIComponent(login) + "&taxon_id=" + s.id, "_blank", "noopener");
 }
 function openLeaf(s, from, p, color, login, research, anc){
   document.querySelector(".leafbox")?.remove();
@@ -2838,15 +2891,20 @@ async function viewTree(login, params){
   const research = params.get("rg") === "1";
   const mine = profile?.inat_login && profile.inat_login.toLowerCase() === login.toLowerCase();
   view.innerHTML = `<section class="lhead">${mine ? "" : `<div class="eyebrow">Tree of life</div><h1>@${esc(login)}'s Tree</h1>`}
-    </section><section class="card t-load" aria-live="polite">${leafIcon}<p id="t-status">Reading your sightings from iNaturalist…</p><div class="t-bar"><i id="t-bar"></i></div></section>`;
+    </section><section class="card t-load" aria-live="polite">${leafIcon}<p id="t-status">Opening the tree…</p><div class="t-bar"><i id="t-bar"></i></div></section>`;
   const prog = (text, f) => { const st = $("#t-status"), b = $("#t-bar"); if (st) st.textContent = text; if (b) b.style.width = Math.round(Math.min(1, f) * 100) + "%"; };   // the loading card: what's happening, and how far along
-  let data;
+  let data, here = location.hash;
+  const lk = "life:" + login.toLowerCase() + (research ? ":rg" : ""), canKeep = !!(await txDB()), cached = canKeep ? (await txGet([lk]))[lk] : null;
   try {
+    if (cached && cached.user && Array.isArray(cached.species)) { data = {user: cached.user, species: cached.species}; var photos = cached.photos || {}; prog("Drawing the tree…", .6); }
+    else {
     data = await lifeList(login, research, (n, total) => { prog(`Reading your sightings… ${n.toLocaleString()} of ${total.toLocaleString()} species`, .05 + .35 * n / Math.max(1, total)); });
     if (!data) { view.innerHTML = `<div class="card"><h2>No iNaturalist User Named @${esc(login)}</h2><p class="muted" style="margin:0">Check the username on their iNaturalist profile.</p></div>`; return; }
-    var details = await taxonDetails(data.species.map(s => s.id), (n, total) => { prog(`Placing species on the tree… ${n.toLocaleString()} of ${total.toLocaleString()}`, .4 + .4 * n / Math.max(1, total)); });
     var photos = {};
     try { photos = await playerPhotos(login, research, data.species.map(s => s.id), n => { prog(`Gathering your photos… ${n.toLocaleString()} species`, .82 + .13 * Math.min(1, n / Math.max(1, data.species.length))); }); } catch(e) {}
+    if (canKeep) { const sig = await lifeSig(data.user.id, research).catch(() => ""); await txPut({[lk]: {t: Date.now(), sig, user: data.user, species: data.species, photos}}); }
+    }
+    var details = await taxonDetails(data.species.map(s => s.id), (n, total) => { prog(`Placing species on the tree… ${n.toLocaleString()} of ${total.toLocaleString()}`, .4 + .4 * n / Math.max(1, total)); });
   } catch(e) {
     view.innerHTML = `<div class="card"><h2>Couldn't Reach iNaturalist</h2><p class="err">${esc(errMsg(e))}</p><div><button class="btn" type="button" onclick="location.reload()">Try Again</button></div></div>`; return;
   }
@@ -2871,17 +2929,17 @@ async function viewTree(login, params){
     return html + (last !== null ? `</ul></div>` : "") + `<p class="muted reg-none" hidden>No species match.</p>`; };
   const shareUrl = location.origin + "/t/" + encodeURIComponent(u.login);   // /t/LOGIN: a link with a picture of the tree in its preview
   const treeBox = tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
-      <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to see the species. Drag to move.</span>
+      <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to open its journal entry. Drag to move.</span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole Tree</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div>
       <button class="tv-rg" type="button" id="t-rg" aria-pressed="${research}" title="${research ? "Showing research-grade sightings only. Tap to show all." : "Show only research-grade sightings"}">✓ Research Grade</button></section>` : "";
-  const regBox = `<section class="card register" id="tree"${viewMode === "tree" && tree.count ? " hidden" : ""}>${tree.count ? registerHTML()
-      : `<div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div>`}</section>`;
+  // (the List page is gone: the journal's Index finds any sighting by name)
+  const regBox = tree.count ? "" : `<section class="card register" id="tree"><div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div></section>`;
   const credit = `<p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (their own sightings).</p>`;
-  const tabs = `<div class="tabs" id="t-view"><button class="tab" type="button" data-view="tree" aria-pressed="${viewMode === "tree"}">Tree</button><button class="tab" type="button" data-view="list" aria-pressed="${viewMode === "list"}">List</button></div>`;
+  const tabs = "";
   view.innerHTML = mine ? `
     <section class="lhead">
-      <div class="row-wrap" style="justify-content:space-between">${tabs}<button class="btn small" id="t-share" type="button">Share Tree</button></div>
+      <div class="row-wrap" style="justify-content:flex-end"><button class="btn small" id="t-share" type="button">Share Tree</button></div>
     </section>${treeBox}${regBox}<section class="card grow" id="t-grow" hidden></section>${credit}`
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
     // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
@@ -2926,7 +2984,7 @@ async function viewTree(login, params){
       showTheirs(st.p, !st.private || st.following); const dmb = $("#t-dm"); if (dmb) dmb.innerHTML = session && st.p && st.p.id !== session.user.id ? `<a class="btn small" href="#/dm/${encodeURIComponent(u.login)}">Message</a>` : ""; if (!cover) return; const ok = !st.private || st.following;
       cover.disabled = !ok; cover.classList.toggle("locked", !ok); pt.classList.toggle("locked", !ok);
       cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
-      if (ok && params.get("open") === "1" && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
+      if (ok && (params.get("open") === "1" || params.get("leaf")) && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
       if (ok) showLeaf();
       if (!ok && pt.classList.contains("open")) close(); });
   }
@@ -2941,25 +2999,36 @@ async function viewTree(login, params){
     isNew: s => !!seen && !seen.has(s.id),
     photoOf: s => artMode === "photo" && photos[s.id] ? photos[s.id].u.replace("/medium.", "/small.") : null,
     colorOf: leafColor,
-    onLeaf: (s, from) => openLeaf(s, from, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc)
+    onLeaf: s => openEntry(u.login, s, photos[s.id], research)
   }) : null;
   store.set(seenKey, data.species.map(s => s.id));
-  // ?leaf=ID (from a post or a journal entry): open that species' leaf card
-  function showLeaf(){ const id = +params.get("leaf"); if (!id || showLeaf.done) return; const s = data.species.find(x => x.id === id); if (!s) return; showLeaf.done = 1;
-    setTimeout(() => openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc), 350); }
+  // ?leaf=ID (from a post's leaf button or a New Leaf stamp): zoom to that leaf on the tree and make it glow
+  function showLeaf(){ const id = +params.get("leaf"); if (!id || showLeaf.done || !viz) return; showLeaf.done = 1;
+    setTimeout(() => { if (!viz.showLeaf(id)) toast("That species isn't on this tree" + (research ? " (research grade only)" : "")); }, 400); }
   if (mine) { showLeaf(); if (data.species.length) growCard(u, data.species, details); }
   if (newOnes.length && viz && viewMode === "tree") toast(newOnes.length === 1 ? `A new leaf: ${cap(newOnes[0].common || newOnes[0].sci)}` : `${newOnes.length} new leaves since you last looked`);
   if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
-  $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
+  if ($("#t-view")) $("#t-view").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; const m = b.dataset.view; store.set("fd.treeView", m);
     $("#t-view").querySelectorAll(".tab").forEach(t => t.setAttribute("aria-pressed", t === b));
     if ($("#tv-card")) $("#tv-card").hidden = m !== "tree"; treeEl.hidden = m === "tree" && !!$("#tv-card"); };
-  treeEl.addEventListener("click", e => { const b = e.target.closest(".reg-row"); if (!b) return; const s = reg[+b.dataset.i];
+  if (treeEl) treeEl.addEventListener("click", e => { const b = e.target.closest(".reg-row"); if (!b) return; const s = reg[+b.dataset.i];
     openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); });
   // search the list as you type (name, scientific name or group; accents ignored)
   const rq = $("#reg-q"); if (rq) rq.oninput = () => { const q = rq.value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); let any = false;
     treeEl.querySelectorAll(".reg-sec").forEach(sec => { let n = 0; sec.querySelectorAll("li").forEach(li => { const on = !q || li.dataset.q.includes(q); li.hidden = !on; if (on) n++; });
       sec.hidden = !n; if (n) any = true; });
     treeEl.querySelector(".reg-none").hidden = any; };
+  // drawn from what this browser remembered: check (one quick request) whether their sightings changed; if so, fetch them again
+  // in the background and redraw. Checked at most every 2 minutes.
+  if (cached && Date.now() - cached.t > 12e4) (async () => { try {
+    const sig = await lifeSig(data.user.id, research);
+    if (sig && sig === cached.sig) { await txPut({[lk]: {...cached, t: Date.now()}}); return; }
+    cache.clear(); try { localStorage.removeItem("fd.myph.v1:" + login.toLowerCase() + (research ? ":rg" : "")); } catch(e) {}
+    const fresh = await lifeList(login, research); if (!fresh) return;
+    let ph = {}; try { ph = await playerPhotos(login, research, fresh.species.map(s => s.id)); } catch(e) {}
+    await txPut({[lk]: {t: Date.now(), sig, user: fresh.user, species: fresh.species, photos: ph}});
+    if (location.hash === here) viewTree(login, params);
+  } catch(e) {} })();
   // the picture used when this tree's link is shared (only the owner can save it; redone when their species change)
   if (session && !research && viz) saveTreeCard($("#tv svg"), u, tree.count, counts, data.species, mine);
 }
