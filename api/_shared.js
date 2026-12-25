@@ -1,6 +1,6 @@
 // Shared helpers for the link-preview functions (Vercel Edge runtime).
 const INAT = "https://api.inaturalist.org/v1";
-export const FORMATS = { race: "Season race", bigday: "Big Day", rarity: "Rarity points", unique: "Only-you finds" };
+export const FORMATS = { race: "Season Race", bigday: "Big Day", rarity: "Rarity Points", unique: "Only-You Finds" };
 export const UNITS = { race: "species", bigday: "species", rarity: "points", unique: "only-you" };
 
 // Read the Supabase URL + publishable key from the site's own public config.js.
