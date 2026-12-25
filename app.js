@@ -604,7 +604,7 @@ async function loadNotes(force){
 }
 function paintBell(){
   const n = $("#nav .bell-n"); if (!n) return;
-  const k = notes.items.filter(g => Date.parse(g.t) > seenAt()).length + dmUnread;   // new notifications + unread messages
+  const k = notes.items.filter(g => Date.parse(g.t) > seenAt()).length + dmNew;   // new notifications + messages since you last opened the bell
   n.hidden = !k; n.textContent = k > 9 ? "9+" : k;
   $("#bell").setAttribute("aria-label", k ? `Notifications and messages, ${k} new` : "Notifications and messages");
 }
@@ -626,6 +626,9 @@ async function openNotes(tab){
   pop = document.createElement("div"); pop.id = "notes-pop"; pop.className = "notes-pop"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Notifications and messages");
   pop.innerHTML = `<div class="np-h"><div class="np-tabs" role="tablist"><button type="button" role="tab" data-t="n">Notifications<i class="np-c" hidden></i></button><button type="button" role="tab" data-t="m">Messages<i class="np-c" hidden></i></button></div></div><div class="np-list"><div class="empty">Loading…</div></div>`;
   top.appendChild(pop);
+  // opening the bell counts as seeing everything in it: the red number goes away at once (items stay highlighted inside)
+  { const now = Date.now(); store.set(seenKey(), now); store.set(dmSeenKey(), now); dmNew = 0; if (profile) profile.notif_seen_at = new Date(now).toISOString(); paintBell();
+    sb.from("profiles").update({notif_seen_at: new Date(now).toISOString()}).eq("id", session.user.id).then(() => {}, () => {}); }
   const list = pop.querySelector(".np-list"), newN = () => notes.items.filter(g => Date.parse(g.t) > was).length;
   const counts = () => { const [a, b] = pop.querySelectorAll(".np-c"), n = newN();
     a.hidden = !n; a.textContent = n > 9 ? "9+" : n; b.hidden = !dmUnread; b.textContent = dmUnread > 9 ? "9+" : dmUnread; };
@@ -635,9 +638,7 @@ async function openNotes(tab){
       list.insertAdjacentHTML("beforeend", `<a class="np-all" href="#/dm">See all messages ›</a>`); return; }
     const items = await loadNotes(true); if (my !== seq || !document.body.contains(pop)) return; counts();
     list.innerHTML = items.length ? items.map(g => noteHTML(g, Date.parse(g.t) > was)).join("") : `<div class="empty">Nothing yet. Chirps, comments and new followers will show up here.</div>`;
-    // seen: their part of the red number goes away
-    const now = Date.now(); store.set(seenKey(), now); if (profile) profile.notif_seen_at = new Date(now).toISOString(); paintBell();
-    sb.from("profiles").update({notif_seen_at: new Date(now).toISOString()}).eq("id", session.user.id).then(() => {}, () => {}); };
+    paintBell(); };
   pop.querySelector(".np-tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.t); });
   counts(); show(tab || (dmUnread && !newN() ? "m" : "n"));
 }
@@ -2999,11 +3000,13 @@ async function saveTreeCard(svgEl, u, count, counts, species, mine){
 // Table messages (sender, recipient → profiles, body, obs_id = the sighting it's about, read_at). Only the two people in a conversation
 // can read it. Anyone on kwero can message anyone else on kwero, from their profile or from one of their posts. The inbox is the speech-bubble
 // Messages tab of the bell in the top bar (its red number counts unread messages too); #/dm is the full inbox. Checked every 6 s while open.
-let dmUnread = 0;
+let dmUnread = 0, dmNew = 0;   // unread messages; those that arrived since you last opened the bell (only these light the bell)
+const dmSeenKey = () => "fd.dmSeen.v1:" + (session ? session.user.id : "");
 function dmMissing(e){ return !!e && /messages|schema cache|relation/i.test(e.message || ""); }
 async function loadDMCount(){ if (!session || !sb) return 0;
-  const { count, error } = await sb.from("messages").select("id", {count: "exact", head: true}).eq("recipient", session.user.id).is("read_at", null);
-  dmUnread = error ? 0 : count || 0; paintDM(); return dmUnread; }
+  const unread = () => sb.from("messages").select("id", {count: "exact", head: true}).eq("recipient", session.user.id).is("read_at", null);
+  const [a, b] = await Promise.all([unread(), unread().gt("created_at", new Date(store.get(dmSeenKey()) || 0).toISOString())]);
+  dmUnread = a.error ? 0 : a.count || 0; dmNew = b.error ? 0 : Math.min(b.count || 0, dmUnread); paintDM(); return dmUnread; }
 function paintDM(){ document.querySelectorAll(".dm-n").forEach(el => { el.hidden = !dmUnread; el.textContent = dmUnread > 9 ? "9+" : dmUnread; }); paintBell(); }
 async function needObs(ids){ const need = [...new Set(ids.map(Number))].filter(id => id && !obsInfo.has(id)); if (!need.length) return;
   try { const d = await inat("/observations", {id: need.join(","), per_page: 200}); need.forEach(id => obsInfo.set(id, {login: ""}));
