@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#B4472F">
+<title>kwero: offline</title>
+<style>
+  :root{--bg:#F4EDDC;--ink:#2A2620;--muted:#5A5145;--rust:#B4472F}
+  @media (prefers-color-scheme: dark){:root{--bg:#1B1713;--ink:#F1E8D6;--muted:#B5A891;--rust:#E07A60}}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;padding:24px;box-sizing:border-box;text-align:center}
+  img{width:72px;height:72px;border-radius:16px}
+  h1{font:800 28px/1.15 Georgia,"Times New Roman",serif;margin:18px 0 8px}
+  p{margin:0 auto 22px;max-width:32ch;color:var(--muted)}
+  button{border:0;border-radius:999px;background:var(--rust);color:#fff;font:700 15px/1 system-ui,sans-serif;padding:12px 22px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+  <img src="/favicon.svg" alt="kwero">
+  <h1>You're offline</h1>
+  <p>kwero needs a connection to load your leagues and your tree. It'll be right here when you're back.</p>
+  <button type="button" onclick="location.reload()">Try Again</button>
+</main>
+<script>addEventListener("online", () => location.reload());</script>
+</body>
+</html>

@@ -935,7 +935,7 @@ async function viewTracking(){
 
 function leagueItem(L, km){
   return `<a class="item" href="#/l/${esc(L.code)}"><div><h3>${esc(L.name)}</h3>
-    <div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(dateText(L))}</div></div>
+    <div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(dateText(L))} · ${L.research_grade ? "Research grade only" : "Any verifiable sighting"}</div></div>
     <span class="row-wrap" style="flex:none">${!isActive(L) && km == null ? `<span class="chip ended">Ended</span>` : ""}<span class="chip${L.visibility==="public"?"":" gold"}">${km === 0 ? "You're in this area" : km != null ? (km < 10 ? km.toFixed(1) : Math.round(km)) + " km away" : L.visibility==="public"?"Public":"Private"}</span></span></a>`;
 }
 
@@ -1180,7 +1180,7 @@ async function viewLeague(code){
       <div class="row-wrap">
         <span class="chip">${esc(whatCounts(L))}</span><span class="chip">${esc(dateText(L))}</span>
         ${L.place ? `<span class="chip">${esc(L.place.name)}</span>` : ""}${L.patch ? `<span class="chip">Within ${L.patch.radius_km} km patch</span>` : ""}
-        ${L.research_grade ? `<span class="chip gold">Research grade</span>` : ""}
+        ${L.research_grade ? `<span class="chip gold" title="Only sightings the iNaturalist community has confirmed count">Research grade only</span>` : `<span class="chip" title="Any verifiable iNaturalist sighting counts, confirmed or not">Any verifiable sighting</span>`}
         <span class="chip${L.visibility==="public"?"":" gold"}">${L.visibility==="public"?"Public":"Private"}${L.has_password?" · password":""}</span>
         <span class="chip">${members.length}${L.max_members ? " / " + L.max_members : ""} member${members.length===1&&!L.max_members?"":"s"}</span>
       </div>
@@ -2652,17 +2652,19 @@ async function viewTree(login, params){
   const research = params.get("rg") === "1";
   const mine = profile?.inat_login && profile.inat_login.toLowerCase() === login.toLowerCase();
   view.innerHTML = `<section class="lhead">${mine ? "" : `<div class="eyebrow">Tree of life</div><h1>@${esc(login)}'s Tree</h1>`}
-    <p class="muted" id="t-status" style="margin:0">Reading sightings from iNaturalist…</p></section>`;
+    </section><section class="card t-load" aria-live="polite">${leafIcon}<p id="t-status">Reading your sightings from iNaturalist…</p><div class="t-bar"><i id="t-bar"></i></div></section>`;
+  const prog = (text, f) => { const st = $("#t-status"), b = $("#t-bar"); if (st) st.textContent = text; if (b) b.style.width = Math.round(Math.min(1, f) * 100) + "%"; };   // the loading card: what's happening, and how far along
   let data;
   try {
-    data = await lifeList(login, research, (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Reading sightings from iNaturalist… ${n} of ${total} species`; });
+    data = await lifeList(login, research, (n, total) => { prog(`Reading your sightings… ${n.toLocaleString()} of ${total.toLocaleString()} species`, .05 + .35 * n / Math.max(1, total)); });
     if (!data) { view.innerHTML = `<div class="card"><h2>No iNaturalist User Named @${esc(login)}</h2><p class="muted" style="margin:0">Check the username on their iNaturalist profile.</p></div>`; return; }
-    var details = await taxonDetails(data.species.map(s => s.id), (n, total) => { const st = $("#t-status"); if (st) st.textContent = `Placing species on the tree… ${n} of ${total}`; });
+    var details = await taxonDetails(data.species.map(s => s.id), (n, total) => { prog(`Placing species on the tree… ${n.toLocaleString()} of ${total.toLocaleString()}`, .4 + .4 * n / Math.max(1, total)); });
     var photos = {};
-    try { photos = await playerPhotos(login, research, data.species.map(s => s.id), n => { const st = $("#t-status"); if (st) st.textContent = `Gathering photos… ${n} species`; }); } catch(e) {}
+    try { photos = await playerPhotos(login, research, data.species.map(s => s.id), n => { prog(`Gathering your photos… ${n.toLocaleString()} species`, .82 + .13 * Math.min(1, n / Math.max(1, data.species.length))); }); } catch(e) {}
   } catch(e) {
     view.innerHTML = `<div class="card"><h2>Couldn't Reach iNaturalist</h2><p class="err">${esc(errMsg(e))}</p><div><button class="btn" type="button" onclick="location.reload()">Try Again</button></div></div>`; return;
   }
+  prog("Drawing the tree…", .98); await sleep(30);   // let the card paint before the (synchronous) drawing starts
   const u = data.user, tree = buildTree(data.species, details);
   const nodes = new Map(), counts = {kingdom:0, phylum:0, class:0, order:0, family:0}, classes = [];
   (function walk(n, depth, path){ for (const k of n.kids.values()) { nodes.set(String(k.id), {node:k, depth, path:[...path, k.id]}); counts[k.rank]++; if (k.rank === "class") classes.push(k); walk(k, depth+1, [...path, k.id]); } })(tree, 0, []);
@@ -2968,5 +2970,10 @@ document.addEventListener("click", e => { const a = e.target.closest("a[data-bac
   }
   route(); if (session) { loadNotes(true); loadDMCount(); }
 })();
+// installable app: the service worker shows a friendly offline page when there's no connection (see sw.js)
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+{ const offBar = () => { const b = document.getElementById("offline"); if (navigator.onLine) { if (b) b.remove(); return; }
+    if (!b) document.body.insertAdjacentHTML("afterbegin", `<div id="offline" class="offline" role="status">You're offline. kwero will catch up when you're back online.</div>`); };
+  addEventListener("online", offBar); addEventListener("offline", offBar); offBar(); }
 window.__fieldDay = { score, rarityPoints, obsParams };
 })();
