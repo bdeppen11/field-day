@@ -1031,3 +1031,12 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .e-comments:not(.open) .c-list:empty{display:none}
 .e-comments:not(.open) .c-bar{flex:none;margin-left:auto}
 .e-comments:not(.open) .c-list:empty + .c-bar{flex:1 1 auto}
+
+/* Dec 26 (Brendan): no iNaturalist link on posts (it's on the leaf card); the leaf button sits top right beside Message;
+   Comment is a small round button at the right end of the Chirp row, so the comment line is all comment */
+.e-split .e-head .post-tree{margin-left:0;flex:none}
+.e-split .e-head .post-tree + .e-dm,.e-split .e-head .e-who + .post-tree{margin-left:0}
+.e-split .e-head .e-who{margin-right:auto}
+.journal .post-act .c-icon{margin-left:auto;flex:none;display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-radius:50%}
+.journal .post-act .c-icon svg{width:17px;height:17px}
+.e-comments:not(.open) .c-bar:not(:has(> :not([hidden]))){display:none}

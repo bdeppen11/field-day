@@ -824,7 +824,9 @@ function mountJournal(box, opt){
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
-    const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${meId && login.toLowerCase() !== String(profile?.inat_login || "").toLowerCase() ? `<a class="e-dm" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}" title="Message ${esc(name)} about this sighting" aria-label="Message ${esc(name)} about this sighting">${dmIcon}</a>` : ""}</div>`;
+    // the leaf button (top right, beside Message) opens this species on their tree; the leaf card links on to iNaturalist
+    const leafA = t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : "";
+    const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${leafA}${meId && login.toLowerCase() !== String(profile?.inat_login || "").toLowerCase() ? `<a class="e-dm" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}" title="Message ${esc(name)} about this sighting" aria-label="Message ${esc(name)} about this sighting">${dmIcon}</a>` : ""}</div>`;
     const photo = ph ? `<div class="e-stack"><figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure></div>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
     const own = !!profile?.inat_login && login.toLowerCase() === profile.inat_login.toLowerCase();   // no chirping your own sightings
     return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}"${own ? ` data-own="1"` : ""}>${side ? "" : head}
@@ -836,9 +838,9 @@ function mountJournal(box, opt){
           <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1"))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(townState(where(o.place_guess)))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
           <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
-            ${t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : ""}</div>
+            ${meId ? `<button class="act c-tog c-icon" type="button" aria-pressed="false" title="Comment" aria-label="Comment">${commentIcon}</button>` : ""}</div>
           <div class="e-comments"><ol class="c-list"></ol>
-            <div class="post-meta c-bar">${meId ? `<button class="act c-tog" type="button" aria-pressed="false" title="Comment">${commentIcon}<span>Comment</span></button>` : ""}<button class="c-count" type="button" hidden></button><a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
+            <div class="post-meta c-bar"><button class="c-count" type="button" hidden></button></div>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
         </div>${side ? photo : ""}
       </div></article>`; };
@@ -918,10 +920,12 @@ function mountJournal(box, opt){
     const o0 = inner.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
     inner.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body"), desc = el.querySelector(".e-desc");
       if (desc) { desc.style.paddingBottom = "0px"; desc.style.paddingBottom = up(desc.getBoundingClientRect().bottom - o0) + "px"; }
-      if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
+      if (f) { f.style.marginBottom = "0px"; f.style.width = ""; const r = f.getBoundingClientRect();
         if (side && (getComputedStyle(side).display === "contents" || side.getBoundingClientRect().top > r.top + 20)) {   // stacked (phone): what follows the photo starts on a line
           const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
-          f.style.marginBottom = 6 + up(b + 6) + "px"; } }   // at least 6px clear of the Chirp row, then back on a line
+          // the photo is square: shrink the print a few px so it ends 10px above a ruled line; the Chirp row then sits right under it, on the line
+          const x = (G - up(b + 10)) % G; if (x > .5) f.style.width = (f.offsetWidth - x).toFixed(1) + "px";
+          f.style.marginBottom = "10px"; } }
       if (body) { body.style.paddingBottom = "0px"; body.style.paddingBottom = up(body.getBoundingClientRect().bottom - o0) + "px"; }   // padding, not margin (a margin would leak out of the entry)
       el.style.paddingBottom = "0px"; const eb = el.getBoundingClientRect().bottom - o0; el.style.paddingBottom = up(eb) + "px"; }); };
   let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };
