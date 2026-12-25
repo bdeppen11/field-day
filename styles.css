@@ -824,3 +824,7 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
 .e-dm{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-radius:50%}
 .e-dm svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .grow-t small.gl.big{text-transform:none}
+/* signed out: the Tree and Peer Review explained */
+.explain h1{font-size:clamp(28px,5vw,40px)}
+.explain p{margin:0;max-width:62ch;font-size:16px}
+.explain-pts{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;max-width:62ch}

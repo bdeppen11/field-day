@@ -9,8 +9,7 @@ const FORMATS = {
   race:   {label:"Season race",    unit:"species",  blurb:"Most species in the date range."},
   bigday: {label:"Big Day",        unit:"species",  blurb:"Most species on a single date."},
   rarity: {label:"Rarity points",  unit:"points",   blurb:"Rarer species are worth more points."},
-  unique: {label:"Only-you finds", unit:"only-you", blurb:"Species nobody else in the league found."},
-  branch: {label:"Branch Race",    unit:"points",   blurb:"A point per species, plus a point for each new genus, family, order, class, phylum or kingdom it adds to your tree."}
+  unique: {label:"Only-you finds", unit:"only-you", blurb:"Species nobody else in the league found."}
 };
 const PRESETS = [
   {id:3,name:"Birds"},{id:47126,name:"Plants"},{id:47170,name:"Fungi"},{id:47158,name:"Insects"},
@@ -43,8 +42,8 @@ async function loadProfile(){
 // the top bar follows that order, and the first one is where kwero opens.
 const TABS = {
   leagues: {label: "Leagues", href: () => session ? "#/leagues" : "#/explore", on: ["#/leagues", "#/explore", "#/join", "#/l", "#/new"]},
-  tree:    {label: "Tree", href: () => session ? "#/tree" : "#/login?next=tree", on: ["#/tree"]},
-  review:  {label: "Peer Review", href: () => session ? "#/review" : "#/login?next=review", on: ["#/review", "#/feed", "#/stream", "#/friends"]}
+  tree:    {label: "Tree", href: () => "#/tree", on: ["#/tree"]},
+  review:  {label: "Peer Review", href: () => "#/review", on: ["#/review", "#/feed", "#/stream", "#/friends"]}
 };
 const TAB_KEY = "fd.tabs.v1";
 function tabOrder(){
@@ -84,8 +83,6 @@ async function findInatUser(login){
   const u = await inat("/users/autocomplete", {q:login, per_page:10});
   return (u.results||[]).find(x => (x.login||"").toLowerCase() === login.toLowerCase()) || null;
 }
-// the main levels of the tree of life: Branch Race counts only these (not subfamilies, tribes, sections...)
-const MAIN_RANKS = new Set(["kingdom", "phylum", "class", "order", "family", "genus"]);
 function obsParams(L){
   const q = {d1:L.d1, d2:L.d2};
   if (L.taxa?.length) q.taxon_id = L.taxa.map(t=>t.id).join(",");
@@ -111,8 +108,6 @@ async function loadPlayer(L, member){
           photo:t.default_photo && t.default_photo.square_url, n:r.count, anc:t.ancestor_ids || []}); });
       page++;
     }
-    // Branch Race: which main branches (kingdom … genus) their finds cover, from iNaturalist's taxonomy of their sightings
-    if (L.format === "branch") { try { const tx = await inat("/observations/taxonomy", {...obsParams(L), user_id: u.id}); pl.main = new Set((tx.results || []).filter(x => MAIN_RANKS.has(x.rank)).map(x => x.id)); } catch(e) {} }
   } catch(e){ pl.error = "Couldn't reach iNaturalist (" + errMsg(e) + ")"; }
   return pl;
 }
@@ -124,12 +119,7 @@ function score(fmt, players){
     p.species.forEach(s => { s.only = players.length > 1 && owners.get(s.id) === 1; s.pts = rarityPoints(s.obs); });
     p.onlyCount = p.species.filter(s=>s.only).length;
     p.points = p.species.reduce((a,s)=>a+s.pts,0);
-    // Branch Race: every species is a point, and so is every main branch of the tree of life it opens (genus, family, order, class,
-    // phylum, kingdom) that the player didn't have yet. Common species are counted first, so a species' extra points show which branches it opened.
-    if (fmt === "branch") { const seen = new Set([48460]); p.branchPts = 0;
-      p.species.slice().sort((a, b) => (b.obs || 0) - (a.obs || 0) || a.id - b.id).forEach(s => { let n = 0;
-        [...(s.anc || []).filter(id => !p.main || p.main.has(id)), s.id].forEach(id => { if (!seen.has(id)) { seen.add(id); n++; } }); s.pts = Math.max(1, n); p.branchPts += s.pts; }); }
-    p.score = fmt==="branch" ? p.branchPts : fmt==="rarity" ? p.points : fmt==="unique" ? p.onlyCount : p.species.length;
+    p.score = fmt==="rarity" ? p.points : fmt==="unique" ? p.onlyCount : p.species.length;
   });
   return players.slice().sort((a,b)=>(!!a.error-!!b.error)||(b.score-a.score)||(b.species.length-a.species.length)||a.name.localeCompare(b.name));
 }
@@ -604,8 +594,23 @@ const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid 
 const commentIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>`;
 const dmIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.2 13.8"/><path d="M21 3 14.6 21l-4.4-7.2L3 9.4Z"/></svg>`;
 const leafIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 18.5C4.8 10.4 10 5 19.5 4.5c.4 9.4-5.3 14.6-14 14Z"/><path d="M5.5 18.5 14 10"/></svg>`;   // a leaf: the tree, everywhere
+// Signed out: what the Tree and Peer Review are, with a live example (a public tree and journal) and a sign-in button
+function viewExplain(kind){
+  handFont();
+  const tree = kind === "tree", ex = "bdeppen11";
+  const pts = tree ? ["New finds grow in as fresh leaves the next time you look.", "Tap a leaf to see your sighting; tap a branch to zoom in on that group.", "Share your tree with a link that shows a picture of it."]
+    : ["Chirp a good find, comment and reply.", "A New Leaf stamp marks someone's first-ever sighting of a species.", "Nothing is recommended or ranked: just your friends' finds from the past month, newest first."];
+  view.innerHTML = `<section class="card explain"><div class="eyebrow">${tree ? "Your tree of life" : "Peer Review"}</div>
+      <h1>${tree ? "Every Species You Find Grows a Leaf" : "A Field Journal You Share With Friends"}</h1>
+      <p>${tree ? "Link your iNaturalist account and kwero draws everything you've found as one living tree. Each species is a leaf with your own photo on it, set where it belongs on the tree of life. Find a new family or order and a new branch grows."
+        : "Peer Review shows the past month's sightings from you and the people you follow, laid out as pages of a field journal. It's for cheering each other on. Identifications still happen on iNaturalist."}</p>
+      <ul class="explain-pts">${pts.map(p => `<li>${p}</li>`).join("")}</ul>
+      <div class="row-wrap"><a class="btn primary" href="#/login?next=${tree ? "tree" : "review"}">Sign In or Create an Account</a>${tree ? `<a class="btn" href="#/tree/${ex}">See an Example Tree</a>` : ""}</div></section>
+    ${tree ? "" : `<section class="lhead"><h2>A Sample Page</h2><p class="muted" style="margin:0">Recent sightings from @${ex}, as they look in Peer Review.</p></section><section class="feed-col journal" id="ex-j"></section>`}`;
+  if (!tree) mountJournal($("#ex-j"), {logins: [ex], since: null, paged: 1, sheets: true, names: new Map([[ex, {login: ex, name: ex}]]), end: seen => seen ? "" : "No sightings yet."});
+}
 async function viewStream(){
-  if (!requireAuth("review")) return;
+  if (!session) return viewExplain("review");
   handFont();
   view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">posted in the past month by you &amp; the people you follow</p></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
@@ -1153,7 +1158,7 @@ function viewNew(){
       p_name:$("#n-name").value.trim(), p_description:$("#n-desc").value.trim(), p_visibility:vis,
       p_password: vis==="private" ? $("#n-pass").value : "", p_format:fmt, p_taxa:st.taxa, p_exclude_taxa:st.exclude,
       p_place:st.place, p_patch:st.patch, p_d1:d1, p_d2:d2, p_research_grade:$("#n-rg").checked, p_max_members: +$("#n-max").value >= 2 ? Math.floor(+$("#n-max").value) : null });
-    if (error) { err.textContent = fmt === "branch" && /format/i.test(error.message) ? "Branch Race isn't switched on yet (run branch.sql in Supabase)." : error.message; err.hidden = false; return; }
+    if (error) { err.textContent = error.message; err.hidden = false; return; }
     toast("League created"); location.hash = "#/l/" + data.code;
   };
 }
@@ -1234,7 +1239,7 @@ async function viewLeague(code){
     const list = p.species.filter(s => filter==="all" || s.only).sort((a,b)=>(b.only-a.only)||(b.pts-a.pts)||a.common.localeCompare(b.common));
     $("#species").innerHTML = list.length ? list.map(s => `<a class="sp" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">
       ${s.photo?`<img src="${esc(s.photo)}" alt="" loading="lazy">`:`<div class="ph"></div>`}
-      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"||L.format==="branch"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} obs`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
+      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} obs`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
       : `<div class="empty">${filter==="only" ? "Nothing only this player has yet." : "No species yet. Time to get outside."}</div>`;
   };
   $("#ledgerTabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; filter = b.dataset.f;
@@ -2640,7 +2645,7 @@ async function growCard(u, species, details){
 
 async function viewTree(login, params){
   if (!login) {
-    if (!requireAuth("tree")) return;
+    if (!session) return viewExplain("tree");
     view.innerHTML = `<div class="card"><h2>Your Tree of Life</h2><p class="muted" style="margin:0">Link your iNaturalist username to grow your tree.</p><div><a class="btn primary" href="#/me?next=tree">Link iNaturalist</a></div></div>`;
     return;
   }
