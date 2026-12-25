@@ -978,3 +978,21 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
 .e-note:focus-visible{outline:2px solid #2e7d32;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.e-note,.e-stack .e-photo{transition:none}}
 @container (max-width:559px){.e-split .e-photo{padding:6px 6px 24px}.e-split .e-stack.has-note{margin-top:14px}.e-note{transform:translate(12px,-13px) rotate(3deg)}.e-stack.flip .e-photo{transform:translate(-8px,9px) rotate(-3deg)}}
+
+/* Dec 26 (Brendan): on phones the three main tabs sit in a bar along the bottom (icon + label), Instagram-style;
+   the top bar keeps only the logo, the bell and your account, and is slimmer */
+.tabbar{display:none}
+@media (max-width:700px){
+  .top{padding-block:8px}
+  .logo{font-size:22px;gap:7px}.logo img{width:28px;height:28px;border-radius:8px}
+  nav a[data-tab]{display:none}
+  .tabbar{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:fixed;left:0;right:0;bottom:0;z-index:15;
+    background:var(--bg);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px))}
+  .tabbar a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 0;color:var(--muted);text-decoration:none;font:600 11px/1 var(--body);border-radius:12px}
+  .tabbar svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+  .tabbar a.on{color:var(--forest);background:none}
+  .s-head.hand-head{padding-top:4px}.hand-head .hand-title{font-size:38px}.hand-head .hand-sub{display:none}
+  .tabbar a.on svg{stroke-width:2.2;fill:var(--forest-soft)}
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+  .toast{bottom:calc(env(safe-area-inset-bottom,0px) + 78px)}
+}

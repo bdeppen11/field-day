@@ -52,11 +52,19 @@ function tabOrder(){
   if (ok(profile?.tab_order)) return profile.tab_order.slice();
   const saved = store.get(TAB_KEY); return ok(saved) ? saved : ["leagues", "tree", "review"];
 }
+const TAB_ICONS = {
+  leagues: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0Z"/><path d="M8 6H5a3 3 0 0 0 3 4.2M16 6h3a3 3 0 0 1-3 4.2M12 13v4M8.5 20.5h7M10 17h4v3.5h-4Z"/></svg>`,
+  tree: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6.5M12 17.5l-2.5-2M12 16l2.5-1.8"/><path d="M12 14.5c-4.6 0-7.2-2.6-7.2-5.7 0-2.4 1.8-4 3.7-4.1A4.6 4.6 0 0 1 12 2.8a4.6 4.6 0 0 1 3.5 1.9c1.9.1 3.7 1.7 3.7 4.1 0 3.1-2.6 5.7-7.2 5.7Z"/></svg>`,
+  review: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6Z"/><path d="M6 3.5v17M4.5 7.5h3M4.5 12h3M4.5 16.5h3M10 8h6M10 11.5h6"/></svg>`};
 function renderNav(){
   const r = location.hash || "#/";
   const at = (...pre) => pre.some(x => r === x || r.startsWith(x + "/") || r.startsWith(x + "?"));
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
-  $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on))).join("")
+  // phones: the three tabs move to a bar along the bottom of the screen (icons + labels, like Instagram); the top keeps logo, bell, account
+  let bar = document.getElementById("tabbar"); if (!bar) { bar = document.createElement("nav"); bar.id = "tabbar"; bar.className = "tabbar"; bar.setAttribute("aria-label", "Main"); document.body.appendChild(bar); }
+  bar.innerHTML = tabOrder().map(k => { const on = at(...TABS[k].on);
+    return `<a href="${TABS[k].href()}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${TAB_ICONS[k] || ""}<span>${TABS[k].label}</span></a>`; }).join("");
+  $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on)).replace("<a ", `<a data-tab="${k}" `)).join("")
     + (session ? `<button type="button" class="bell${at("#/dm") ? " on" : ""}" id="bell" aria-label="Notifications and messages" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4Z"/><path d="M10 20.3a2.1 2.1 0 0 0 4 0"/></svg><span class="bell-n" hidden></span></button>` : "")
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
                : tab("#/login", "Sign In", at("#/login")));
