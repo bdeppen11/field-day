@@ -266,15 +266,16 @@ async function myLeagues(){
   return (rows || []).map(r => r.league).filter(Boolean).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
-// ---- Cover: three photos someone picks from their own sightings: a favorite sighting, a favorite animal, a favorite plant ----
-// Stored as profiles.cover {fav, animal, plant}, each {o: observation id, u: photo url, sp: species name}.
-const COVER = [["fav", "Favorite Sighting"], ["animal", "Favorite Animal"], ["plant", "Favorite Plant"]];
+// ---- Cover: three photos: favorite animal (left), a fun photo of the person (middle, uploaded, not a sighting), favorite plant (right) ----
+// Stored as profiles.cover {animal, me, plant}: animal/plant {o: observation id, u: photo url, sp: species name}; me {u: avatars/<id>-cover.jpg}.
+// (An older "fav" slot may still be in the data; it's no longer shown.)
+const COVER = [["animal", "Favorite Animal"], ["me", "Me"], ["plant", "Favorite Plant"]];
 // the journal's cover: a closed notebook (their name on a paper label, up to three photos taped on); tap it to open the journal at the newest entry
 function coverHTML(c, o){
   c = c || {}; o = o || {}; const edit = !!o.edit, has = COVER.some(([k]) => c[k] && c[k].u);
   const tiles = COVER.filter(([k]) => edit || (c[k] && c[k].u)).map(([k, label]) => { const t = c[k];
-    return t && t.u ? `<figure class="cv-tile"><span class="tape" aria-hidden="true"></span><img alt="${esc(t.sp)}" src="${esc(t.u)}" loading="lazy"><figcaption><small>${label}</small><b>${esc(t.sp)}</b></figcaption>${edit ? `<button class="cv-pick" type="button" data-k="${k}">Change</button>` : ""}</figure>`
-      : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${label}</small></button>`; }).join("");
+    return t && t.u ? `<figure class="cv-tile${k === "me" ? " cv-me" : ""}"><span class="tape" aria-hidden="true"></span><img alt="${esc(k === "me" ? o.title || "Me" : t.sp)}" src="${esc(t.u)}" loading="lazy"><figcaption><small>${label}</small>${t.sp ? `<b>${esc(t.sp)}</b>` : ""}</figcaption>${edit ? `<button class="cv-pick" type="button" data-k="${k}">Change</button>` : ""}</figure>`
+      : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${k === "me" ? "A Photo of You" : label}</small></button>`; }).join("");
   const foot = edit ? `<button class="btn small primary jb-done" type="button">Done</button>`
     : o.locked ? `<span class="jb-lock">${esc(o.locked)}</span>`
     : `<span class="jb-open">Open Journal ›</span>${o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : ""}`;
@@ -283,6 +284,17 @@ function coverHTML(c, o){
     <div class="jb-label"><small>Field Journal</small><b>${esc(o.title || "")}</b>${o.sub ? `<i>${esc(o.sub)}</i>` : ""}</div>
     ${tiles ? `<div class="cover">${tiles}</div>` : ""}
     <div class="jb-foot">${foot}</div></div>`;
+}
+// the middle cover photo: any picture of you from your phone or computer (saved as avatars/<your id>-cover.jpg)
+function pickMePhoto(save){
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; toast("Saving photo…");
+    try { const blob = await fitJpeg(f, 1000), path = session.user.id + "-cover.jpg";
+      const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"});
+      if (error) throw new Error(/security|policy|unauthori[sz]ed|403/i.test(error.message) ? "Your cover photo isn't switched on yet (run cover_photo.sql in Supabase)." : error.message);
+      await save({u: sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now(), sp: ""}); }
+    catch(e) { toast(errMsg(e)); } };
+  inp.click();
 }
 function pickCover(slot, label, login, onPick){
   document.querySelector(".cv-modal")?.remove();
@@ -386,10 +398,12 @@ async function viewMe(params){
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
   if (profile?.inat_login) mountBook($("#me-journal"), {login: profile.inat_login, cover: profile.cover, title: profile.display_name || profile.inat_login, sub: (profile.display_name || "").toLowerCase() !== profile.inat_login.toLowerCase() ? "@" + profile.inat_login : "", own: true, editable: true,
     names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
-    pick: (k, done) => pickCover(k, COVER.find(x => x[0] === k)[1], profile.inat_login, async t => { const cv = {...(profile?.cover || {}), [k]: t};
-      const { error } = await sb.from("profiles").update({cover: cv}).eq("id", session.user.id);
-      if (error) return toast(/cover/.test(error.message) ? "Cover photos aren't switched on yet (run cover.sql in Supabase)." : error.message);
-      await loadProfile(); done(profile?.cover || cv); toast("Cover updated"); })});
+    pick: (k, done) => { const save = async t => { const cv = {...(profile?.cover || {}), [k]: t};
+        const { error } = await sb.from("profiles").update({cover: cv}).eq("id", session.user.id);
+        if (error) return toast(/cover/.test(error.message) ? "Cover photos aren't switched on yet (run cover.sql in Supabase)." : error.message);
+        await loadProfile(); done(profile?.cover || cv); toast("Cover updated"); };
+      if (k === "me") return pickMePhoto(save);
+      pickCover(k, COVER.find(x => x[0] === k)[1], profile.inat_login, save); }});
 
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   inatApp().then(id => { const b = $("#p-inat-go"); if (!b || !id) return; b.hidden = false; b.onclick = () => startInat(next || "me"); });
@@ -420,7 +434,7 @@ async function viewMe(params){
     document.body.appendChild(m); const go = m.querySelector("[data-go]"), c = m.querySelector("#del-c"); c.oninput = () => go.disabled = c.value.trim() !== "DELETE"; c.focus();
     m.querySelector("[data-x]").onclick = () => m.remove(); m.addEventListener("click", e => { if (e.target === m) m.remove(); });
     go.onclick = async () => { go.disabled = true; go.textContent = "Deleting…";
-      try { await sb.storage.from("avatars").remove([session.user.id + ".jpg"]); } catch(e) {}
+      try { await sb.storage.from("avatars").remove([session.user.id + ".jpg", session.user.id + "-cover.jpg"]); } catch(e) {}
       const { error } = await sb.rpc("delete_my_account");
       if (error) { const er = m.querySelector(".err"); er.textContent = /function|schema cache/i.test(error.message) ? "Account deletion isn't switched on yet (run safety.sql in Supabase)." : error.message; er.hidden = false; go.textContent = "Delete My Account"; go.disabled = false; return; }
       await sb.auth.signOut().catch(() => {}); session = null; profile = null; m.remove(); location.hash = "#/"; renderNav(); toast("Your account was deleted"); }; };
