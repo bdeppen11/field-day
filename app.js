@@ -815,7 +815,7 @@ function mountJournal(box, opt){
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
     const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${meId && login.toLowerCase() !== String(profile?.inat_login || "").toLowerCase() ? `<a class="e-dm" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}" title="Message ${esc(name)} about this sighting" aria-label="Message ${esc(name)} about this sighting">${dmIcon}</a>` : ""}</div>`;
-    const photo = ph ? `<figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
+    const photo = ph ? `<div class="e-stack"><figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure></div>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
     const own = !!profile?.inat_login && login.toLowerCase() === profile.inat_login.toLowerCase();   // no chirping your own sightings
     return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}"${own ? ` data-own="1"` : ""}>${side ? "" : head}
       <div class="e-body">
@@ -825,17 +825,21 @@ function mountJournal(box, opt){
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(where(o.place_guess))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
-          <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}${meId ? `<button class="act c-tog" type="button" aria-pressed="false" title="Comment">${commentIcon}<span>Comment</span></button>` : ""}
+          <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
             ${t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : ""}</div>
-          <div class="post-meta"><span class="eye-n"></span><button class="c-count" type="button" hidden></button><a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
           <div class="e-comments"><ol class="c-list"></ol>
+            <div class="post-meta c-bar">${meId ? `<button class="act c-tog" type="button" aria-pressed="false" title="Comment">${commentIcon}<span>Comment</span></button>` : ""}<button class="c-count" type="button" hidden></button><a class="post-open" href="${esc(url)}" target="_blank" rel="noopener">iNaturalist ↗</a></div>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
         </div>${side ? photo : ""}
       </div></article>`; };
   // the description: the poster's note on kwero if they wrote one, otherwise their iNaturalist description; they can edit it here
   const paintDesc = el => { const d = byObs.get(+el.dataset.obs), box2 = el.querySelector(".e-desc"); if (!d || !box2) return;
     const text = d.note != null ? d.note : d.inatDesc;
-    box2.innerHTML = (text ? `<p class="d-text"><span>${esc(text)}</span></p>` : "") + (d.mine ? `<button class="d-edit" type="button">${text ? "Edit Description" : "Add a Description"}</button>` : ""); };
+    // with a photo, the description is a note card tucked behind it (a corner and a tab stick out; tap to bring it to the front)
+    const stack = el.querySelector(".e-stack");
+    if (stack) { stack.querySelector(".e-note")?.remove(); stack.classList.remove("flip", "has-note");
+      if (text) { stack.classList.add("has-note"); stack.insertAdjacentHTML("afterbegin", `<div class="e-note" role="button" tabindex="0" aria-label="Read the description"><p>${esc(text)}</p></div>`); } }
+    box2.innerHTML = (text && !stack ? `<p class="d-text"><span>${esc(text)}</span></p>` : "") + (d.mine ? `<button class="d-edit" type="button">${text ? "Edit Description" : "Add a Description"}</button>` : ""); };
   const editDesc = el => { const d = byObs.get(+el.dataset.obs), b = el.querySelector(".e-desc"), text = d.note != null ? d.note : d.inatDesc;
     b.innerHTML = `<textarea class="d-in" maxlength="2000" rows="${Math.max(2, Math.min(8, Math.ceil((text.length || 1) / 38)))}" aria-label="Description">${esc(text)}</textarea>
       <div class="d-btns"><button class="d-save" type="button">Save</button><button class="d-cancel" type="button">Cancel</button>${d.note != null && d.inatDesc ? `<button class="d-reset" type="button">Use My iNaturalist Description</button>` : ""}</div>`;
@@ -917,6 +921,7 @@ function mountJournal(box, opt){
   const posts = box.querySelector(".j-posts"), endEl = box.querySelector(".s-end");
   posts.addEventListener("click", async e => { const t = e.target, el = t.closest(".post"); if (!el) return;
     if (t.closest(".c-tog") || t.closest(".c-count")) return toggleComments(el);
+    const stk = t.closest(".e-stack.has-note"); if (stk && (t.closest(".e-note") || stk.classList.contains("flip"))) { stk.classList.toggle("flip"); return; }   // description card ↔ photo
     const fl = t.closest(".c-flag"); if (fl) { const li = fl.closest("li"); return moderate({id: li.dataset.owner, name: li.dataset.who || "this person", kind: "comment", ref: li.dataset.c, after: () => { if (blocked.has(li.dataset.owner)) { li.remove(); paintCount(el); resnap(); } }}); }
     if (t.closest(".eye")) return toggleEye(el);
     if (t.closest(".d-edit")) return editDesc(el);
@@ -3155,7 +3160,8 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
 { const offBar = () => { const b = document.getElementById("offline"); if (navigator.onLine) { if (b) b.remove(); return; }
     if (!b) document.body.insertAdjacentHTML("afterbegin", `<div id="offline" class="offline" role="status">You're offline. kwero will catch up when you're back online.</div>`); };
   addEventListener("online", offBar); addEventListener("offline", offBar); offBar(); }
-// phones: a post's description shows two lines; tap it to read the rest (and tap again to fold it)
+// phones: a post's description (when it has no photo) shows two lines; tap it to read the rest (and tap again to fold it)
 document.addEventListener("click", e => { const d = e.target.closest(".e-split .d-text"); if (!d) return; d.classList.toggle("open"); window.dispatchEvent(new Event("resize")); });
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".e-note")) { e.preventDefault(); e.target.click(); } });
 window.__fieldDay = { score, rarityPoints, obsParams };
 })();

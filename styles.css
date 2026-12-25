@@ -945,3 +945,36 @@ nav .bell.on{background:var(--forest-soft);color:var(--forest)}
 .e-leaf:hover{background:#2e7d32;color:#f2faee}
 @media (max-width:560px){.e-leaf{width:58px;height:58px;font-size:7px;letter-spacing:.05em;outline-offset:-6px}.e-leaf svg{width:17px;height:17px}.e-stamp{font-size:11px;padding:4px 9px 3px}}
 @container (max-width:559px){.e-split .e-photo .tape{top:-6px;width:40px;height:14px}}
+
+/* Dec 26 (Brendan, round 2): chirpers beside the Chirp button; Comment on the line under the comments; quieter stamps in the print's
+   bottom strip; the description as a note card tucked behind the photo */
+.journal .post-act .eye-n{white-space:nowrap;flex:none}
+.journal .c-bar .post-open{margin-left:auto}
+.journal .post-act .post-tree{margin-left:auto}
+.journal .c-bar{gap:12px}
+.e-split .e-stack{order:5}
+.e-stack{position:relative;min-width:0}
+.e-photo{padding-bottom:26px}
+/* Research grade: an inked rubber stamp in the corner of the print, partly on the white border */
+.e-stamp{right:6px;bottom:3px;transform:rotate(-9deg);background:transparent;color:rgba(196,18,40,.88);border:2px solid currentColor;border-radius:3px;padding:3px 7px 2px;
+  box-shadow:none;outline:1px solid currentColor;outline-offset:-5px;font:900 9.5px/1 var(--body);letter-spacing:.18em;mix-blend-mode:multiply;
+  -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.1 1.85'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.1 1.85'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* New Leaf: just the words and a green leaf, written on the print's bottom strip */
+.e-leaf{left:10px;bottom:2px;width:auto;height:auto;padding:0;gap:4px;flex-direction:row;transform:none;background:none;border:0;border-radius:0;outline:0;box-shadow:none;
+  color:#2e7d32;font:700 18px/1 Caveat,"Segoe Print","Bradley Hand",cursive;letter-spacing:0;text-transform:none}
+.e-leaf svg{width:16px;height:16px;fill:#4caf50;stroke:#2e7d32;stroke-width:1.6}
+.e-leaf:hover{background:none;color:#1b5e20;text-decoration:underline;text-underline-offset:3px}
+/* the description card behind the photo: a ruled index card, a corner and a "Description" tab sticking out; tap to swap */
+.e-note{position:absolute;inset:0;z-index:0;background:#fffef8;background-image:repeating-linear-gradient(to bottom,transparent 0 25px,#d6e4ef 25px 26px);
+  border:1px solid #e3dcc8;box-shadow:0 1px 2px rgba(40,28,15,.2),0 6px 14px -8px rgba(40,28,15,.45);transform:translate(16px,-12px) rotate(3.5deg);
+  padding:30px 16px 14px;overflow:auto;cursor:pointer;transition:transform .35s ease}
+.e-note::before{content:"Description";position:absolute;top:0;right:12px;padding:3px 9px;background:#2e7d32;color:#fff;border-radius:0 0 6px 6px;font:700 10px/1 var(--body);letter-spacing:.08em;text-transform:uppercase}
+.e-note p{margin:0;font:500 22px/26px Caveat,"Segoe Print","Bradley Hand",cursive;color:#2a2620;white-space:pre-wrap;overflow-wrap:anywhere}
+.e-stack .e-photo{z-index:1;transition:transform .35s ease}
+.e-stack.flip .e-note{z-index:2;transform:rotate(-.8deg);cursor:pointer}
+.e-stack.flip .e-photo{transform:translate(-14px,12px) rotate(-4deg)}
+.e-stack.flip .e-photo::after{content:"";position:absolute;inset:0;cursor:pointer}
+.e-note:focus-visible{outline:2px solid #2e7d32;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.e-note,.e-stack .e-photo{transition:none}}
+@container (max-width:559px){.e-split .e-photo{padding:6px 6px 24px}.e-split .e-stack.has-note{margin-top:14px}.e-note{transform:translate(12px,-13px) rotate(3deg)}.e-stack.flip .e-photo{transform:translate(-8px,9px) rotate(-3deg)}}
