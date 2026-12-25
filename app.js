@@ -801,6 +801,8 @@ const tear = () => { const top = [], bot = []; let x = 0;
   x = 100; while (x > 0) { bot.push(`${x.toFixed(1)}% calc(100% - ${(Math.random() * 7).toFixed(1)}px)`); x -= 1.2 + Math.random() * 2.6; } bot.push(`0% calc(100% - ${(Math.random() * 7).toFixed(1)}px)`);
   return `polygon(${top.join(",")},${bot.join(",")})`; };
 const firstSeen = new Map();   // "login:species id" → id of their first sighting of it (0 = none in what was checked)
+// "Swarthmore, PA, US" → "Swarthmore, PA" (town and state fit on the post's one When · Where line; the full place shows on hover)
+const townState = w => { const p = String(w || "").split(", "); return p.length >= 3 ? p.slice(0, -1).join(", ") : String(w || ""); };
 function mountJournal(box, opt){
   handFont(); if (opt.sheets) box.classList.add("sheets");
   const meId = session ? session.user.id : null, names = opt.names, logins = opt.logins, since = opt.since;
@@ -831,7 +833,7 @@ function mountJournal(box, opt){
         <div class="e-side">${side ? head : ""}
           <div class="e-row e-sp-row"><b class="e-sp" title="${esc(sp)}">${esc(sp)}</b></div>
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
-          <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(where(o.place_guess))}</span></dd>` : ""}</dl>
+          <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1"))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(townState(where(o.place_guess)))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
           <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
             ${t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : ""}</div>
@@ -919,7 +921,7 @@ function mountJournal(box, opt){
       if (f) { f.style.marginBottom = "0px"; const r = f.getBoundingClientRect();
         if (side && (getComputedStyle(side).display === "contents" || side.getBoundingClientRect().top > r.top + 20)) {   // stacked (phone): what follows the photo starts on a line
           const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
-          f.style.marginBottom = up(b) + "px"; } }
+          f.style.marginBottom = 6 + up(b + 6) + "px"; } }   // at least 6px clear of the Chirp row, then back on a line
       if (body) { body.style.paddingBottom = "0px"; body.style.paddingBottom = up(body.getBoundingClientRect().bottom - o0) + "px"; }   // padding, not margin (a margin would leak out of the entry)
       el.style.paddingBottom = "0px"; const eb = el.getBoundingClientRect().bottom - o0; el.style.paddingBottom = up(eb) + "px"; }); };
   let snapT = 0; const resnap = () => { clearTimeout(snapT); snapT = setTimeout(snap, 60); };

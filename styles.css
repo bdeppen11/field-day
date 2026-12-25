@@ -1020,3 +1020,14 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .journal.sheets .sheet-wrap + .sheet-wrap{margin-top:18px}
 .e-row,.e-head,.e-facts dt,.e-facts dd,.c-list li,.d-text{font-size:26px}
 .e-split .e-photo{padding:6px 6px 24px}
+
+/* Dec 26 (Brendan): scientific name tiny under the common name (takes no extra line); the one visible comment shares its line
+   with Comment and iNaturalist ↗ */
+.e-split .e-sp-row{flex:1 1 100%;margin-right:0}
+.e-split .e-sci{flex:1 1 100%;height:0;min-width:0;overflow:visible;position:relative;z-index:1}
+.e-split .e-sci i{display:block;position:absolute;left:1px;top:-3px;font:italic 10.5px/1 var(--body);color:var(--muted);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.e-comments:not(.open){display:flex;align-items:center;gap:10px;min-width:0}
+.e-comments:not(.open) .c-list{flex:1 1 auto;min-width:0}
+.e-comments:not(.open) .c-list:empty{display:none}
+.e-comments:not(.open) .c-bar{flex:none;margin-left:auto}
+.e-comments:not(.open) .c-list:empty + .c-bar{flex:1 1 auto}
