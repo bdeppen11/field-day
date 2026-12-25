@@ -22,7 +22,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const today = () => new Date().toISOString().slice(0,10);
 const fmtDate = d => new Date(d+"T12:00:00").toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
 const view = $("#view");
-let session = null, profile = null;
+let session = null, profile = null, blocked = new Set();   // blocked: ids of people you blocked
 
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toast.h); toast.h=setTimeout(()=>t.hidden=true,2400); }
 function errMsg(e){ return (e && (e.message || e.error_description)) || String(e); }
@@ -37,6 +37,7 @@ async function loadProfile(){
   if (!session) return;
   const { data } = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
   profile = data;
+  blocked = new Set(); try { const { data: B } = await sb.from("blocks").select("blocked").eq("blocker", session.user.id); (B || []).forEach(b => blocked.add(b.blocked)); } catch(e) {}
 }
 // The three main tabs. Each person can put them in their own order (Your Tabs, at the bottom of the profile page);
 // the top bar follows that order, and the first one is where kwero opens.
@@ -137,7 +138,7 @@ function viewHome(){
     <div class="eyebrow">Friendly competition, outdoors</div>
     <h1>Make Nature a Game With Your Friends.</h1>
     <p>kwero (from Latin <i>quaero</i>, “I seek”) turns your iNaturalist sightings into leagues. Pick what counts (all birds, just warblers, fish, mushrooms, anything) and a date range, invite your group chat, and watch the leaderboard update as everyone gets outside.</p>
-    <div class="row-wrap"><a class="btn primary" href="${session ? "#/new" : "#/login?next=new"}">Start a League</a><a class="btn" href="#/explore">Browse Public Leagues</a></div>
+    <div class="row-wrap"><a class="btn primary" href="${session ? "#/new" : "#/login?next=new"}">Start a League</a><a class="btn" href="#/explore">Public Leagues</a></div>
   </section>
   <section class="card home-tree"><div class="eyebrow">Your tree of life</div><h2>Every New Species Grows a Leaf</h2>
     <p class="muted" style="margin:0;max-width:62ch">kwero draws everything you've found as one living tree. Each species is a leaf with your own photo on it, set where it belongs on the tree of life. Find a new family and a new branch grows, and every first find is stamped <b>New Leaf</b> in your journal.</p>
@@ -171,6 +172,7 @@ function viewLogin(params){
       <form id="authForm">
         <label for="a-email">Email<input id="a-email" type="email" autocomplete="email" required></label>
         <label for="a-pass">Password<input id="a-pass" type="password" minlength="6" autocomplete="${mode==="signin"?"current-password":"new-password"}" required></label>
+        ${mode==="signup" ? `<label class="check" for="a-age"><input id="a-age" type="checkbox" required> <span>I'm 13 or older and agree to the <a href="#/terms" target="_blank">Terms</a> and <a href="#/privacy" target="_blank">Privacy Policy</a></span></label>` : ""}
         <div class="err" id="a-err" hidden></div>
         <button class="btn primary" type="submit">${mode==="signin" ? "Sign In" : "Create Account"}</button>
       </form>
@@ -305,6 +307,7 @@ async function viewMe(params){
         </div>
         <div class="err" id="p-err" hidden></div>
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><button class="btn" type="button" id="p-cancel">Done</button><span class="muted" id="p-status"></span></div>
+        <div class="danger-zone"><button class="linkish danger" type="button" id="p-delete">Delete Account</button><span class="hint">Removes your kwero account for good. Your iNaturalist account isn't touched.</span></div>
       </form>
       <div class="tabs-pref" style="display:none"><h3>Your Tabs</h3>
         <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
@@ -360,6 +363,19 @@ async function viewMe(params){
     list.addEventListener("drop", e => { const li = e.target.closest("li"); if (!li || !dragK) return; e.preventDefault(); move(dragK, order.indexOf(li.dataset.k)); });
     draw(); }
   $("#signout").onclick = async () => { await sb.auth.signOut(); session = null; profile = null; location.hash = "#/"; };
+  // delete your account: type DELETE to confirm; removes your photo, then everything of yours in kwero (database function delete_my_account)
+  $("#p-delete").onclick = () => { document.querySelector(".cv-modal")?.remove(); const m = document.createElement("div"); m.className = "cv-modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Delete your account");
+    m.innerHTML = `<div class="cv-card mod-card"><h2 style="font-size:22px">Delete Your Account?</h2>
+      <p style="margin:0">This permanently deletes your kwero profile, photo, follows, chirps, comments, descriptions, messages and league memberships. <b>Leagues you started are deleted for everyone in them.</b> Your iNaturalist account and sightings are not touched. This can't be undone.</p>
+      <label for="del-c">Type DELETE to confirm<input id="del-c" autocomplete="off" autocapitalize="characters"></label><div class="err" hidden></div>
+      <div class="row-wrap"><button class="btn danger" type="button" data-go disabled>Delete My Account</button><button class="btn" type="button" data-x>Cancel</button></div></div>`;
+    document.body.appendChild(m); const go = m.querySelector("[data-go]"), c = m.querySelector("#del-c"); c.oninput = () => go.disabled = c.value.trim() !== "DELETE"; c.focus();
+    m.querySelector("[data-x]").onclick = () => m.remove(); m.addEventListener("click", e => { if (e.target === m) m.remove(); });
+    go.onclick = async () => { go.disabled = true; go.textContent = "Deleting…";
+      try { await sb.storage.from("avatars").remove([session.user.id + ".jpg"]); } catch(e) {}
+      const { error } = await sb.rpc("delete_my_account");
+      if (error) { const er = m.querySelector(".err"); er.textContent = /function|schema cache/i.test(error.message) ? "Account deletion isn't switched on yet (run safety.sql in Supabase)." : error.message; er.hidden = false; go.textContent = "Delete My Account"; go.disabled = false; return; }
+      await sb.auth.signOut().catch(() => {}); session = null; profile = null; m.remove(); location.hash = "#/"; renderNav(); toast("Your account was deleted"); }; };
   // your photo: saved straight away (avatars/<your id>.jpg), so it shows on your tree page and next to your posts
   const setPhoto = async url => { const { error } = await sb.from("profiles").update({avatar_url: url}).eq("id", session.user.id); if (error) throw error;
     photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av");
@@ -594,6 +610,60 @@ const eyeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="e-lid 
 const commentIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>`;
 const dmIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.2 13.8"/><path d="M21 3 14.6 21l-4.4-7.2L3 9.4Z"/></svg>`;
 const leafIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 18.5C4.8 10.4 10 5 19.5 4.5c.4 9.4-5.3 14.6-14 14Z"/><path d="M5.5 18.5 14 10"/></svg>`;   // a leaf: the tree, everywhere
+// Report or block someone (from a comment, a conversation or their profile). Reports go to table reports for Brendan to review in Supabase;
+// blocking stops their messages to you and hides their comments and conversations from you (table blocks). Needs safety.sql.
+function moderate(t){
+  if (!session) { location.hash = "#/login"; return; }
+  document.querySelector(".cv-modal")?.remove();
+  const isB = blocked.has(t.id), m = document.createElement("div"); m.className = "cv-modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Report or block");
+  const WHY = [["spam", "Spam"], ["harassment", "Harassment or hate"], ["inappropriate", "Inappropriate content"], ["impersonation", "Pretending to be someone else"], ["other", "Something else"]];
+  m.innerHTML = `<div class="cv-card mod-card"><button class="btn small cv-close" type="button" aria-label="Close">×</button>
+    <h2 style="font-size:22px">Report or Block ${esc(t.name)}</h2>
+    <form class="mod-form"><fieldset class="mod-reasons"><legend>What's wrong? <span class="hint">Skip this if you're only blocking</span></legend>${WHY.map(([v, l]) => `<label class="check"><input type="radio" name="why" value="${v}"> ${l}</label>`).join("")}</fieldset>
+      <label for="mod-note">Anything else? <span class="hint">Optional</span><textarea id="mod-note" maxlength="500" rows="2"></textarea></label>
+      <label class="check"><input type="checkbox" id="mod-block"${isB ? " checked" : ""}> <span>Block ${esc(t.name)}: they can't message you, and you won't see their comments or messages.</span></label>
+      <div class="err" hidden></div><div class="row-wrap"><button class="btn primary" type="submit">Done</button><button class="btn" type="button" data-x>Cancel</button></div></form></div>`;
+  document.body.appendChild(m);
+  const close = () => m.remove(); m.querySelector(".cv-close").onclick = close; m.querySelector("[data-x]").onclick = close; m.addEventListener("click", e => { if (e.target === m) close(); });
+  m.querySelector("form").onsubmit = async e => { e.preventDefault();
+    const why = (m.querySelector("input[name=why]:checked") || {}).value, note = m.querySelector("#mod-note").value.trim(), blk = m.querySelector("#mod-block").checked, err = m.querySelector(".err");
+    const fail = x => { err.textContent = /blocks|reports|schema cache|relation/i.test(x.message || "") ? "Reporting isn't switched on yet (run safety.sql in Supabase)." : x.message; err.hidden = false; };
+    if (why || note) { const { error } = await sb.from("reports").insert({kind: t.kind, target_user: t.id, ref: t.ref ? String(t.ref).slice(0, 100) : null, reason: [why, note].filter(Boolean).join(": ").slice(0, 600)}); if (error) return fail(error); }
+    if (blk !== isB) { const { error } = blk ? await sb.from("blocks").insert({blocked: t.id}) : await sb.from("blocks").delete().eq("blocker", session.user.id).eq("blocked", t.id); if (error) return fail(error);
+      if (blk) blocked.add(t.id); else blocked.delete(t.id); }
+    if (!why && !note && blk === isB) return close();
+    close(); toast(why || note ? `Thanks. Your report was sent.${blk && !isB ? ` ${t.name} is blocked.` : ""}` : blk ? `${t.name} is blocked` : `${t.name} is unblocked`); if (t.after) t.after(); };
+}
+// Privacy Policy and Terms of Use: plain-language DRAFTS. Brendan must review and approve the wording before public launch.
+function viewLegal(kind){
+  const P = kind === "privacy";
+  const draft = `<div class="legal-draft" role="note"><b>Draft.</b> This plain-language draft hasn't been reviewed by a lawyer. Brendan must review and approve this wording before kwero launches publicly.</div>`;
+  const privacy = `<h1>Privacy Policy</h1><p class="muted">Draft of December 25, 2026</p>
+    <p>kwero is a small, free app run by one person, Brendan. This page explains what kwero keeps about you and why.</p>
+    <h2>What kwero keeps</h2><ul>
+      <li><b>Your account:</b> your email address and a password (stored securely by our database provider, Supabase; we never see your password).</li>
+      <li><b>Your profile:</b> display name, iNaturalist username, bio, profile photo, cover photos you pick, whether your profile is public or private, and your settings (like tab order).</li>
+      <li><b>What you do in kwero:</b> leagues you start or join, who you follow, chirps, comments and replies, descriptions you write, direct messages, reports and blocks.</li></ul>
+    <h2>What comes from iNaturalist</h2><p>Your sightings, photos and species lists come from iNaturalist's public data, using your iNaturalist username. kwero shows them but doesn't store copies of your sightings or sighting photos. iNaturalist's own <a href="https://www.inaturalist.org/pages/privacy" target="_blank" rel="noopener">privacy policy</a> covers what you post there.</p>
+    <h2>Who can see what</h2><ul>
+      <li>Your profile, follows, chirps, comments and league standings can be seen by other people using kwero. A private profile hides your tree and journal from people who don't follow you.</li>
+      <li>Direct messages can only be read in kwero by you and the other person. Like any app's database, they can be accessed by the person running kwero if needed, for example to look into a report.</li>
+      <li>Reports are seen only by the person running kwero.</li></ul>
+    <h2>Services kwero uses</h2><p>Supabase (database and sign-in), Vercel (hosting), iNaturalist (sightings), OpenStreetMap (league maps), PhyloPic (silhouettes), and Google Fonts, cdnjs and jsDelivr (fonts and code libraries). They receive the technical information any website request sends, such as your IP address.</p>
+    <h2>What kwero doesn't do</h2><p>No ads, no selling or sharing your data with advertisers, and no tracking across other sites. Your browser keeps a few things on your device (your sign-in, tab order, and saved data that makes trees load faster).</p>
+    <h2>Deleting your data</h2><p>Delete your account any time: Your Profile → Edit → Delete Account. That removes your profile, photo, follows, chirps, comments, descriptions, messages and league memberships. Leagues you started are deleted too.</p>
+    <h2>Children</h2><p>kwero is for people 13 and older, the same as iNaturalist. If you're under 13, please don't sign up.</p>
+    <h2>Questions</h2><p>Contact: <i>[contact email for Brendan to add]</i>. If this policy changes, the new version will be posted here with a new date.</p>`;
+  const terms = `<h1>Terms of Use</h1><p class="muted">Draft of December 25, 2026</p>
+    <p>kwero is a free app for friendly species-spotting with friends. By using it you agree to these terms.</p>
+    <h2>Your account</h2><ul><li>You must be 13 or older.</li><li>Link only your own iNaturalist account. Don't pretend to be someone else.</li><li>Keep your password to yourself; you're responsible for what happens on your account.</li></ul>
+    <h2>Be kind and play fair</h2><ul><li>No harassment, hate, threats, spam or sexual content, in comments, messages, profiles or league names.</li><li>Leagues are for fun. Don't game them with fake or copied sightings; iNaturalist's own rules apply to what you post there.</li><li>Respect wildlife and places: follow local rules and don't disturb animals or plants for a sighting.</li></ul>
+    <h2>Your content</h2><p>You keep ownership of what you write and upload (like your bio, comments and profile photo). You let kwero store and show it to other people as part of how the app works. Sightings and photos from iNaturalist stay under iNaturalist's terms and the licenses their owners chose.</p>
+    <h2>Reports and removal</h2><p>You can report or block anyone from their comments, messages or profile. kwero may remove content or accounts that break these terms.</p>
+    <h2>The service</h2><p>kwero is provided as it is, without guarantees. It may change, have outages, or lose data. kwero isn't made by or connected to iNaturalist; it uses iNaturalist's public data and follows its API rules. kwero isn't responsible for decisions you make based on it, like where you go to look for wildlife.</p>
+    <h2>Changes</h2><p>These terms may change; the new version will be posted here with a new date. Contact: <i>[contact email for Brendan to add]</i>.</p>`;
+  view.innerHTML = `<article class="card legal">${draft}${P ? privacy : terms}<p class="muted" style="margin:6px 0 0"><a href="#/${P ? "terms" : "privacy"}">${P ? "Terms of Use" : "Privacy Policy"}</a></p></article>`;
+}
 // Signed out: what the Tree and Peer Review are, with a live example (a public tree and journal) and a sign-in button
 function viewExplain(kind){
   handFont();
@@ -708,8 +778,8 @@ function mountJournal(box, opt){
   // comments (table comments: id, obs_id, owner, body); names come from kwero profiles
   const people = new Map(meId ? [[meId, "You"]] : []);
   // replies (like Strava): each comment has a Reply link; replies sit indented under the comment they answer (one level deep)
-  const commentLi = c => { const who = people.get(c.owner) || "Someone";
-    return `<li data-c="${esc(c.id)}" data-who="${esc(who === "You" ? "" : who)}"${c.parent_id ? "" : ` class="c-top"`}><b>${esc(who)}</b> <span>${esc(c.body)}</span>${meId ? ` <button class="c-rep" type="button">Reply</button>` : ""}${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}${c.parent_id ? "" : `<ol class="c-replies"></ol>`}</li>`; };
+  const commentLi = c => { const who = people.get(c.owner) || "Someone"; if (blocked.has(c.owner)) return "";   // (people you blocked: their comments are hidden)
+    return `<li data-c="${esc(c.id)}" data-owner="${esc(c.owner)}" data-who="${esc(who === "You" ? "" : who)}"${c.parent_id ? "" : ` class="c-top"`}><b>${esc(who)}</b> <span>${esc(c.body)}</span>${meId ? ` <button class="c-rep" type="button">Reply</button>` : ""}${meId && c.owner !== meId ? ` <button class="c-flag" type="button" title="Report or block" aria-label="Report or block">Report</button>` : ""}${c.owner === meId ? ` <button class="c-del" type="button" title="Delete your comment" aria-label="Delete your comment">×</button>` : ""}${c.parent_id ? "" : `<ol class="c-replies"></ol>`}</li>`; };
   const placeComment = (list, c) => { const par = c.parent_id && list.querySelector(`li.c-top[data-c="${c.parent_id}"] > .c-replies`);
     (par || list).insertAdjacentHTML("beforeend", commentLi(par ? c : {...c, parent_id: null})); };
   // comments are folded like Instagram: the newest one shows, and "View all N comments" (or Comment) opens the rest and the reply box
@@ -770,6 +840,7 @@ function mountJournal(box, opt){
   const posts = box.querySelector(".j-posts"), endEl = box.querySelector(".s-end");
   posts.addEventListener("click", async e => { const t = e.target, el = t.closest(".post"); if (!el) return;
     if (t.closest(".c-tog") || t.closest(".c-count")) return toggleComments(el);
+    const fl = t.closest(".c-flag"); if (fl) { const li = fl.closest("li"); return moderate({id: li.dataset.owner, name: li.dataset.who || "this person", kind: "comment", ref: li.dataset.c, after: () => { if (blocked.has(li.dataset.owner)) { li.remove(); paintCount(el); resnap(); } }}); }
     if (t.closest(".eye")) return toggleEye(el);
     if (t.closest(".d-edit")) return editDesc(el);
     if (t.closest(".d-cancel")) { paintDesc(el); return resnap(); }
@@ -1099,7 +1170,7 @@ function viewNew(){
       <div><div class="hint" style="font-weight:600;font-size:13px;margin-bottom:6px">Who can join</div>
         <div class="opts">
           <label class="opt"><input type="radio" name="vis" value="private" checked><span>Private<small>Join by invite link</small></span></label>
-          <label class="opt"><input type="radio" name="vis" value="public"><span>Public<small>Listed on Explore; anyone can join</small></span></label>
+          <label class="opt"><input type="radio" name="vis" value="public"><span>Public<small>Listed in Public Leagues; anyone can join</small></span></label>
         </div></div>
       <label for="n-max">Member limit <span class="hint">Leave blank for no limit</span><input id="n-max" type="number" min="2" max="10000" step="1" placeholder="No limit" style="max-width:180px"></label>
       <label for="n-pass" id="n-passw">Password <span class="hint">Optional extra lock for private leagues</span><input id="n-pass" type="text" autocomplete="off" maxlength="40"></label>
@@ -1272,7 +1343,7 @@ async function viewEdit(code){
       <div><div class="hint" style="font-weight:600;font-size:13px;margin-bottom:6px">Who can join</div>
         <div class="opts">
           <label class="opt"><input type="radio" name="evis" value="private" ${L.visibility==="private"?"checked":""}><span>Private<small>Join by invite link</small></span></label>
-          <label class="opt"><input type="radio" name="evis" value="public" ${L.visibility==="public"?"checked":""}><span>Public<small>Listed on Explore; anyone can join</small></span></label>
+          <label class="opt"><input type="radio" name="evis" value="public" ${L.visibility==="public"?"checked":""}><span>Public<small>Listed in Public Leagues; anyone can join</small></span></label>
         </div></div>
       <label for="e-max">Member limit <span class="hint">Leave blank for no limit. Currently ${(mem||[]).length} member${(mem||[]).length===1?"":"s"}.</span><input id="e-max" type="number" min="2" max="10000" step="1" placeholder="No limit" value="${L.max_members ?? ""}" style="max-width:180px"></label>
       <div class="card" style="padding:14px;gap:10px">
@@ -2706,7 +2777,7 @@ async function viewTree(login, params){
         <h2 class="ps-name" id="t-name">@${esc(u.login)}</h2><div class="ps-at">@${esc(u.login)} on iNaturalist</div>
         <p class="ps-bio" id="t-bio" hidden></p>
         <p class="t-counts ps-counts" id="t-counts"></p>
-        <div class="ps-btns"><span id="t-friend"></span><span id="t-dm"></span><button class="btn small" id="t-share" type="button">Share Tree</button></div>
+        <div class="ps-btns"><span id="t-friend"></span><span id="t-dm"></span><button class="btn small" id="t-share" type="button">Share Tree</button><button class="linkish" type="button" id="t-mod" hidden>Report or Block</button></div>
         <p class="ps-meta">${data.species.length.toLocaleString()} species on their tree</p>
       </aside>
       <div class="prof-tree${tree.count ? "" : " none"}" id="pt">
@@ -2736,7 +2807,8 @@ async function viewTree(login, params){
     pt.addEventListener("click", e => { if (e.target === pt) close(); });
     document.addEventListener("keydown", function esc(e){ if (!document.body.contains(pt)) return document.removeEventListener("keydown", esc); if (e.key === "Escape" && pt.classList.contains("open") && !document.querySelector(".leafbox")) close(); });
     if (cover) cover.onclick = open;
-    friendButton(u, st => { showTheirs(st.p, !st.private || st.following); const dmb = $("#t-dm"); if (dmb) dmb.innerHTML = session && st.p && st.p.id !== session.user.id ? `<a class="btn small" href="#/dm/${encodeURIComponent(u.login)}">Message</a>` : ""; if (!cover) return; const ok = !st.private || st.following;
+    friendButton(u, st => { { const mb = $("#t-mod"); if (mb && session && st.p && st.p.id !== session.user.id) { mb.hidden = false; mb.onclick = () => moderate({id: st.p.id, name: st.p.display_name || u.login, kind: "profile", ref: u.login}); } }
+      showTheirs(st.p, !st.private || st.following); const dmb = $("#t-dm"); if (dmb) dmb.innerHTML = session && st.p && st.p.id !== session.user.id ? `<a class="btn small" href="#/dm/${encodeURIComponent(u.login)}">Message</a>` : ""; if (!cover) return; const ok = !st.private || st.following;
       cover.disabled = !ok; cover.classList.toggle("locked", !ok); pt.classList.toggle("locked", !ok);
       cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
       if (ok && params.get("open") === "1" && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
@@ -2877,6 +2949,7 @@ async function dmList(box, compact){
   if (error) { box.innerHTML = `<div class="empty">${dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : esc(error.message)}</div>`; return; }
   const convo = new Map(); (data || []).forEach(m => { const other = m.sender === me ? m.recipient : m.sender; let c = convo.get(other);
     if (!c) convo.set(other, c = {other, last: m, unread: 0}); if (m.recipient === me && !m.read_at) c.unread++; });
+  blocked.forEach(id => convo.delete(id));   // conversations with people you blocked are hidden
   if (!convo.size) { box.innerHTML = `<div class="empty">No messages yet. Message someone from their profile, or from one of their posts in Peer Review.</div>`; return; }
   const { data: P } = await sb.from("profiles").select("*").in("id", [...convo.keys()]); const pm = new Map((P || []).map(p => [p.id, p]));
   if (!document.body.contains(box)) return;
@@ -2894,13 +2967,17 @@ async function viewThread(who, params){
   const p = isId ? (await sb.from("profiles").select("*").eq("id", who).maybeSingle()).data : await profileByLogin(who);
   if (!p) { view.innerHTML = head + `<div class="card dm-thread"><p style="margin:0">@${esc(who)} isn't on kwero yet, so you can't message them here. You can still follow them and comment on their sightings.</p></div>`; return; }
   const me = session.user.id; if (p.id === me) { location.hash = "#/dm"; return; }
+  if (!blocked.size) await loadProfile();   // (fresh list of who you blocked)
   const nm = p.display_name || p.inat_login || "Someone"; let about = +params.get("obs") || null;
   view.innerHTML = head + `<section class="card dm-thread">
       <a class="dm-who" href="${p.inat_login ? "#/tree/" + encodeURIComponent(p.inat_login) : "#/dm"}">${avatarHTML(p.avatar_url, nm, "avatar")}<span><b>${esc(nm)}</b>${p.inat_login ? `<small>@${esc(p.inat_login)}</small>` : ""}</span></a>
+      <button class="btn small dm-mod" type="button" id="dm-mod">Report or Block</button>
       <ol class="dm-msgs" id="dm-msgs"><li class="empty">Loading…</li></ol>
       <div class="dm-about" id="dm-about" hidden></div>
       <form class="dm-form" id="dm-form"><textarea id="dm-in" rows="1" maxlength="2000" placeholder="Message ${esc(nm)}…" aria-label="Message"></textarea><button class="btn primary" type="submit">Send</button></form></section>`;
   const list = $("#dm-msgs"), form = $("#dm-form"), inp = $("#dm-in"), seen = new Set();
+  $("#dm-mod").onclick = () => moderate({id: p.id, name: nm, kind: "message", ref: p.inat_login || p.id, after: () => viewThread(who, params)});
+  if (blocked.has(p.id)) form.outerHTML = `<p class="muted dm-blocked">You blocked ${esc(nm)}. To message them again, unblock them under Report or Block.</p>`;
   const pair = `and(sender.eq.${me},recipient.eq.${p.id}),and(sender.eq.${p.id},recipient.eq.${me})`;
   const bubble = m => { const o = m.obs_id ? obsInfo.get(+m.obs_id) : null;
     return `<li class="dm-m${m.sender === me ? " me" : ""}">${m.obs_id ? `<a class="dm-obs" href="#/post/${+m.obs_id}">${o && o.ph ? `<img alt="" src="${esc(o.ph)}">` : ""}<span>${esc((o && o.sp) || "A sighting")}${o && o.by ? `<small>@${esc(o.by)}</small>` : ""}</span></a>` : ""}<p>${esc(m.body)}</p><small>${ago(m.created_at)}</small></li>`; };
@@ -2923,7 +3000,7 @@ async function viewThread(who, params){
   form.onsubmit = async e => { e.preventDefault(); const text = inp.value.trim(); if (!text) return; const btn = form.querySelector("button"); btn.disabled = true;
     const row = {recipient: p.id, body: text}; if (about) row.obs_id = about;
     const { data, error } = await sb.from("messages").insert(row).select().single(); btn.disabled = false;
-    if (error) return toast(dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : error.message);
+    if (error) return toast(dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : /row-level security/i.test(error.message) ? "This message couldn't be sent." : error.message);
     inp.value = ""; inp.style.height = ""; about = null; paintAbout(); await add([data]); inp.focus(); };
   inp.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
   inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(160, inp.scrollHeight) + "px"; });
@@ -2947,6 +3024,7 @@ async function route(){
     else if (parts[0]==="join") viewJoinPrivate();
     else if (parts[0]==="leagues") await (session ? viewLeagues(parts[1] === "past") : viewExplore());
     else if (parts[0]==="review" || parts[0]==="feed" || parts[0]==="stream" || parts[0]==="friends") await (parts[1] === "tracking" || parts[1] === "people" ? viewTracking() : viewStream());
+    else if (parts[0]==="privacy" || parts[0]==="terms") viewLegal(parts[0]);
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="dm") await (parts[1] ? viewThread(decodeURIComponent(parts[1]), params) : viewInbox());
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
