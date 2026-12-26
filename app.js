@@ -62,8 +62,11 @@ function renderNav(){
   const tab = (h, t, on) => `<a href="${h}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${t}</a>`;
   // phones: the three tabs move to a bar along the bottom of the screen (icons + labels, like Instagram); the top keeps logo, bell, account
   let bar = document.getElementById("tabbar"); if (!bar) { bar = document.createElement("nav"); bar.id = "tabbar"; bar.className = "tabbar"; bar.setAttribute("aria-label", "Main"); document.body.appendChild(bar); }
-  bar.innerHTML = tabOrder().map(k => { const on = at(...TABS[k].on);
-    return `<a href="${TABS[k].href()}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${TAB_ICONS[k] || ""}<span>${TABS[k].label}</span></a>`; }).join("");
+  const tabsHTML = tabOrder().map(k => { const on = at(...TABS[k].on);
+    return `<a href="${TABS[k].href()}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${TAB_ICONS[k] || ""}<span>${TABS[k].label}</span></a>`; });
+  // the Log button sits between the second and third tab (Instagram's "+")
+  tabsHTML.splice(2, 0, `<a href="#/log" class="tb-log${at("#/log") ? " on" : ""}"${at("#/log") ? ` aria-current="page"` : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/></svg><span>Log</span></a>`);
+  bar.innerHTML = tabsHTML.join("");
   $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on)).replace("<a ", `<a data-tab="${k}" `)).join("")
     + (session ? `<button type="button" class="bell${at("#/dm") ? " on" : ""}" id="bell" aria-label="Notifications and messages" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4Z"/><path d="M10 20.3a2.1 2.1 0 0 0 4 0"/></svg><span class="bell-n" hidden></span></button>` : "")
     + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
@@ -577,9 +580,12 @@ async function viewWelcome(params){
       <li class="w-step" id="w-1"><h3><span>1</span>Your name</h3><p class="muted">Shows on your posts and profile instead of a username.</p>
         <form class="w-row" id="w-nameF"><input id="w-name" maxlength="40" required placeholder="e.g. Sam Rivera" value="${esc(profile?.display_name || "")}" aria-label="Your name"><button class="btn primary small" type="submit">Save</button></form></li>
       <li class="w-step" id="w-2"><h3><span>2</span>Link iNaturalist</h3>
-        <p class="muted">For now, kwero reads your sightings from <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>, a free nature app where a community helps confirm what you found. Your kwero account stays yours; iNaturalist is where the photos live.</p>
-        <div class="w-choice" role="radiogroup" aria-label="Do you have an iNaturalist account?"><button type="button" class="btn small" data-c="have" aria-pressed="false">I have an iNaturalist account</button><button type="button" class="btn small" data-c="new" aria-pressed="false">I'm new to iNaturalist</button></div>
-        <div class="w-new" hidden><ol class="steps"><li><a href="https://www.inaturalist.org/signup" target="_blank" rel="noopener">Make a free iNaturalist account</a> (or get the iNaturalist app on your phone).</li><li>Snap a photo of anything living, a tree, a bird, a mushroom, and upload it there.</li><li>Come back and type your iNaturalist username below.</li></ol></div>
+        <p class="muted">kwero works hand in hand with <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>, the free nature app where a worldwide community helps identify what you find. Your sightings live there, and kwero turns them into leagues, your tree and your journal.</p>
+        <div class="w-choice w-two" role="radiogroup" aria-label="Do you have an iNaturalist account?">
+          <button type="button" class="w-opt" data-c="have" aria-pressed="false"><b>I have an iNaturalist account</b><small>Link it and all your sightings come into kwero.</small></button>
+          <button type="button" class="w-opt" data-c="new" aria-pressed="false"><b>I don't have one yet</b><small>Make one free in a minute; it gets linked to your kwero account.</small></button></div>
+        <div class="w-new" hidden><ol class="steps"><li><a href="https://www.inaturalist.org/signup" target="_blank" rel="noopener">Create your free iNaturalist account ↗</a> (you can use the same email).</li><li>Come back here and type the username you picked.</li></ol></div>
+        <p class="hint">Either way, you can log sightings in the iNaturalist app or, soon, right here in kwero (the Log button at the bottom); they all go to your iNaturalist account.</p>
         <form class="w-row" id="w-inatF" hidden><input id="w-inat" autocomplete="off" placeholder="Your iNaturalist username" value="${esc(profile?.inat_login || "")}" aria-label="iNaturalist username"><button class="btn primary small" type="submit">Link</button><button type="button" class="btn small inat-go" id="w-go" hidden>Connect with iNaturalist</button></form>
         <p class="hint" id="w-soon">One-tap "Connect with iNaturalist" is on its way; until then, typing your username works.</p>
         <p class="err" id="w-err" hidden></p></li>
@@ -617,6 +623,52 @@ async function viewWelcome(params){
   box.onclick = async e => { const b = e.target.closest("[data-join]"); if (!b) return; b.disabled = true;
     const { error } = await sb.rpc("join_league", {p_code: b.dataset.join}); if (error) { b.disabled = false; return toast(error.message); }
     b.textContent = "Joined ✓"; done("#w-3"); toast("Joined"); };
+}
+// ---------- Log a Sighting ----------
+// The form for a new sighting: photo, what it is (optional; iNaturalist's community can help), when, where, notes.
+// Posting it to the person's iNaturalist account needs kwero to be an approved iNaturalist app with the "write" permission,
+// so for now it saves drafts on this device (IndexedDB) and points to iNaturalist's own uploader. Nothing leaves the device.
+const draftsAll = async () => { const db = await txDB(); if (!db) return [];
+  return new Promise(ok => { const out = []; try { const st = db.transaction("taxa").objectStore("taxa"), rq = st.openCursor(IDBKeyRange.bound("draft:", "draft:\uffff"));
+    rq.onsuccess = () => { const c = rq.result; if (c) { out.push({key: c.key, ...c.value}); c.continue(); } else ok(out.sort((a, b) => b.t - a.t)); }; rq.onerror = () => ok(out); } catch(e) { ok(out); } }); };
+const draftDel = async key => { const db = await txDB(); if (!db) return; await new Promise(ok => { try { const tx = db.transaction("taxa", "readwrite"); tx.objectStore("taxa").delete(key); tx.oncomplete = ok; tx.onerror = ok; } catch(e) { ok(); } }); };
+async function viewLog(){
+  if (!requireAuth("log")) return;
+  const pad = n => String(n).padStart(2, "0"), d = new Date(), nowLocal = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  view.innerHTML = `<section class="lhead"><h1>Log a Sighting</h1>
+      <p class="muted" style="margin:0">Sightings you log in kwero go to your iNaturalist account, where the community helps identify them; then they grow your tree, fill your journal and count in your leagues.</p></section>
+    <div class="card lg-soon"><b>Posting from kwero is coming soon.</b><span>It switches on once kwero is approved as an iNaturalist app. Until then, fill this in and save it as a draft on this phone or computer, then post it with the iNaturalist app or website.</span></div>
+    <form class="card lg-form" id="lg-f">
+      <label class="lg-photo" for="lg-file"><input id="lg-file" type="file" accept="image/*" hidden><span class="lg-ph" id="lg-ph"><b>+</b> Add a photo</span></label>
+      <label for="lg-sp">What is it? <span class="hint">Optional: the iNaturalist community can help identify it</span>
+        <div class="search"><input id="lg-sp" placeholder="Search species: robin, oak, fox…" autocomplete="off"><div class="results" id="lg-sp-r" hidden></div></div></label>
+      <div class="row-wrap" id="lg-chip"></div>
+      <label for="lg-when">When<input id="lg-when" type="datetime-local" value="${nowLocal}"></label>
+      <div class="lg-where"><span>Where</span><button class="btn small" type="button" id="lg-loc">Use My Location</button><span class="hint" id="lg-wh">Not set</span></div>
+      <label for="lg-notes">Notes <span class="hint">Optional</span><textarea id="lg-notes" rows="3" maxlength="2000" placeholder="Where exactly, what it was doing…"></textarea></label>
+      <div class="row-wrap"><button class="btn" type="button" disabled title="Switches on once kwero is approved as an iNaturalist app">Post to iNaturalist</button><button class="btn primary" type="submit">Save Draft</button>
+        <a class="btn" href="https://www.inaturalist.org/observations/upload" target="_blank" rel="noopener">Open iNaturalist Uploader ↗</a></div>
+    </form>
+    <section class="card"><h2 style="font-size:20px">Drafts on This Device</h2><div id="lg-drafts" class="lg-drafts"><div class="empty">Loading…</div></div></section>`;
+  let photo = null, taxon = null, loc = null;
+  $("#lg-file").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    try { photo = await fitJpeg(f, 1600); const u = URL.createObjectURL(photo); $("#lg-ph").innerHTML = `<img src="${u}" alt="Your photo">`; } catch(x) { toast("Couldn't read that photo"); } };
+  const chip = () => { $("#lg-chip").innerHTML = taxon ? `<span class="chip">${esc(taxon.name)}<button type="button" id="lg-x" aria-label="Remove">×</button></span>` : ""; const x = $("#lg-x"); if (x) x.onclick = () => { taxon = null; chip(); }; };
+  searchBox($("#lg-sp"), $("#lg-sp-r"), "taxa", t => { taxon = t; chip(); });
+  $("#lg-loc").onclick = () => { if (!navigator.geolocation) return toast("Location isn't available in this browser"); $("#lg-wh").textContent = "Finding you…";
+    navigator.geolocation.getCurrentPosition(p => { loc = {lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5), acc: Math.round(p.coords.accuracy)};
+      $("#lg-wh").textContent = `${loc.lat}, ${loc.lng} (±${loc.acc} m)`; }, () => { $("#lg-wh").textContent = "Couldn't get your location"; }); };
+  const paint = async () => { const box = $("#lg-drafts"); if (!box) return; const all = await draftsAll();
+    box.innerHTML = all.length ? all.map(x => `<div class="lg-d" data-k="${esc(x.key)}">${x.photo ? `<img alt="" data-ph>` : `<span class="lg-noph"></span>`}<div><b>${esc(x.taxon?.name || "Unidentified")}</b><small>${esc(new Date(x.when || x.t).toLocaleString(undefined, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}))}${x.loc ? " · location saved" : ""}</small>${x.notes ? `<small>${esc(x.notes.slice(0, 80))}</small>` : ""}</div><button class="btn small" type="button" data-del>Delete</button></div>`).join("")
+      : `<div class="empty">No drafts yet.</div>`;
+    box.querySelectorAll(".lg-d").forEach(el => { const x = all.find(y => y.key === el.dataset.k), im = el.querySelector("[data-ph]"); if (im && x.photo) im.src = URL.createObjectURL(x.photo); }); };
+  $("#lg-drafts").onclick = async e => { const b = e.target.closest("[data-del]"); if (!b) return; await draftDel(b.closest(".lg-d").dataset.k); paint(); toast("Draft deleted"); };
+  $("#lg-f").onsubmit = async e => { e.preventDefault();
+    if (!photo && !taxon) return toast("Add a photo or say what it is first");
+    if (!(await txDB())) return toast("This browser can't save drafts");
+    await txPut({["draft:" + Date.now()]: {t: Date.now(), photo, taxon, when: $("#lg-when").value, loc, notes: $("#lg-notes").value.trim()}});
+    toast("Draft saved on this device"); viewLog(); };
+  paint();
 }
 function viewJoinPrivate(){
   if (!requireAuth("join/private")) return;
@@ -3272,6 +3324,7 @@ async function route(){
     else if (parts[0]==="privacy" || parts[0]==="terms") viewLegal(parts[0]);
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="welcome") await viewWelcome(params);
+    else if (parts[0]==="log") await viewLog();
     else if (parts[0]==="dm") await (parts[1] ? viewThread(decodeURIComponent(parts[1]), params) : viewInbox());
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);

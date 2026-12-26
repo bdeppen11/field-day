@@ -1074,3 +1074,26 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .w-league{display:flex;align-items:center;gap:10px}
 .w-league > a{flex:1;min-width:0;color:inherit;text-decoration:none}
 .w-league h3{margin:0;font-size:16px}
+
+/* Dec 26: welcome's two iNaturalist options; the Log button in the bottom bar; Log a Sighting */
+.w-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.w-opt{display:flex;flex-direction:column;gap:4px;text-align:left;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:12px 14px;cursor:pointer;font:inherit}
+.w-opt b{font-size:15px}.w-opt small{color:var(--muted);font-size:13px;line-height:1.35}
+.w-choice .w-opt[aria-pressed="true"]{border-color:var(--forest);box-shadow:0 0 0 1.5px var(--forest);background:var(--forest-soft);color:var(--ink)}
+.w-opt[aria-pressed="true"] small{color:var(--ink)}
+@media (max-width:420px){.w-two{grid-template-columns:1fr}}
+.tabbar .tb-log svg{stroke-width:1.9}
+.tabbar .tb-log.on svg{fill:var(--forest-soft)}
+.lg-soon{flex-direction:column;gap:4px;border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,var(--surface))}
+.lg-soon span{color:var(--muted);font-size:14px}
+.lg-photo{cursor:pointer}
+.lg-ph{display:grid;place-items:center;aspect-ratio:1/1;max-width:340px;width:100%;margin:0 auto;border:2px dashed var(--line);border-radius:16px;color:var(--muted);font-weight:600;overflow:hidden;background:var(--bg)}
+.lg-ph{align-content:center;gap:6px}
+.lg-ph b{display:block;font-size:34px;color:var(--forest);line-height:1}
+.lg-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.lg-where{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:600;font-size:14px}
+.lg-drafts{display:flex;flex-direction:column;gap:8px}
+.lg-d{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:8px}
+.lg-d img,.lg-noph{width:56px;height:56px;border-radius:9px;object-fit:cover;flex:none;background:var(--forest-soft)}
+.lg-d > div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.lg-d small{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
