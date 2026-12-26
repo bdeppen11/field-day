@@ -900,17 +900,17 @@ function viewExplain(kind){
   handFont();
   const tree = kind === "tree", ex = "bdeppen11";
   const pts = tree ? ["New finds grow in as fresh leaves the next time you look.", "Tap a leaf to see your sighting; tap a branch to zoom in on that group.", "Share your tree with a link that shows a picture of it."]
-    : ["Chirp a good find, comment and reply.", "A New Leaf stamp marks someone's first-ever sighting of a species.", "Nothing is recommended or ranked: just your friends' finds from the past month, newest first."];
+    : ["Chirp a good find, comment and reply.", "A New Leaf stamp marks someone's first-ever sighting of a species.", "Nothing is recommended or ranked: just your friends' finds from the past year, newest first."];
   view.innerHTML = `<section class="card explain"><div class="eyebrow">${tree ? "Your tree of life" : "Peer Review"}</div>
       <h1>${tree ? "Every Species You Find Grows a Leaf" : "A Field Journal You Share With Friends"}</h1>
       <p>${tree ? "Link your iNaturalist account and kwero draws everything you've found as one living tree. Each species is a leaf with your own photo on it, set where it belongs on the tree of life. Find a new family or order and a new branch grows."
-        : "Peer Review shows the past 3 months' sightings from you and the people you follow, laid out as pages of a field journal. It's for cheering each other on. Identifications still happen on iNaturalist."}</p>
+        : "Peer Review shows the past year's sightings from you and the people you follow, laid out as pages of a field journal. It's for cheering each other on. Identifications still happen on iNaturalist."}</p>
       <ul class="explain-pts">${pts.map(p => `<li>${p}</li>`).join("")}</ul>
       <div class="row-wrap"><a class="btn primary" href="#/login?next=${tree ? "tree" : "review"}">Sign In or Create an Account</a>${tree ? `<a class="btn" href="#/tree/${ex}">See an Example Tree</a>` : ""}</div></section>
     ${tree ? "" : `<section class="lhead"><h2>A Sample Page</h2><p class="muted" style="margin:0">Recent sightings from @${ex}, as they look in Peer Review.</p></section><section class="feed-col journal" id="ex-j"></section>`}`;
   if (!tree) mountJournal($("#ex-j"), {logins: [ex], since: null, paged: 1, sheets: true, names: new Map([[ex, {login: ex, name: ex}]]), end: seen => seen ? "" : "No sightings yet."});
 }
-// ---- Peer Review › Map: sightings from the past month on a map, colored by group, with filters ----
+// ---- Peer Review › Map: sightings from the past year on a map, colored by group, with filters ----
 // "Following" = you + the people you follow (asked live from iNaturalist). "Everyone" = every public kwero profile; for now also
 // live (split into batches of usernames); before launch this switches to a copy the database refreshes once a day.
 const MAP_GROUPS = [["birds", "Birds", "#2F6FD0"], ["mammals", "Mammals", "#8A5A35"], ["reptiles", "Reptiles", "#C99A12"], ["amphibians", "Amphibians", "#1F9E89"],
@@ -933,11 +933,11 @@ async function mapSightings(scope){
     if (names.size) { const { data: P } = await sb.from("profiles").select("inat_login, display_name").in("inat_login", [...names.values()].map(p => p.login));
       (P || []).forEach(p => { const l = String(p.inat_login).toLowerCase(); kwero.add(l); const n = names.get(l); if (n && p.display_name) n.name = p.display_name; }); }
   }
-  const logins = [...names.values()].map(p => p.login), d1 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), chunks = [];
+  const logins = [...names.values()].map(p => p.login), d1 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), chunks = [];
   for (let i = 0; i < logins.length; i += 150) chunks.push(logins.slice(i, i + 150));
   const fields = "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url";
   const parts = await pool(chunks, 3, async ch => { const out = [];
-    for (let page = 1; page <= 3; page++) {   // up to 600 sightings per batch of people
+    for (let page = 1; page <= 5; page++) {   // up to 1,000 sightings per batch of people
       const q = new URLSearchParams({user_id: ch.join(","), d1, verifiable: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc", fields});
       const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) throw new Error("iNaturalist returned " + r.status);
       const d = await r.json(); out.push(...(d.results || [])); if (page * 200 >= (d.total_results || 0)) break; }
@@ -949,19 +949,19 @@ async function viewReviewMap(){
   if (!session) return viewExplain("review");
   handFont();
   let scope = store.get("fd.mapScope.v1") === "everyone" ? "everyone" : "following";
-  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 30, rg: false, who: ""};
+  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: false, who: ""};
   view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1>${reviewTabs("map")}</section>
     <section class="pm card">
       <div class="pm-bar"><div class="tabs" id="pm-scope" role="tablist" aria-label="Whose sightings">
           <button class="tab" type="button" data-s="following" aria-pressed="${scope === "following"}">You &amp; Following</button>
           <button class="tab" type="button" data-s="everyone" aria-pressed="${scope === "everyone"}">Everyone on kwero</button></div>
         <span class="hint" id="pm-n" aria-live="polite">Loading…</span></div>
-      <div class="pm-filters"><select id="pm-days" aria-label="When"><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
+      <div class="pm-filters"><select id="pm-days" aria-label="When"><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
         <select id="pm-who" aria-label="Whose sightings"><option value="">All people</option></select>
         <label class="check"><input type="checkbox" id="pm-rg"> Research grade only</label></div>
       <div class="pm-chips" id="pm-chips" aria-label="Groups: tap to show or hide"></div>
       <div class="pm-map" id="pm-map" aria-label="Map of sightings"></div>
-      <p class="hint" style="margin:0">Each dot is a sighting from the past month (tap it). Hollow dots are approximate: iNaturalist blurs some locations to protect people and rare species; hidden locations aren't shown. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
+      <p class="hint" style="margin:0">Each dot is a sighting from the past year (tap it). Hollow dots are approximate: iNaturalist blurs some locations to protect people and rare species; hidden locations aren't shown. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
     </section>`;
   const el = $("#pm-map"); if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return; }
   const map = LF.map(el, {worldCopyJump: true}); LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
@@ -970,7 +970,7 @@ async function viewReviewMap(){
   const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
   const paint = () => { if (!data) return; layer.clearLayers();
     const cut = Date.now() - st.days * 864e5 - 864e5 / 2, counts = {};
-    const keep = data.obs.filter(o => { const when = Date.parse(o.time_observed_at || o.observed_on || 0); if (st.days < 30 && when < cut) return false;
+    const keep = data.obs.filter(o => { const when = Date.parse(o.time_observed_at || o.observed_on || 0); if (st.days < 365 && when < cut) return false;
       if (st.rg && o.quality_grade !== "research") return false; if (st.who && String(o.user?.login).toLowerCase() !== st.who) return false;
       const g = groupOf(o); counts[g] = (counts[g] || 0) + 1; return st.groups.has(g); });
     $("#pm-chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k] || 0}</small></button>`).join("")
@@ -991,7 +991,7 @@ async function viewReviewMap(){
     const who = $("#pm-who"), people = [...new Set(data.obs.map(o => String(o.user?.login || "").toLowerCase()))].filter(Boolean)
       .map(l => [l, data.names.get(l)?.name || l]).sort((a, b) => a[1].localeCompare(b[1]));
     who.innerHTML = `<option value="">All people</option>` + people.map(([l, n]) => `<option value="${esc(l)}">${esc(n)}</option>`).join(""); st.who = "";
-    if (!data.obs.length) $("#pm-n").textContent = scope === "everyone" ? "No public sightings in the past month." : "No sightings in the past month. Follow people to see theirs.";
+    if (!data.obs.length) $("#pm-n").textContent = scope === "everyone" ? "No public sightings in the past year." : "No sightings in the past year. Follow people to see theirs.";
     paint(); };
   $("#pm-scope").onclick = e => { const b = e.target.closest("[data-s]"); if (!b || b.dataset.s === scope) return; scope = b.dataset.s; store.set("fd.mapScope.v1", scope);
     $("#pm-scope").querySelectorAll("[data-s]").forEach(x => x.setAttribute("aria-pressed", x === b)); load(); };
@@ -1009,7 +1009,7 @@ async function viewStream(){
   if (!session) return viewExplain("review");
   if (/^#\/(review|feed|stream)\/map/.test(location.hash)) return viewReviewMap();
   handFont();
-  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">posted in the past 3 months by you &amp; the people you follow</p>${reviewTabs("list")}</section>
+  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">posted in the past year by you &amp; the people you follow</p>${reviewTabs("list")}</section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
@@ -1022,14 +1022,14 @@ async function viewStream(){
   const friendsN = names.size;
   if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Nothing to Review Yet</h2>
-      <p class="muted" style="margin:0">Follow people and their sightings from the past 3 months will show up here, newest first.</p><div><a class="btn primary" href="#/me/following">Find People to Follow</a></div></div>`; return; }
-  const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);   // nothing posted more than 3 months ago
+      <p class="muted" style="margin:0">Follow people and their sightings from the past year will show up here, newest first.</p><div><a class="btn primary" href="#/me/following">Find People to Follow</a></div></div>`; return; }
+  const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);   // nothing posted more than a year ago
   // "You're all caught up": a line under the posts that are new since you last opened Peer Review (remembered on this device)
   const SEEN = "fd.revSeen.v1:" + meId; let lastSeen = 0; try { lastSeen = +localStorage.getItem(SEEN) || 0; localStorage.setItem(SEEN, String(Date.now())); } catch(e) {}
   const MAX = 200;   // at most 200 posts, loaded 20 at a time as you scroll
   mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true, byUpload: true, caughtUp: lastSeen, max: MAX,
-    end: seen => seen ? (seen >= MAX ? `That's the latest ${MAX} posts.` : `That's everything from the past 3 months.`) + (friendsN ? "" : ` <a href="#/me/following">Follow people</a> to see theirs too.`)
-      : `No sightings in the past 3 months${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/me/following">Follow people</a> to see theirs.`}`});
+    end: seen => seen ? (seen >= MAX ? `That's the latest ${MAX} posts.` : `That's everything from the past year.`) + (friendsN ? "" : ` <a href="#/me/following">Follow people</a> to see theirs too.`)
+      : `No sightings in the past year${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/me/following">Follow people</a> to see theirs.`}`});
 }
 
 // ---- The journal: sightings as notebook entries (used by the Feed and by your Journal on your profile page) ----
