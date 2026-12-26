@@ -1505,6 +1505,8 @@ async function viewLeague(code){
         <div class="tabs" id="ledgerTabs"><button class="tab" type="button" data-f="all" aria-pressed="true">All</button><button class="tab" type="button" data-f="only" aria-pressed="false">Only Them</button></div></div>
       <div class="species" id="species"></div>
     </section>
+    <section class="card" id="l-recent"><h2 style="font-size:20px">Recent Sightings</h2><div class="lr-grid" id="lr-grid"><div class="empty">Loading…</div></div></section>
+    <section class="card" id="l-chat"><h2 style="font-size:20px">League Chat</h2><div id="lc-body"><div class="empty">Loading…</div></div></section>
     <p class="muted" style="font-size:12px;text-align:center">Data from <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a>. New sightings can take a few minutes to appear.</p>`;
   if (L.patch) patchMap($("#l-map"), L.patch);
   if ($("#l-invite")) $("#l-invite").onclick = () => copy(invite, "Invite link copied" + (L.has_password ? " (share the password separately)" : ""));
@@ -1582,6 +1584,43 @@ async function viewLeague(code){
     } catch(e) {}
   };
   $("#l-refresh").onclick = () => load(true);
+  // ---- league home: recent sightings that count, and the league's group chat (members only; needs league_chat.sql) ----
+  const logins = members.map(m => m.inat_login).filter(Boolean), nameOf = id => { const m = members.find(x => x.user_id === id); return m?.display_name || m?.inat_login || "Someone"; };
+  (async () => { const g = $("#lr-grid"); if (!g) return;
+    if (!logins.length) { g.innerHTML = `<div class="empty">No sightings yet.</div>`; return; }
+    try { const d = await inat("/observations", {...obsParams(L), user_id: logins.join(","), photos: "true", per_page: 12, order_by: "created_at", order: "desc"});
+      const rs = (d.results || []).filter(o => o.photos?.[0]);
+      g.innerHTML = rs.length ? rs.map(o => { const who = members.find(m => (m.inat_login || "").toLowerCase() === (o.user?.login || "").toLowerCase());
+        return `<a class="lr" href="#/post/${o.id}"><img loading="lazy" alt="" src="${esc(String(o.photos[0].url).replace("/square.", "/small."))}"><b>${esc(cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"))}</b><small>${esc(who?.display_name || o.user?.login || "")} · ${esc(ago(o.created_at))}</small></a>`; }).join("")
+        : `<div class="empty">No sightings yet. Time to get outside.</div>`;
+    } catch(e) { g.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; } })();
+  const cb = $("#lc-body");
+  if (cb && !isMember) cb.innerHTML = `<p class="muted" style="margin:0">Join the league to chat with the other players.</p>`;
+  else if (cb) {
+    cb.innerHTML = `<ol class="lc-list" id="lc-list"></ol><form class="lc-form" id="lc-f"><input id="lc-in" maxlength="1000" placeholder="Message the league…" autocomplete="off" aria-label="Message the league"><button class="btn primary small" type="submit">Send</button></form>`;
+    let lastKey = "";
+    const paintChat = async () => { const list = $("#lc-list"); if (!list) return false;
+      const { data, error } = await sb.from("league_chat").select("id, sender, body, created_at").eq("league_id", L.id).order("created_at", {ascending: false}).limit(60);
+      if (error) { cb.innerHTML = `<p class="muted" style="margin:0">${/league_chat|schema cache|relation/i.test(error.message) ? "League chat switches on once league_chat.sql has been run in Supabase." : esc(error.message)}</p>`; return false; }
+      const rows = (data || []).filter(m => !blocked.has(m.sender)).reverse(), key = rows.map(m => m.id).join();
+      if (key === lastKey) return true; lastKey = key;
+      const near = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+      list.innerHTML = rows.length ? rows.map(m => { const mine = m.sender === session.user.id;
+        return `<li class="lc-m${mine ? " mine" : ""}" data-id="${m.id}" data-s="${m.sender}">${mine ? "" : `<b>${esc(nameOf(m.sender))}</b>`}<span>${esc(m.body)}</span><small>${esc(ago(m.created_at))}${mine ? ` · <button type="button" class="linkish lc-del">Delete</button>` : ` · <button type="button" class="linkish lc-rep">Report</button>`}</small></li>`; }).join("")
+        : `<li class="empty">No messages yet. Say hi to the league!</li>`;
+      if (near || list.dataset.first !== "1") { list.scrollTop = list.scrollHeight; list.dataset.first = "1"; }
+      return true; };
+    $("#lc-f").onsubmit = async e => { e.preventDefault(); const i = $("#lc-in"), body = i.value.trim(); if (!body) return; i.disabled = true;
+      const { error } = await sb.from("league_chat").insert({league_id: L.id, body}); i.disabled = false;
+      if (error) return toast(/league_chat|schema cache|relation/i.test(error.message) ? "League chat isn't switched on yet" : error.message);
+      i.value = ""; i.focus(); paintChat(); };
+    cb.addEventListener("click", async e => { const li = e.target.closest(".lc-m"); if (!li) return;
+      if (e.target.closest(".lc-del")) { const { error } = await sb.from("league_chat").delete().eq("id", li.dataset.id); if (error) return toast(error.message); paintChat(); }
+      if (e.target.closest(".lc-rep")) moderate({id: li.dataset.s, name: nameOf(li.dataset.s), kind: "message", ref: "league:" + L.code + ":" + li.dataset.id, after: () => { lastKey = ""; paintChat(); }}); });
+    paintChat().then(on => { if (!on) return; const t = setInterval(() => { if (!document.body.contains(cb)) return clearInterval(t); if (!document.hidden) paintChat(); }, 8000); });
+  }
+  // deep link for a future home-screen widget: /l/CODE?go=chat (or #/l/CODE?go=chat) opens the league at its chat
+  { const go = new URLSearchParams((location.hash.split("?")[1]) || "").get("go"); if (go === "chat" || go === "recent") setTimeout(() => $(go === "chat" ? "#l-chat" : "#l-recent")?.scrollIntoView({block: "start"}), 400); }
   load(false);
 }
 
@@ -3334,7 +3373,7 @@ async function route(){
   } catch(e){ view.innerHTML = `<div class="card"><h2>Something Went Wrong</h2><p class="err">${esc(errMsg(e))}</p></div>`; }
 }
 // Real league URLs (/l/CODE) exist for link previews; inside the app we use hash routes.
-{ const m = location.pathname.match(/^\/l\/([a-z0-9]+)\/?$/i); if (m) history.replaceState(null, "", "/#/l/" + m[1].toLowerCase()); }
+{ const m = location.pathname.match(/^\/l\/([a-z0-9]+)\/?$/i); if (m) history.replaceState(null, "", "/#/l/" + m[1].toLowerCase() + (location.search || "")); }   // ?go=chat survives (widget taps)
 { const m = location.pathname.match(/^\/t\/([A-Za-z0-9_-]+)\/?$/); if (m) history.replaceState(null, "", "/#/tree/" + m[1]); }
 // back from iNaturalist's sign-in page (/auth/inaturalist?code=…&state=…): finished once we know who's signed in
 const inatReturn = location.pathname.replace(/\/$/, "") === "/auth/inaturalist" ? new URLSearchParams(location.search) : null;
