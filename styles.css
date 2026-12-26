@@ -1126,3 +1126,26 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .caught-up b{font-family:Caveat,cursive;font-size:28px;font-weight:600;line-height:1.1}
 .caught-up small{color:var(--muted);font-size:13px}
 .caught-up{background:var(--page);clip-path:var(--tear);width:max-content;padding:20px 30px}
+
+/* Dec 27: Peer Review Journal | Map switch, and the sightings map */
+.pr-tabs{margin:6px 0 2px}
+.pm{max-width:860px;width:100%;margin:0 auto;gap:10px}
+.pm-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.pm-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pm-filters select{width:auto;min-width:0;padding:6px 10px;font-size:14px}
+.pm-filters .check{margin:0;font-size:14px}
+.pm-chips{display:flex;flex-wrap:wrap;gap:6px}
+.pm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:4px 10px;font-size:13px;font-weight:600;cursor:pointer}
+.pm-chip i{width:11px;height:11px;border-radius:50%;background:var(--c);flex:none}
+.pm-chip small{color:var(--muted);font-weight:500}
+.pm-chip[aria-pressed="false"]{opacity:.45}
+.pm-chip[aria-pressed="false"] i{background:transparent;box-shadow:inset 0 0 0 2px var(--c)}
+.pm-chip.pm-all{border-style:dashed}
+.pm-map{height:min(62vh,560px);min-height:320px;border-radius:12px;border:1px solid var(--line);z-index:0}
+.pm-pop{display:flex;flex-direction:column;gap:4px;min-width:170px}
+.pm-pop img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#eee}
+.pm-pop b{font-size:15px;color:#2a2620}
+.pm-pop small{color:#5a5145;font-size:12px}
+.pm-pop .btn{font-size:12px;padding:4px 10px}
+.pm-pop .btn.primary{color:#fff}
+.pm-pop .btn:not(.primary){color:#2a2620;background:#fff;border-color:#d9cdb0}
