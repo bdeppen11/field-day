@@ -417,7 +417,9 @@ async function viewMe(params){
       </form>
       <div class="tabs-pref" style="display:none"><h3>Your Tabs</h3>
         <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
-        <ol class="tp-list" id="tp-list"></ol></div>
+        <ol class="tp-list" id="tp-list"></ol>
+        <h3 style="margin-top:14px">Map Style</h3><p class="muted" style="margin:0">Used on every map in kwero, on this device.</p>
+        <div class="tabs" id="mp-style" role="radiogroup" aria-label="Map style"><button class="tab" type="button" data-v="street" aria-pressed="${mapStyle() === "street"}">Street Map</button><button class="tab" type="button" data-v="sat" aria-pressed="${mapStyle() === "sat"}">Satellite + State Lines</button></div></div>
     </div>
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}`;
@@ -454,6 +456,8 @@ async function viewMe(params){
 
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   inatApp().then(id => { const b = $("#p-inat-go"); if (!b || !id) return; b.hidden = false; b.onclick = () => startInat(next || "me"); });
+  $("#mp-style").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; store.set("fd.mapStyle.v1", b.dataset.v);
+    $("#mp-style").querySelectorAll("[data-v]").forEach(x => x.setAttribute("aria-pressed", x === b)); toast(b.dataset.v === "sat" ? "Maps will show satellite imagery" : "Maps will show the street map"); };
   // Your Tabs: drag a tab (or use its arrows) to reorder; saved to your profile (and this browser) and shown in the top bar right away
   { const list = $("#tp-list"); let order = tabOrder(), dragK = null;
     const save = async () => { store.set(TAB_KEY, order); if (profile) profile.tab_order = order.slice(); renderNav();
@@ -921,9 +925,8 @@ const ICONIC_GROUP = {Aves: "birds", Mammalia: "mammals", Reptilia: "reptiles", 
 // map markers: a push-pin in the group's color (faded when iNaturalist only gives an approximate spot); the needle tip marks the place
 const pinIcons = new Map();
 const pinIcon = (c, approx) => { const k = c + (approx ? ":a" : ""); if (!pinIcons.has(k)) pinIcons.set(k, LF.divIcon({className: "pm-pin" + (approx ? " approx" : ""), iconSize: [24, 36], iconAnchor: [12, 35], popupAnchor: [0, -30],
-  html: `<svg viewBox="0 0 24 36" width="24" height="36" aria-hidden="true"><ellipse cx="13.5" cy="34.6" rx="3.2" ry="1.1" fill="rgba(0,0,0,.28)"/><path d="M12 19.5 12.6 34.4 11.4 34.4Z" fill="#7a7f86"/>`
-    + `<path d="M8 13.5h8l-1.6 6.5H9.6Z" fill="${c}"/><path d="M8 13.5h8l-1.6 6.5H9.6Z" fill="rgba(0,0,0,.22)"/><rect x="5.5" y="12" width="13" height="3" rx="1.5" fill="${c}"/><rect x="5.5" y="12" width="13" height="3" rx="1.5" fill="rgba(0,0,0,.12)"/>`
-    + `<circle cx="12" cy="8" r="7.2" fill="${c}" stroke="rgba(0,0,0,.28)" stroke-width="1"/><ellipse cx="9.4" cy="5.6" rx="2.6" ry="1.9" fill="#fff" opacity=".55"/></svg>`})); return pinIcons.get(k); };
+  html: `<svg viewBox="0 0 24 36" width="24" height="36" aria-hidden="true"><path d="M12 19.5 12.6 34.4 11.4 34.4Z" fill="#7a7f86"/>`   // flat: just the group's color, no shading
+    + `<path d="M8 13.5h8l-1.6 6.5H9.6Z" fill="${c}"/><rect x="5.5" y="12" width="13" height="3" rx="1.5" fill="${c}"/><circle cx="12" cy="8" r="7.2" fill="${c}"/></svg>`})); return pinIcons.get(k); };
 const mapCache = new Map();   // scope → {t, obs, kwero:Set of logins on kwero, names:Map}
 const reviewTabs = on => `<div class="tabs pr-tabs" role="tablist"><a class="tab" role="tab" href="#/review" aria-pressed="${on === "list"}">Journal</a><a class="tab" role="tab" href="#/review/map" aria-pressed="${on === "map"}">Map</a></div>`;
 async function mapSightings(scope){
@@ -970,7 +973,7 @@ async function viewReviewMap(){
       <p class="hint" style="margin:0">Each pin is a sighting from the past year (tap it). Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species; hidden locations aren't shown. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
     </section>`;
   const el = $("#pm-map"); if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return; }
-  const map = LF.map(el, {worldCopyJump: true}); LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
+  const map = LF.map(el, {worldCopyJump: true}); baseLayer(map);
   map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map); setTimeout(() => map.invalidateSize(), 60);
   let data = null, fitted = false;
   const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
@@ -1469,11 +1472,20 @@ const latlng = loc => { const [a,b] = String(loc||"").split(",").map(Number); re
 const cap = s => s.replace(/(^|\s)\S/g, m => m.toUpperCase());
 // Leaflet is loaded as window.L; leagues are also called L inside views, so keep our own handle.
 const LF = window.L;
+// Map Style (Your Profile › Edit, saved on this device): the street map, or satellite imagery with only US state lines drawn on it
+const mapStyle = () => store.get("fd.mapStyle.v1") === "sat" ? "sat" : "street";
+let usStates = null;   // /us-states.json (US Census state outlines, simplified), loaded once when a satellite map first needs it
+function baseLayer(map){
+  if (mapStyle() !== "sat") return LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
+  LF.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom: 18, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics · State lines: US Census Bureau"}).addTo(map);
+  (usStates = usStates || fetch("/us-states.json").then(r => r.ok ? r.json() : null).catch(() => null))
+    .then(g => { if (g) LF.geoJSON(g, {interactive: false, style: {color: "#fff", weight: 1.4, opacity: .85, fill: false}}).addTo(map); });
+}
 function patchMap(el, patch, onPick){
   if (!LF) { el.hidden = true; return null; }
   el.hidden = false;
   const map = LF.map(el, {scrollWheelZoom:false});
-  LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:18, attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
+  baseLayer(map);
   const style = {color:"#b4472f", weight:2, fillColor:"#b4472f", fillOpacity:.12};
   let circle = null, dot = null;
   const set = p => {
