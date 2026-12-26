@@ -1114,3 +1114,8 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .lc-m.mine .linkish{color:inherit}
 .lc-form{display:flex;flex-direction:row;gap:8px}
 .lc-form input{flex:1;min-width:0;height:auto}
+
+/* Dec 27: league home polish: deep links land below the top bar */
+#l-chat,#l-recent{scroll-margin-top:72px}
+.lg-d > .lg-dact{flex:none;flex-direction:column;gap:6px;align-items:stretch}
+.lg-dact .btn{justify-content:center}

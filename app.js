@@ -603,7 +603,7 @@ async function viewWelcome(params){
     await loadProfile(); renderNav(); done("#w-1"); toast("Saved"); };
   $(".w-choice").onclick = e => { const b = e.target.closest("[data-c]"); if (!b) return;
     $(".w-choice").querySelectorAll("[data-c]").forEach(x => x.setAttribute("aria-pressed", x === b)); $(".w-new").hidden = b.dataset.c !== "new"; $("#w-inatF").hidden = false; $("#w-inat").focus(); };
-  if (profile?.inat_login) $("#w-inatF").hidden = false;
+  if (profile?.inat_login) { $("#w-inatF").hidden = false; $('.w-opt[data-c="have"]')?.setAttribute("aria-pressed", "true"); }
   inatApp().then(id => { if (!id) return; const g = $("#w-go"); if (g) { g.hidden = false; g.onclick = () => startInat("welcome?next=" + encodeURIComponent(next)); } const s = $("#w-soon"); if (s) s.hidden = true; });
   $("#w-inatF").onsubmit = async e => { e.preventDefault(); const err = $("#w-err"); err.hidden = true;
     const login = $("#w-inat").value.trim().replace(/^@/, ""); if (!login) return;
@@ -616,9 +616,11 @@ async function viewWelcome(params){
     if (error) { err.textContent = /inat_login_unique|duplicate key/i.test(error.message) ? `@${u.login} is already linked to another kwero account.` : error.message; err.hidden = false; return; }
     await loadProfile(); renderNav(); done("#w-2"); toast("Linked @" + u.login); };
   // a few public leagues running now, with Join buttons
-  const { data: Ls } = await sb.from("leagues").select("*").eq("visibility", "public").gte("d2", today()).order("created_at", {ascending: false}).limit(4);
+  const [{ data: Ls }, { data: mine }] = await Promise.all([sb.from("leagues").select("*").eq("visibility", "public").gte("d2", today()).order("created_at", {ascending: false}).limit(4),
+    sb.from("league_members").select("league_id").eq("user_id", session.user.id)]);
+  const myIds = new Set((mine || []).map(m => m.league_id)); if (myIds.size) done("#w-3");
   const box = $("#w-leagues"); if (!box) return;
-  box.innerHTML = (Ls || []).length ? Ls.map(L => `<div class="item w-league"><a href="#/l/${esc(L.code)}"><h3>${esc(L.name)}</h3><div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(whereText(L))}</div></a><button class="btn small primary" type="button" data-join="${esc(L.code)}">Join</button></div>`).join("")
+  box.innerHTML = (Ls || []).length ? Ls.map(L => `<div class="item w-league"><a href="#/l/${esc(L.code)}"><h3>${esc(L.name)}</h3><div class="meta">${esc(FORMATS[L.format]?.label)} · ${esc(whatCounts(L))} · ${esc(whereText(L))}</div></a>${myIds.has(L.id) ? `<a class="btn small" href="#/l/${esc(L.code)}">Joined ✓</a>` : `<button class="btn small primary" type="button" data-join="${esc(L.code)}">Join</button>`}</div>`).join("")
     : `<div class="empty">No public leagues running right now. Start the first one!</div>`;
   box.onclick = async e => { const b = e.target.closest("[data-join]"); if (!b) return; b.disabled = true;
     const { error } = await sb.rpc("join_league", {p_code: b.dataset.join}); if (error) { b.disabled = false; return toast(error.message); }
@@ -658,16 +660,25 @@ async function viewLog(){
   $("#lg-loc").onclick = () => { if (!navigator.geolocation) return toast("Location isn't available in this browser"); $("#lg-wh").textContent = "Finding you…";
     navigator.geolocation.getCurrentPosition(p => { loc = {lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5), acc: Math.round(p.coords.accuracy)};
       $("#lg-wh").textContent = `${loc.lat}, ${loc.lng} (±${loc.acc} m)`; }, () => { $("#lg-wh").textContent = "Couldn't get your location"; }); };
-  const paint = async () => { const box = $("#lg-drafts"); if (!box) return; const all = await draftsAll();
-    box.innerHTML = all.length ? all.map(x => `<div class="lg-d" data-k="${esc(x.key)}">${x.photo ? `<img alt="" data-ph>` : `<span class="lg-noph"></span>`}<div><b>${esc(x.taxon?.name || "Unidentified")}</b><small>${esc(new Date(x.when || x.t).toLocaleString(undefined, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}))}${x.loc ? " · location saved" : ""}</small>${x.notes ? `<small>${esc(x.notes.slice(0, 80))}</small>` : ""}</div><button class="btn small" type="button" data-del>Delete</button></div>`).join("")
+  let editKey = null, drafts = [];
+  const canFiles = (() => { try { return !!(navigator.canShare && navigator.canShare({files: [new File([""], "x.jpg", {type: "image/jpeg"})]})); } catch(e) { return false; } })();
+  const paint = async () => { const box = $("#lg-drafts"); if (!box) return; const all = await draftsAll(); drafts = all;
+    box.innerHTML = all.length ? all.map(x => `<div class="lg-d" data-k="${esc(x.key)}">${x.photo ? `<img alt="" data-ph>` : `<span class="lg-noph"></span>`}<div><b>${esc(x.taxon?.name || "Unidentified")}</b><small>${esc(new Date(x.when || x.t).toLocaleString(undefined, {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}))}${x.loc ? " · location saved" : ""}</small>${x.notes ? `<small>${esc(x.notes.slice(0, 80))}</small>` : ""}</div><div class="lg-dact"><button class="btn small" type="button" data-open>Open</button>${x.photo && canFiles ? `<button class="btn small" type="button" data-share>Share Photo</button>` : ""}<button class="btn small" type="button" data-del>Delete</button></div></div>`).join("")
       : `<div class="empty">No drafts yet.</div>`;
     box.querySelectorAll(".lg-d").forEach(el => { const x = all.find(y => y.key === el.dataset.k), im = el.querySelector("[data-ph]"); if (im && x.photo) im.src = URL.createObjectURL(x.photo); }); };
-  $("#lg-drafts").onclick = async e => { const b = e.target.closest("[data-del]"); if (!b) return; await draftDel(b.closest(".lg-d").dataset.k); paint(); toast("Draft deleted"); };
+  $("#lg-drafts").onclick = async e => { const b = e.target.closest("button"); if (!b) return; const k = b.closest(".lg-d").dataset.k, x = drafts.find(y => y.key === k); if (!x) return;
+    if (b.hasAttribute("data-del")) { await draftDel(k); if (editKey === k) editKey = null; paint(); return toast("Draft deleted"); }
+    if (b.hasAttribute("data-share")) { const txt = [x.taxon?.name, x.notes].filter(Boolean).join(": ");
+      try { await navigator.share({files: [new File([x.photo], "kwero-sighting.jpg", {type: x.photo.type || "image/jpeg"})], text: txt}); } catch(er) { if (er.name !== "AbortError") toast("Couldn't share that photo"); } return; }
+    if (b.hasAttribute("data-open")) { editKey = k; photo = x.photo || null; taxon = x.taxon || null; loc = x.loc || null; chip();
+      $("#lg-ph").innerHTML = photo ? `<img src="${URL.createObjectURL(photo)}" alt="Your photo">` : `<b>+</b> Add a photo`;
+      if (x.when) $("#lg-when").value = x.when; $("#lg-notes").value = x.notes || ""; $("#lg-wh").textContent = loc ? `${loc.lat}, ${loc.lng}${loc.acc ? ` (±${loc.acc} m)` : ""}` : "Not set";
+      $("#lg-f [type=submit]").textContent = "Save Changes"; $("#lg-f").scrollIntoView({block: "start", behavior: "smooth"}); toast("Draft opened"); } };
   $("#lg-f").onsubmit = async e => { e.preventDefault();
     if (!photo && !taxon) return toast("Add a photo or say what it is first");
     if (!(await txDB())) return toast("This browser can't save drafts");
-    await txPut({["draft:" + Date.now()]: {t: Date.now(), photo, taxon, when: $("#lg-when").value, loc, notes: $("#lg-notes").value.trim()}});
-    toast("Draft saved on this device"); viewLog(); };
+    await txPut({[editKey || "draft:" + Date.now()]: {t: Date.now(), photo, taxon, when: $("#lg-when").value, loc, notes: $("#lg-notes").value.trim()}});
+    toast(editKey ? "Draft updated" : "Draft saved on this device"); viewLog(); };
   paint();
 }
 function viewJoinPrivate(){
@@ -1492,7 +1503,7 @@ async function viewLeague(code){
       <div class="row-wrap">
         ${isMember ? `<button class="btn primary" id="l-invite" type="button">Copy Invite Link</button>` : session
           ? `<button class="btn primary" id="l-join" type="button">Join League</button>` : `<a class="btn primary" href="#/login?next=${encodeURIComponent("l/"+L.code)}">Sign In to Join</a>`}
-        <button class="btn" id="l-refresh" type="button">Refresh</button><span class="hint" id="l-upd" aria-live="polite"></span>
+        <button class="btn" id="l-refresh" type="button">Refresh</button><button class="btn" id="l-share" type="button">Share Standings</button><span class="hint" id="l-upd" aria-live="polite"></span>
         ${isMember && !isOwner ? `<button class="btn danger" id="l-leave" type="button">Leave</button>` : ""}
         ${isOwner ? `<a class="btn" href="#/l/${esc(L.code)}/edit">Edit League</a><button class="btn danger" id="l-delete" type="button">Delete League</button>` : ""}
       </div>
@@ -1586,19 +1597,24 @@ async function viewLeague(code){
   $("#l-refresh").onclick = () => load(true);
   // ---- league home: recent sightings that count, and the league's group chat (members only; needs league_chat.sql) ----
   const logins = members.map(m => m.inat_login).filter(Boolean), nameOf = id => { const m = members.find(x => x.user_id === id); return m?.display_name || m?.inat_login || "Someone"; };
-  (async () => { const g = $("#lr-grid"); if (!g) return;
+  const loadRecent = async () => { const g = $("#lr-grid"); if (!g) return;
     if (!logins.length) { g.innerHTML = `<div class="empty">No sightings yet.</div>`; return; }
     try { const d = await inat("/observations", {...obsParams(L), user_id: logins.join(","), photos: "true", per_page: 12, order_by: "created_at", order: "desc"});
       const rs = (d.results || []).filter(o => o.photos?.[0]);
       g.innerHTML = rs.length ? rs.map(o => { const who = members.find(m => (m.inat_login || "").toLowerCase() === (o.user?.login || "").toLowerCase());
         return `<a class="lr" href="#/post/${o.id}"><img loading="lazy" alt="" src="${esc(String(o.photos[0].url).replace("/square.", "/small."))}"><b>${esc(cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"))}</b><small>${esc(who?.display_name || o.user?.login || "")} · ${esc(ago(o.created_at))}</small></a>`; }).join("")
         : `<div class="empty">No sightings yet. Time to get outside.</div>`;
-    } catch(e) { g.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; } })();
+    } catch(e) { g.innerHTML = `<div class="err">Couldn't reach iNaturalist. Tap Refresh to try again.</div>`; } };
+  loadRecent(); let refreshChat = () => {};
+  $("#l-share").onclick = async () => { const top = ranked.filter(p => !p.error).slice(0, 3);
+    const txt = top.length && top[0].score > 0 ? `${L.name} on kwero: ` + top.map((p, i) => `${i + 1}. ${p.name} (${p.score})`).join(", ") : `Join ${L.name} on kwero`;
+    if (navigator.share && /Mobi|iPhone|Android/i.test(navigator.userAgent)) { try { await navigator.share({title: L.name + " · kwero", text: txt, url: invite}); return; } catch(e) { if (e.name === "AbortError") return; } }
+    try { await navigator.clipboard.writeText(txt + "\n" + invite); toast("Standings copied. Paste them anywhere"); } catch(e) { window.prompt("Copy this:", txt + " " + invite); } };
   const cb = $("#lc-body");
-  if (cb && !isMember) cb.innerHTML = `<p class="muted" style="margin:0">Join the league to chat with the other players.</p>`;
+  if (cb && !isMember) cb.innerHTML = `<p class="muted" style="margin:0">${session ? "Join the league to chat with the other players." : "Sign in and join the league to chat with the other players."}</p>`;
   else if (cb) {
     cb.innerHTML = `<ol class="lc-list" id="lc-list"></ol><form class="lc-form" id="lc-f"><input id="lc-in" maxlength="1000" placeholder="Message the league…" autocomplete="off" aria-label="Message the league"><button class="btn primary small" type="submit">Send</button></form>`;
-    let lastKey = "";
+    let lastKey = null;   // null: nothing painted yet (so an empty chat still shows its empty state)
     const paintChat = async () => { const list = $("#lc-list"); if (!list) return false;
       const { data, error } = await sb.from("league_chat").select("id, sender, body, created_at").eq("league_id", L.id).order("created_at", {ascending: false}).limit(60);
       if (error) { cb.innerHTML = `<p class="muted" style="margin:0">${/league_chat|schema cache|relation/i.test(error.message) ? "League chat switches on once league_chat.sql has been run in Supabase." : esc(error.message)}</p>`; return false; }
@@ -1606,7 +1622,7 @@ async function viewLeague(code){
       if (key === lastKey) return true; lastKey = key;
       const near = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
       list.innerHTML = rows.length ? rows.map(m => { const mine = m.sender === session.user.id;
-        return `<li class="lc-m${mine ? " mine" : ""}" data-id="${m.id}" data-s="${m.sender}">${mine ? "" : `<b>${esc(nameOf(m.sender))}</b>`}<span>${esc(m.body)}</span><small>${esc(ago(m.created_at))}${mine ? ` · <button type="button" class="linkish lc-del">Delete</button>` : ` · <button type="button" class="linkish lc-rep">Report</button>`}</small></li>`; }).join("")
+        return `<li class="lc-m${mine ? " mine" : ""}" data-id="${m.id}" data-s="${m.sender}">${mine ? "" : `<b>${esc(nameOf(m.sender))}</b>`}<span>${esc(m.body)}</span><small>${esc(ago(m.created_at))}${mine ? ` · <button type="button" class="linkish lc-del">Delete</button>` : ` · <button type="button" class="linkish lc-rep">Report or block</button>`}</small></li>`; }).join("")
         : `<li class="empty">No messages yet. Say hi to the league!</li>`;
       if (near || list.dataset.first !== "1") { list.scrollTop = list.scrollHeight; list.dataset.first = "1"; }
       return true; };
@@ -1616,9 +1632,13 @@ async function viewLeague(code){
       i.value = ""; i.focus(); paintChat(); };
     cb.addEventListener("click", async e => { const li = e.target.closest(".lc-m"); if (!li) return;
       if (e.target.closest(".lc-del")) { const { error } = await sb.from("league_chat").delete().eq("id", li.dataset.id); if (error) return toast(error.message); paintChat(); }
-      if (e.target.closest(".lc-rep")) moderate({id: li.dataset.s, name: nameOf(li.dataset.s), kind: "message", ref: "league:" + L.code + ":" + li.dataset.id, after: () => { lastKey = ""; paintChat(); }}); });
-    paintChat().then(on => { if (!on) return; const t = setInterval(() => { if (!document.body.contains(cb)) return clearInterval(t); if (!document.hidden) paintChat(); }, 8000); });
+      if (e.target.closest(".lc-rep")) moderate({id: li.dataset.s, name: nameOf(li.dataset.s), kind: "message", ref: "league:" + L.code + ":" + li.dataset.id, after: () => { lastKey = null; paintChat(); }}); });
+    refreshChat = () => { lastKey = null; paintChat(); };
+    paintChat().then(on => { if (!on) return; const vis = () => { if (!document.body.contains(cb)) return document.removeEventListener("visibilitychange", vis); if (!document.hidden) paintChat(); };
+      document.addEventListener("visibilitychange", vis);
+      const t = setInterval(() => { if (!document.body.contains(cb)) return clearInterval(t); if (!document.hidden) paintChat(); }, 8000); });
   }
+  $("#l-refresh").onclick = () => { load(true); loadRecent(); refreshChat(); };
   // deep link for a future home-screen widget: /l/CODE?go=chat (or #/l/CODE?go=chat) opens the league at its chat
   { const go = new URLSearchParams((location.hash.split("?")[1]) || "").get("go"); if (go === "chat" || go === "recent") setTimeout(() => $(go === "chat" ? "#l-chat" : "#l-recent")?.scrollIntoView({block: "start"}), 400); }
   load(false);
@@ -3369,6 +3389,7 @@ async function route(){
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
     else if (parts[0]==="l" && parts[1]) await viewLeague(parts[1].toLowerCase());
+    else if (session) { location.replace(TABS[tabOrder()[0]].href()); return; }
     else viewHome();
   } catch(e){ view.innerHTML = `<div class="card"><h2>Something Went Wrong</h2><p class="err">${esc(errMsg(e))}</p></div>`; }
 }
