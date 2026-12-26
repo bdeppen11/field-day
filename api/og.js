@@ -1,6 +1,6 @@
 // Standings image for link previews: /api/og?code=XXXX  (1200x630 PNG)
 import { ImageResponse } from "@vercel/og";
-import { leaguePreview, standings, FORMATS, UNITS, whatCounts, dateText } from "./_shared.js";
+import { leaguePreview, standings, cachedStandings, FORMATS, UNITS, whatCounts, dateText } from "./_shared.js";
 
 export const config = { runtime: "edge" };
 
@@ -11,7 +11,11 @@ export default async function handler(req) {
   const { searchParams, origin } = new URL(req.url);
   const code = searchParams.get("code") || "";
   let L = null, rows = [];
-  try { L = await leaguePreview(origin, code); if (L) rows = await standings(L); } catch (e) { L = null; }
+  try { L = await leaguePreview(origin, code);
+    if (L) { L.code = L.code || code;
+      // standings a member saved in the last hour are used as-is (fast, and they match the app); otherwise ask iNaturalist
+      const c = await cachedStandings(origin, L).catch(() => null);
+      rows = c && c.age < 3600000 && c.rows.length ? c.rows : await standings(L); } } catch (e) { L = null; }
 
   const title = L ? L.name : "kwero";
   const sub = L ? `${FORMATS[L.format] || ""} · ${whatCounts(L)} · ${dateText(L)}` : "Friendly species-spotting leagues with your friends";

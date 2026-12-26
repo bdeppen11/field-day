@@ -61,3 +61,28 @@ export async function standings(L, limit = 12) {
   });
   return players.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 }
+
+// The standings a league member last saved to kwero (league_standings_get), scored like standings() below.
+// Returns { rows, age } (age in ms) or null when nothing is saved yet (or standings_cache.sql isn't run).
+export async function cachedStandings(origin, L) {
+  const { url, key } = await siteConfig(origin);
+  const r = await fetch(url + "/rest/v1/rpc/league_standings_get", {
+    method: "POST", headers: { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_code: String(L.code || "").toLowerCase() })
+  });
+  if (!r.ok) return null;
+  const s = (await r.json())[0];
+  if (!s || !Array.isArray(s.payload?.p)) return null;
+  const players = s.payload.p.filter(p => !p.error).map(p => ({ name: p.name || p.login || "Player", species: (p.species || []).map(x => ({ id: x.id, obs: x.obs })) }));
+  return { rows: scorePlayers(L, players), age: Date.now() - Date.parse(s.updated_at) };
+}
+function scorePlayers(L, players) {
+  const owners = new Map();
+  players.forEach(p => p.species.forEach(s => owners.set(s.id, (owners.get(s.id) || 0) + 1)));
+  players.forEach(p => {
+    const only = p.species.filter(s => players.length > 1 && owners.get(s.id) === 1).length;
+    const pts = p.species.reduce((a, s) => a + rarityPoints(s.obs), 0);
+    p.score = L.format === "rarity" ? pts : L.format === "unique" ? only : p.species.length;
+  });
+  return players.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+}

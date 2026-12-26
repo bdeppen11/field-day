@@ -1,5 +1,5 @@
 // /l/:code → the normal app page, with link-preview tags for iMessage, WhatsApp, Slack, etc.
-import { leaguePreview, FORMATS, whatCounts, dateText } from "./_shared.js";
+import { leaguePreview, cachedStandings, FORMATS, UNITS, whatCounts, dateText } from "./_shared.js";
 
 export const config = { runtime: "edge" };
 
@@ -16,7 +16,11 @@ export default async function handler(req) {
   if (L) {
     const n = (L.members || []).length;
     const title = `${L.name} · kwero`;
-    const desc = `${FORMATS[L.format] || ""} · ${whatCounts(L)} · ${dateText(L)} · ${n} player${n === 1 ? "" : "s"}. Tap to see the standings and join.`;
+    // top 3 from the standings a member last saved (if any), so the preview text itself shows who's winning
+    let top = ""; try { L.code = L.code || code; const c = await cachedStandings(origin, L);
+      const t = c ? c.rows.filter(r => r.score > 0).slice(0, 3) : [];
+      if (t.length) top = t.map((r, i) => `${i + 1}. ${r.name.slice(0, 24)} ${r.score}`).join(" · ") + ` ${UNITS[L.format] || ""}. `; } catch (e) {}
+    const desc = top + `${FORMATS[L.format] || ""} · ${whatCounts(L)} · ${dateText(L)} · ${n} player${n === 1 ? "" : "s"}. Tap to see the standings and join.`;
     const bucket = Math.floor(Date.now() / 900000); // new image URL every 15 min
     const img = `${origin}/api/og?code=${encodeURIComponent(code)}&t=${bucket}`;
     tags = `<meta property="og:type" content="website">
