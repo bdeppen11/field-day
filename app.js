@@ -904,7 +904,7 @@ function viewExplain(kind){
   view.innerHTML = `<section class="card explain"><div class="eyebrow">${tree ? "Your tree of life" : "Peer Review"}</div>
       <h1>${tree ? "Every Species You Find Grows a Leaf" : "A Field Journal You Share With Friends"}</h1>
       <p>${tree ? "Link your iNaturalist account and kwero draws everything you've found as one living tree. Each species is a leaf with your own photo on it, set where it belongs on the tree of life. Find a new family or order and a new branch grows."
-        : "Peer Review shows the past month's sightings from you and the people you follow, laid out as pages of a field journal. It's for cheering each other on. Identifications still happen on iNaturalist."}</p>
+        : "Peer Review shows the past 3 months' sightings from you and the people you follow, laid out as pages of a field journal. It's for cheering each other on. Identifications still happen on iNaturalist."}</p>
       <ul class="explain-pts">${pts.map(p => `<li>${p}</li>`).join("")}</ul>
       <div class="row-wrap"><a class="btn primary" href="#/login?next=${tree ? "tree" : "review"}">Sign In or Create an Account</a>${tree ? `<a class="btn" href="#/tree/${ex}">See an Example Tree</a>` : ""}</div></section>
     ${tree ? "" : `<section class="lhead"><h2>A Sample Page</h2><p class="muted" style="margin:0">Recent sightings from @${ex}, as they look in Peer Review.</p></section><section class="feed-col journal" id="ex-j"></section>`}`;
@@ -913,7 +913,7 @@ function viewExplain(kind){
 async function viewStream(){
   if (!session) return viewExplain("review");
   handFont();
-  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">posted in the past month by you &amp; the people you follow</p></section>
+  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">posted in the past 3 months by you &amp; the people you follow</p></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);
@@ -926,11 +926,14 @@ async function viewStream(){
   const friendsN = names.size;
   if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: profile.avatar_url || null, me: true});   // your own sightings show up too
   if (!names.size) { box.innerHTML = `<div class="card s-empty"><h2 style="font-size:20px">Nothing to Review Yet</h2>
-      <p class="muted" style="margin:0">Follow people and their sightings from the past month will show up here, newest first.</p><div><a class="btn primary" href="#/me/following">Find People to Follow</a></div></div>`; return; }
-  const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);   // nothing older than a month
-  mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true, byUpload: true,
-    end: seen => seen ? `That's everything from the past month.${friendsN ? "" : ` <a href="#/me/following">Follow people</a> to see theirs too.`}`
-      : `No sightings in the past month${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/me/following">Follow people</a> to see theirs.`}`});
+      <p class="muted" style="margin:0">Follow people and their sightings from the past 3 months will show up here, newest first.</p><div><a class="btn primary" href="#/me/following">Find People to Follow</a></div></div>`; return; }
+  const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);   // nothing posted more than 3 months ago
+  // "You're all caught up": a line under the posts that are new since you last opened Peer Review (remembered on this device)
+  const SEEN = "fd.revSeen.v1:" + meId; let lastSeen = 0; try { lastSeen = +localStorage.getItem(SEEN) || 0; localStorage.setItem(SEEN, String(Date.now())); } catch(e) {}
+  const MAX = 200;   // at most 200 posts, loaded 20 at a time as you scroll
+  mountJournal(box, {logins: [...names.values()].map(p => p.login), names, since, sheets: true, byUpload: true, caughtUp: lastSeen, max: MAX,
+    end: seen => seen ? (seen >= MAX ? `That's the latest ${MAX} posts.` : `That's everything from the past 3 months.`) + (friendsN ? "" : ` <a href="#/me/following">Follow people</a> to see theirs too.`)
+      : `No sightings in the past 3 months${friendsN ? " from you or the people you follow" : ""}. ${friendsN ? "" : `<a href="#/me/following">Follow people</a> to see theirs.`}`});
 }
 
 // ---- The journal: sightings as notebook entries (used by the Feed and by your Journal on your profile page) ----
@@ -1128,7 +1131,13 @@ function mountJournal(box, opt){
         el.insertAdjacentHTML("beforeend", `<a class="e-leaf" href="#/tree/${encodeURIComponent(l)}?leaf=${sp}" title="The first time @${esc(l)} found this species: a new leaf on their tree">${leafIcon}<span>New Leaf</span></a>`); } } };
 
   const fetchObs = (per, pg) => { const q = {user_id: logins.join(","), photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: per, page: pg}; if (since) { if (opt.byUpload) q.created_d1 = since; else q.d1 = since; } if (opt.byUpload) q.order_by = "created_at"; if (opt.ids) q.id = opt.ids.join(","); return inat("/observations", q); };   // Peer Review: newest uploads first (so nobody's sighting gets missed); journals: by date seen
+  let caught = false;
   const addObs = async obs => {   // write entries onto the page, then fill in descriptions, good eyes and comments
+    if (opt.caughtUp && !opt.paged && !caught) { const i = obs.findIndex(o => Date.parse(o.created_at) <= opt.caughtUp);
+      if (i >= 0) { caught = true;   // split this batch around the "caught up" line (it goes between sheets, never inside one)
+        if (i > 0) await addObs(obs.slice(0, i));
+        posts.insertAdjacentHTML("beforeend", `<div class="caught-up" role="note" style="--tear:${tear()}"><span class="cu-tick" aria-hidden="true">✓</span><b>You're all caught up</b><small>${posts.querySelector("[data-obs]") ? "You've seen everything new since your last visit." : "Nothing new since your last visit."} Older posts below.</small></div>`);
+        return addObs(obs.slice(i)); } }
     if (!opt.sheets) posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
     else obs.forEach(o => { const login = String(o.user?.login || "").toLowerCase(), last = posts.lastElementChild;
       if (last && last.dataset.login === login) { const sh = last.querySelector(".sheet"); sh.classList.add("multi"); sh.querySelector(".sheet-posts").insertAdjacentHTML("beforeend", post(o)); }   // same person again: same sheet
@@ -1174,7 +1183,7 @@ function mountJournal(box, opt){
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
     try { const d = await fetchObs(20, page);
-      total = Math.min(d.total_results || 0, 10000); const obs = d.results || []; seen += obs.length; page++;
+      total = Math.min(d.total_results || 0, opt.max || 10000); const obs = (d.results || []).slice(0, Math.max(0, total - seen)); seen += obs.length; page++;
       await addObs(obs);
       if (!obs.length) total = seen;
       endEl.innerHTML = seen < total ? "" : opt.end(seen);

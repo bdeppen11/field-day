@@ -1119,3 +1119,10 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 #l-chat,#l-recent{scroll-margin-top:72px}
 .lg-d > .lg-dact{flex:none;flex-direction:column;gap:6px;align-items:stretch}
 .lg-dact .btn{justify-content:center}
+
+/* Dec 27: Peer Review "You're all caught up" line (between sheets) */
+.caught-up{display:flex;flex-direction:column;align-items:center;gap:2px;margin:26px auto;padding:14px 22px;text-align:center;max-width:100%;color:var(--ink)}
+.caught-up .cu-tick{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--forest);color:var(--forest);font-weight:800;font-size:17px;margin-bottom:4px}
+.caught-up b{font-family:Caveat,cursive;font-size:28px;font-weight:600;line-height:1.1}
+.caught-up small{color:var(--muted);font-size:13px}
+.caught-up{background:var(--page);clip-path:var(--tear);width:max-content;padding:20px 30px}
