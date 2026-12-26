@@ -918,6 +918,12 @@ const MAP_GROUPS = [["birds", "Birds", "#2F6FD0"], ["mammals", "Mammals", "#8A5A
   ["animals", "Other Animals", "#5C6B7A"], ["plants", "Plants", "#3E8E3E"], ["fungi", "Fungi", "#B23A48"], ["other", "Other", "#9A938A"]];
 const ICONIC_GROUP = {Aves: "birds", Mammalia: "mammals", Reptilia: "reptiles", Amphibia: "amphibians", Actinopterygii: "fish", Insecta: "insects",
   Arachnida: "spiders", Mollusca: "molluscs", Animalia: "animals", Plantae: "plants", Fungi: "fungi"};
+// map markers: a push-pin in the group's color (faded when iNaturalist only gives an approximate spot); the needle tip marks the place
+const pinIcons = new Map();
+const pinIcon = (c, approx) => { const k = c + (approx ? ":a" : ""); if (!pinIcons.has(k)) pinIcons.set(k, LF.divIcon({className: "pm-pin" + (approx ? " approx" : ""), iconSize: [24, 36], iconAnchor: [12, 35], popupAnchor: [0, -30],
+  html: `<svg viewBox="0 0 24 36" width="24" height="36" aria-hidden="true"><ellipse cx="13.5" cy="34.6" rx="3.2" ry="1.1" fill="rgba(0,0,0,.28)"/><path d="M12 19.5 12.6 34.4 11.4 34.4Z" fill="#7a7f86"/>`
+    + `<path d="M8 13.5h8l-1.6 6.5H9.6Z" fill="${c}"/><path d="M8 13.5h8l-1.6 6.5H9.6Z" fill="rgba(0,0,0,.22)"/><rect x="5.5" y="12" width="13" height="3" rx="1.5" fill="${c}"/><rect x="5.5" y="12" width="13" height="3" rx="1.5" fill="rgba(0,0,0,.12)"/>`
+    + `<circle cx="12" cy="8" r="7.2" fill="${c}" stroke="rgba(0,0,0,.28)" stroke-width="1"/><ellipse cx="9.4" cy="5.6" rx="2.6" ry="1.9" fill="#fff" opacity=".55"/></svg>`})); return pinIcons.get(k); };
 const mapCache = new Map();   // scope → {t, obs, kwero:Set of logins on kwero, names:Map}
 const reviewTabs = on => `<div class="tabs pr-tabs" role="tablist"><a class="tab" role="tab" href="#/review" aria-pressed="${on === "list"}">Journal</a><a class="tab" role="tab" href="#/review/map" aria-pressed="${on === "map"}">Map</a></div>`;
 async function mapSightings(scope){
@@ -961,7 +967,7 @@ async function viewReviewMap(){
         <label class="check"><input type="checkbox" id="pm-rg"> Research grade only</label></div>
       <div class="pm-chips" id="pm-chips" aria-label="Groups: tap to show or hide"></div>
       <div class="pm-map" id="pm-map" aria-label="Map of sightings"></div>
-      <p class="hint" style="margin:0">Each dot is a sighting from the past year (tap it). Hollow dots are approximate: iNaturalist blurs some locations to protect people and rare species; hidden locations aren't shown. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
+      <p class="hint" style="margin:0">Each pin is a sighting from the past year (tap it). Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species; hidden locations aren't shown. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
     </section>`;
   const el = $("#pm-map"); if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return; }
   const map = LF.map(el, {worldCopyJump: true}); LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
@@ -977,7 +983,7 @@ async function viewReviewMap(){
       + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
     const pts = [];
     keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, g = groupOf(o), c = color(g), who = data.names.get(String(o.user?.login).toLowerCase()), login = o.user?.login || "";
-      const m = LF.circleMarker([lat, lng], o.obscured ? {radius: 7, color: c, weight: 2, dashArray: "3 3", fillColor: c, fillOpacity: .15} : {radius: 6, color: "#fff", weight: 1.5, fillColor: c, fillOpacity: .95});
+      const m = LF.marker([lat, lng], {icon: pinIcon(c, o.obscured), riseOnHover: true});
       const sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
       const canDm = login && login.toLowerCase() !== (profile?.inat_login || "").toLowerCase() && data.kwero.has(login.toLowerCase());
       m.bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(who?.name || login)} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>

@@ -1149,3 +1149,9 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .pm-pop .btn{font-size:12px;padding:4px 10px}
 .pm-pop .btn.primary{color:#fff}
 .pm-pop .btn:not(.primary){color:#2a2620;background:#fff;border-color:#d9cdb0}
+
+/* Dec 27: map push-pins */
+.pm-pin{background:none;border:0}
+.pm-pin svg{display:block;overflow:visible}
+.pm-pin.approx{opacity:.5}
+.pm-pin:hover svg{transform:translateY(-2px)}
