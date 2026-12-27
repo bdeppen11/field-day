@@ -705,7 +705,7 @@ function viewJoinPrivate(){
     if (error) { err.textContent = /function|schema cache/i.test(error.message) ? "Joining by name isn't switched on yet. Use the league's invite link for now." : error.message; err.hidden = false; return; }
     toast("Joined"); location.hash = profile?.inat_login ? "#/l/" + data : "#/me?next=" + encodeURIComponent("l/" + data); };
 }
-// ---- Daily Pick: one target group a day for everyone on kwero (not a league: nobody joins; everyone with a linked
+// ---- Daily Challenge (formerly "Daily Pick"): one target group a day for everyone on kwero (not a league: nobody joins; everyone with a linked
 // iNaturalist account plays automatically). Any iNaturalist sighting with a photo, observed today, of today's group counts.
 // The day, target and scoring are the same for everyone (local date). dailyToday() is the small summary a home-screen widget would show.
 const DP_TARGETS = [[3, "Birds", "class"], [47851, "Oaks", "genus"], [311249, "Mosses", "phylum"], [7823, "Crows & Jays", "family"], [47170, "Fungi", "kingdom"],
@@ -767,14 +767,14 @@ async function viewDaily(){
   const today = dpDay(), P = dpFor(today), y = new Date(); y.setDate(y.getDate() - 1); const Y = dpFor(dpDay(y));
   const nice = new Date(today + "T12:00:00").toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"});
   view.innerHTML = `<section class="dp-hero card">
-      <div class="eyebrow">Daily Pick · ${esc(nice)}</div>
+      <div class="eyebrow">Daily Challenge · ${esc(nice)}</div>
       <h1 class="dp-target">${esc(P.name)}</h1>
       <div class="row-wrap"><span class="chip">${esc(cap(P.rank))}</span><span class="chip gold">${esc(P.modeName)}</span><span class="hint" id="dp-left"></span></div>
       <p class="muted" style="margin:0">${esc(P.rule)}</p>
       <div class="dp-me" id="dp-me">${session ? "Checking your sightings…" : `<a href="#/login?next=daily">Sign in</a> to play. Everyone on kwero with a linked iNaturalist account plays automatically.`}</div>
       <div class="row-wrap"><a class="btn primary" href="#/log">Log a Sighting</a><a class="btn" href="https://www.inaturalist.org/observations/upload" target="_blank" rel="noopener">iNaturalist Uploader ↗</a>
         <a class="btn" href="https://www.inaturalist.org/taxa/${P.id}" target="_blank" rel="noopener">What Counts ↗</a></div>
-      <p class="hint" style="margin:0">Any iNaturalist sighting of today's group, observed today, with a photo, counts on its own; no need to join anything. A new pick every midnight.</p>
+      <p class="hint" style="margin:0">Any iNaturalist sighting of today's group, observed today, with a photo, counts on its own; no need to join anything. A new challenge every midnight.</p>
     </section>
     <section class="card"><h2 style="font-size:20px">Today's Board</h2><div class="dp-board" id="dp-board"><div class="empty">Loading…</div></div></section>
     <section class="card"><h2 style="font-size:18px">Yesterday: ${esc(Y.name)} · ${esc(Y.modeName)}</h2><div class="dp-board" id="dp-y"><div class="empty">Loading…</div></div></section>`;
@@ -801,7 +801,7 @@ async function viewDaily(){
 }
 async function viewLeagues(past){
   const dpP = dpFor(dpDay());
-  view.innerHTML = `<a class="dp-card" href="#/daily"><small>Daily Pick · today</small><b>${esc(dpP.name)}</b><span>${esc(dpP.modeName)} · everyone plays · tap to see the board</span></a>
+  view.innerHTML = `<a class="dp-card" href="#/daily"><small>Daily Challenge · today</small><b>${esc(dpP.name)}</b><span>${esc(dpP.modeName)} · everyone plays · tap to see the board</span></a>
     <section class="lg-acts">
       <a class="lg-act" href="#/join"><b>Join a League</b><small>Browse public leagues, or enter a private one</small></a>
       <a class="lg-act primary" href="#/new"><b>Start a League</b><small>Choose what counts and invite your friends</small></a></section>
