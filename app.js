@@ -705,8 +705,104 @@ function viewJoinPrivate(){
     if (error) { err.textContent = /function|schema cache/i.test(error.message) ? "Joining by name isn't switched on yet. Use the league's invite link for now." : error.message; err.hidden = false; return; }
     toast("Joined"); location.hash = profile?.inat_login ? "#/l/" + data : "#/me?next=" + encodeURIComponent("l/" + data); };
 }
+// ---- Daily Pick: one target group a day for everyone on kwero (not a league: nobody joins; everyone with a linked
+// iNaturalist account plays automatically). Any iNaturalist sighting with a photo, observed today, of today's group counts.
+// The day, target and scoring are the same for everyone (local date). dailyToday() is the small summary a home-screen widget would show.
+const DP_TARGETS = [[3, "Birds", "class"], [47851, "Oaks", "genus"], [311249, "Mosses", "phylum"], [7823, "Crows & Jays", "family"], [47170, "Fungi", "kingdom"],
+  [47562, "Pine Family", "family"], [40151, "Mammals", "class"], [6912, "Ducks, Geese & Swans", "family"], [54743, "Lichens", "class"], [17599, "Woodpeckers", "family"],
+  [47727, "Maples", "genus"], [121943, "Ferns", "class"], [559248, "Sparrows", "family"], [47158, "Insects", "class"], [47148, "Rose Family", "family"],
+  [5067, "Hawks & Eagles", "family"], [47434, "Grasses", "family"], [4342, "Gulls & Terns", "family"], [47604, "Daisy Family", "family"], [47118, "Spiders", "order"], [47114, "Snails & Slugs", "class"]];
+const DP_MODES = [
+  ["rarity", "Rarity", "Your 3 rarest finds score: the fewer sightings a species has on iNaturalist, the more points (1 to 5 each)."],
+  ["early", "Early Bird", "First to find one today: 5 points, second 3, third 2; everyone else who finds one gets 1."],
+  ["variety", "Variety", "A point for every different species you find in today's group (up to 5)."],
+  ["photo", "Best Photo", "1 point for finding one, plus a point for every chirp your best photo of the day gets from others."]];
+const dpDay = (d = new Date()) => { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const dpIndex = day => Math.round((Date.parse(day + "T12:00:00Z") - Date.parse("2026-01-01T12:00:00Z")) / 864e5);
+const dpFor = day => { const i = dpIndex(day), t = DP_TARGETS[((i % DP_TARGETS.length) + DP_TARGETS.length) % DP_TARGETS.length], m = DP_MODES[((i % DP_MODES.length) + DP_MODES.length) % DP_MODES.length];
+  return {day, id: t[0], name: t[1], rank: t[2], mode: m[0], modeName: m[1], rule: m[2]}; };
+// everyone playing: kwero accounts with a linked iNaturalist username (public profiles, plus you)
+async function dpPlayers(){
+  const { data } = await sb.from("profiles").select("id, inat_login, display_name, avatar_url, private").not("inat_login", "is", null).limit(5000);
+  const me = session?.user.id; return (data || []).filter(p => p.inat_login && (!p.private || p.id === me));
+}
+async function dpSightings(players, P){
+  const logins = players.map(p => p.inat_login), out = [];
+  for (let i = 0; i < logins.length; i += 150) {
+    const d = await inat("/observations", {user_id: logins.slice(i, i + 150).join(","), taxon_id: P.id, observed_on: P.day, photos: "true", verifiable: "true", per_page: 200, order_by: "observed_on", order: "asc"});
+    out.push(...(d.results || [])); }
+  return out;
+}
+async function dpScore(P, players, obs){
+  const byLogin = new Map(players.map(p => [p.inat_login.toLowerCase(), p])), rows = new Map();
+  obs.forEach(o => { const p = byLogin.get(String(o.user?.login || "").toLowerCase()); if (!p) return;
+    if (!rows.has(p.id)) rows.set(p.id, {p, finds: [], score: 0, first: Infinity}); const r = rows.get(p.id); r.finds.push(o);
+    r.first = Math.min(r.first, Date.parse(o.time_observed_at || o.created_at || 0) || Infinity); });
+  const list = [...rows.values()], species = r => { const m = new Map(); r.finds.forEach(o => { if (o.taxon && !m.has(o.taxon.id)) m.set(o.taxon.id, o.taxon); }); return [...m.values()]; };
+  if (P.mode === "rarity") list.forEach(r => { r.score = species(r).map(t => rarityPoints(t.observations_count)).sort((a, b) => b - a).slice(0, 3).reduce((a, b) => a + b, 0); });
+  if (P.mode === "variety") list.forEach(r => { r.score = Math.min(5, species(r).length); });
+  if (P.mode === "early") list.slice().sort((a, b) => a.first - b.first).forEach((r, i) => { r.score = [5, 3, 2][i] || 1; });
+  if (P.mode === "photo") { const ids = obs.map(o => o.id); const { data: E } = ids.length ? await sb.from("good_eyes").select("obs_id, owner").in("obs_id", ids) : {data: []};
+    list.forEach(r => { const mine = new Set(r.finds.map(o => o.id)), best = Math.max(0, ...r.finds.map(o => (E || []).filter(e => +e.obs_id === o.id && e.owner !== r.p.id).length));
+      r.score = 1 + best; r.chirps = best; void mine; }); }
+  return list.sort((a, b) => b.score - a.score || a.first - b.first);
+}
+// your streak: days in a row (ending today, or yesterday if you haven't found today's yet) with at least one find of that day's group
+async function dpStreak(login, today){
+  const key = "fd.dpStreak.v1:" + login.toLowerCase(), memo = store.get(key) || {};
+  const found = async day => { if (day !== today && memo[day] != null) return memo[day]; const P = dpFor(day);
+    const d = await inat("/observations", {user_id: login, taxon_id: P.id, observed_on: day, photos: "true", verifiable: "true", per_page: 1});
+    const v = (d.total_results || 0) > 0; if (day !== today) memo[day] = v; return v; };
+  let n = 0, t = new Date(); const todayFound = await found(today).catch(() => false); if (todayFound) n = 1;
+  for (let k = 1; k <= 60; k++) { const d = new Date(t); d.setDate(d.getDate() - k); let ok; try { ok = await found(dpDay(d)); } catch(e) { break; } if (!ok) break; n++; }
+  const keep = {}; Object.keys(memo).sort().slice(-70).forEach(k => keep[k] = memo[k]); store.set(key, keep);
+  return {n, todayFound};
+}
+async function dailyToday(){   // for a future home-screen widget: today's target and how you're doing
+  const P = dpFor(dpDay()), players = await dpPlayers(), rows = await dpScore(P, players, await dpSightings(players, P));
+  const i = rows.findIndex(r => r.p.id === session?.user.id);
+  return {day: P.day, target: P.name, mode: P.modeName, found: i >= 0 ? rows[i].finds.length : 0, rank: i >= 0 ? i + 1 : null, players: rows.length};
+}
+async function viewDaily(){
+  const today = dpDay(), P = dpFor(today), y = new Date(); y.setDate(y.getDate() - 1); const Y = dpFor(dpDay(y));
+  const nice = new Date(today + "T12:00:00").toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"});
+  view.innerHTML = `<section class="dp-hero card">
+      <div class="eyebrow">Daily Pick · ${esc(nice)}</div>
+      <h1 class="dp-target">${esc(P.name)}</h1>
+      <div class="row-wrap"><span class="chip">${esc(cap(P.rank))}</span><span class="chip gold">${esc(P.modeName)}</span><span class="hint" id="dp-left"></span></div>
+      <p class="muted" style="margin:0">${esc(P.rule)}</p>
+      <div class="dp-me" id="dp-me">${session ? "Checking your sightings…" : `<a href="#/login?next=daily">Sign in</a> to play. Everyone on kwero with a linked iNaturalist account plays automatically.`}</div>
+      <div class="row-wrap"><a class="btn primary" href="#/log">Log a Sighting</a><a class="btn" href="https://www.inaturalist.org/observations/upload" target="_blank" rel="noopener">iNaturalist Uploader ↗</a>
+        <a class="btn" href="https://www.inaturalist.org/taxa/${P.id}" target="_blank" rel="noopener">What Counts ↗</a></div>
+      <p class="hint" style="margin:0">Any iNaturalist sighting of today's group, observed today, with a photo, counts on its own; no need to join anything. A new pick every midnight.</p>
+    </section>
+    <section class="card"><h2 style="font-size:20px">Today's Board</h2><div class="dp-board" id="dp-board"><div class="empty">Loading…</div></div></section>
+    <section class="card"><h2 style="font-size:18px">Yesterday: ${esc(Y.name)} · ${esc(Y.modeName)}</h2><div class="dp-board" id="dp-y"><div class="empty">Loading…</div></div></section>`;
+  const left = () => { const e = $("#dp-left"); if (!e) return false; const m = new Date(); m.setHours(24, 0, 0, 0); const s = Math.max(0, m - Date.now()), h = Math.floor(s / 36e5), mi = Math.floor(s % 36e5 / 6e4);
+    e.textContent = `${h}h ${mi}m left`; return true; };
+  left(); const tick = setInterval(() => { if (!left()) clearInterval(tick); if (dpDay() !== today && document.body.contains($("#dp-board"))) { clearInterval(tick); viewDaily(); } }, 30000);
+  const board = (rows, P, me, top) => rows.length ? rows.slice(0, top || 50).map((r, i) => `<div class="dp-row${r.p.id === me ? " me" : ""}">
+      <b class="dp-rank">${i + 1}</b>${avatarHTML(r.p.avatar_url, r.p.display_name || r.p.inat_login)}
+      <div class="dp-who"><a href="#/tree/${encodeURIComponent(r.p.inat_login)}">${esc(r.p.display_name || r.p.inat_login)}</a>
+        <small>${r.finds.length} find${r.finds.length === 1 ? "" : "s"}${P.mode === "early" && isFinite(r.first) ? " · first at " + new Date(r.first).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}) : ""}${P.mode === "photo" ? ` · ${r.chirps} chirp${r.chirps === 1 ? "" : "s"}` : ""}</small></div>
+      <div class="dp-thumbs">${r.finds.slice(0, 3).map(o => `<a href="#/post/${o.id}" title="${esc(cap(o.taxon?.preferred_common_name || o.taxon?.name || ""))}"><img alt="" loading="lazy" src="${esc(o.photos?.[0]?.url || "")}"></a>`).join("")}</div>
+      <b class="dp-score">${r.score}</b></div>`).join("")
+    : `<div class="empty">No finds yet. Be the first!</div>`;
+  let players;
+  try { players = await dpPlayers(); } catch(e) { $("#dp-board").innerHTML = `<div class="err">Couldn't load the players.</div>`; return; }
+  const me = session?.user.id;
+  try { const rows = await dpScore(P, players, await dpSightings(players, P)); const b = $("#dp-board"); if (!b) return; b.innerHTML = board(rows, P, me);
+    const m = $("#dp-me"); if (m && session) { const i = rows.findIndex(r => r.p.id === me);
+      m.innerHTML = !profile?.inat_login ? `<a href="#/me">Link your iNaturalist username</a> to play.` : i >= 0 ? `<b>You're #${i + 1}</b> with ${rows[i].score} point${rows[i].score === 1 ? "" : "s"} (${rows[i].finds.length} find${rows[i].finds.length === 1 ? "" : "s"}).` : `You haven't found any ${esc(P.name.toLowerCase())} today yet.`;
+      if (profile?.inat_login) dpStreak(profile.inat_login, today).then(s => { const mm = $("#dp-me"); if (mm) mm.insertAdjacentHTML("beforeend", ` <span class="dp-streak">Streak: ${s.n} day${s.n === 1 ? "" : "s"}${!s.todayFound && s.n ? " (find one today to keep it)" : ""}</span>`); }).catch(() => {}); } }
+  catch(e) { const b = $("#dp-board"); if (b) b.innerHTML = `<div class="err">Couldn't reach iNaturalist. Try again in a moment.</div>`; }
+  try { const rows = await dpScore(Y, players, await dpSightings(players, Y)); const b = $("#dp-y"); if (b) b.innerHTML = rows.length ? board(rows, Y, me, 3) : `<div class="empty">Nobody found one yesterday.</div>`; }
+  catch(e) { const b = $("#dp-y"); if (b) b.innerHTML = ""; }
+}
 async function viewLeagues(past){
-  view.innerHTML = `<section class="lg-acts">
+  const dpP = dpFor(dpDay());
+  view.innerHTML = `<a class="dp-card" href="#/daily"><small>Daily Pick · today</small><b>${esc(dpP.name)}</b><span>${esc(dpP.modeName)} · everyone plays · tap to see the board</span></a>
+    <section class="lg-acts">
       <a class="lg-act" href="#/join"><b>Join a League</b><small>Browse public leagues, or enter a private one</small></a>
       <a class="lg-act primary" href="#/new"><b>Start a League</b><small>Choose what counts and invite your friends</small></a></section>
     <section class="lhead"><div class="row-wrap" style="justify-content:space-between"><h1>${past ? "Past Leagues" : "Active Leagues"}</h1>
@@ -3561,6 +3657,7 @@ async function route(){
     else if (parts[0]==="new") viewNew();
     else if (parts[0]==="welcome") await viewWelcome(params);
     else if (parts[0]==="log") await viewLog();
+    else if (parts[0]==="daily") await viewDaily();
     else if (parts[0]==="dm") await (parts[1] ? viewThread(decodeURIComponent(parts[1]), params) : viewInbox());
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
