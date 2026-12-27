@@ -1260,3 +1260,6 @@ body.map-open{overflow:hidden}
 .ad-err{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid var(--line)}
 .ad-err small{color:var(--muted)}
 .ad-err code{font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Dec 28: long species names in posts shrink a little instead of being cut off so soon */
+.e-sp.long{font-size:22px}

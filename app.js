@@ -1344,7 +1344,7 @@ function mountJournal(box, opt){
       <div class="e-body">
         ${side ? "" : photo}
         <div class="e-side">${side ? head : ""}
-          <div class="e-row e-sp-row"><b class="e-sp" title="${esc(sp)}">${esc(sp)}</b></div>
+          <div class="e-row e-sp-row"><b class="e-sp${sp.length > 22 ? " long" : ""}" title="${esc(sp)}">${esc(sp)}</b></div>
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
           <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1"))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(townState(where(o.place_guess)))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
@@ -1723,7 +1723,8 @@ function searchBox(input, results, kind, onPick){
   document.addEventListener("click", e => { if (!results.contains(e.target) && e.target !== input) results.hidden = true; });
 }
 const latlng = loc => { const [a,b] = String(loc||"").split(",").map(Number); return isFinite(a) && isFinite(b) && loc ? {lat:a, lng:b} : {}; };
-const cap = s => s.replace(/(^|\s)\S/g, m => m.toUpperCase());
+// Title Case for names, keeping little joining words small ("Crows, Jays, and Magpies", not "And")
+const cap = s => String(s).replace(/(^|\s)(\S+)/g, (m, sp, w, i) => sp + (i > 0 && /^(and|or|of|the|in|on|with|for|a|an)$/i.test(w) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1)));
 // Leaflet is loaded as window.L; leagues are also called L inside views, so keep our own handle.
 const LF = window.L;
 // Map style (the Layers menu on every map, saved on this device): the street map, or satellite imagery with (each switchable)
