@@ -108,6 +108,7 @@ function obsParams(L){
   if (L.place?.id) q.place_id = L.place.id;
   if (L.patch?.lat != null) { q.lat = L.patch.lat; q.lng = L.patch.lng; q.radius = L.patch.radius_km; }
   if (L.research_grade) q.quality_grade = "research"; else q.verifiable = "true";
+  q.photos = "true";   // a sighting only counts in a league if it has a photo (Brendan, Dec 27)
   return q;
 }
 async function loadPlayer(L, member){
@@ -130,14 +131,17 @@ async function loadPlayer(L, member){
   return pl;
 }
 const rarityPoints = c => c == null ? 1 : c < 1000 ? 5 : c < 10000 ? 3 : c < 100000 ? 2 : 1;
-function score(fmt, players){
+// dim = the league's variety rule (league_variety.sql): a player's further species from a genus they already have count half
+function score(fmt, players, dim){
   const owners = new Map();
   players.forEach(p => p.species.forEach(s => owners.set(s.id, (owners.get(s.id)||0)+1)));
   players.forEach(p => {
-    p.species.forEach(s => { s.only = players.length > 1 && owners.get(s.id) === 1; s.pts = rarityPoints(s.obs); });
+    p.species.forEach(s => { s.only = players.length > 1 && owners.get(s.id) === 1; s.pts = rarityPoints(s.obs); s.half = false; });
+    if (dim && fmt !== "unique") { const seenG = new Set();   // the rarest species of each genus counts in full, the rest half
+      p.species.slice().sort((a, b) => b.pts - a.pts || a.id - b.id).forEach(s => { const g = String(s.sci || "").split(" ")[0]; if (seenG.has(g)) { s.half = true; s.pts = s.pts / 2; } else seenG.add(g); }); }
     p.onlyCount = p.species.filter(s=>s.only).length;
     p.points = p.species.reduce((a,s)=>a+s.pts,0);
-    p.score = fmt==="rarity" ? p.points : fmt==="unique" ? p.onlyCount : p.species.length;
+    p.score = fmt==="rarity" ? p.points : fmt==="unique" ? p.onlyCount : dim ? p.species.reduce((a,s)=>a+(s.half?.5:1),0) : p.species.length;
   });
   return players.slice().sort((a,b)=>(!!a.error-!!b.error)||(b.score-a.score)||(b.species.length-a.species.length)||a.name.localeCompare(b.name));
 }
@@ -1568,6 +1572,7 @@ function viewNew(){
         <label for="n-d2" id="n-d2w">End date<input id="n-d2" type="date" value="${yr}-12-31"></label>
       </div>
       <label class="check" for="n-rg"><input id="n-rg" type="checkbox"> Research-grade only <span class="hint">(community-confirmed IDs; stricter)</span></label>
+      <label class="check" for="n-dim"><input id="n-dim" type="checkbox"> Variety rule <span class="hint">(extra species from a genus a player already has count half, so nobody wins by grinding one group)</span></label>
       <div><div class="hint" style="font-weight:600;font-size:13px;margin-bottom:6px">Who can join</div>
         <div class="opts">
           <label class="opt"><input type="radio" name="vis" value="private" checked><span>Private<small>Join by invite link</small></span></label>
@@ -1631,6 +1636,8 @@ function viewNew(){
       p_password: vis==="private" ? $("#n-pass").value : "", p_format:fmt, p_taxa:st.taxa, p_exclude_taxa:st.exclude,
       p_place:st.place, p_patch:st.patch, p_d1:d1, p_d2:d2, p_research_grade:$("#n-rg").checked, p_max_members: +$("#n-max").value >= 2 ? Math.floor(+$("#n-max").value) : null });
     if (error) { err.textContent = error.message; err.hidden = false; return; }
+    if ($("#n-dim").checked) { const { error: e2 } = await sb.from("leagues").update({diminish: true}).eq("id", data.id);
+      if (e2) { toast("League created, but the variety rule isn't switched on yet (league_variety.sql)"); location.hash = "#/l/" + data.code; return; } }
     toast("League created"); location.hash = "#/l/" + data.code;
   };
 }
@@ -1652,6 +1659,7 @@ async function viewLeague(code){
       <div class="row-wrap">
         <span class="chip">${esc(whatCounts(L))}</span><span class="chip">${esc(dateText(L))}</span>
         ${L.place ? `<span class="chip">${esc(L.place.name)}</span>` : ""}${L.patch ? `<span class="chip">Within ${L.patch.radius_km} km patch</span>` : ""}
+        ${L.diminish ? `<span class="chip" title="Extra species from a genus a player already has count half">Variety rule</span>` : ""}
         ${L.research_grade ? `<span class="chip gold" title="Only sightings the iNaturalist community has confirmed count">Research grade only</span>` : `<span class="chip" title="Any verifiable iNaturalist sighting counts, confirmed or not">Any verifiable sighting</span>`}
         <span class="chip${L.visibility==="public"?"":" gold"}">${L.visibility==="public"?"Public":"Private"}${L.has_password?" · password":""}</span>
         <span class="chip">${members.length}${L.max_members ? " / " + L.max_members : ""} member${members.length===1&&!L.max_members?"":"s"}</span>
@@ -1713,7 +1721,7 @@ async function viewLeague(code){
     const list = p.species.filter(s => filter==="all" || s.only).sort((a,b)=>(b.only-a.only)||(b.pts-a.pts)||a.common.localeCompare(b.common));
     $("#species").innerHTML = list.length ? list.map(s => `<a class="sp" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">
       ${s.photo?`<img src="${esc(s.photo)}" alt="" loading="lazy">`:`<div class="ph"></div>`}
-      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} sighting${s.n === 1 ? "" : "s"}`}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
+      <div class="t"><b>${esc(cap(s.common||""))}</b><i>${esc(s.sci)}</i><span class="pts">${L.format==="rarity"?`+${s.pts} pt${s.pts>1?"s":""}`:`${s.n} sighting${s.n === 1 ? "" : "s"}`}${s.half ? " · counts ½" : ""}</span>${s.only?`<span class="only">Only Them</span>`:""}</div></a>`).join("")
       : `<div class="empty">${filter==="only" ? "Nothing only this player has yet." : "No species yet. Time to get outside."}</div>`;
   };
   $("#ledgerTabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; filter = b.dataset.f;
@@ -1730,7 +1738,7 @@ async function viewLeague(code){
     if (!old && !force) { try { const { data: S } = await sb.rpc("league_standings_get", {p_code: L.code}); const s = S && S[0];
       if (s && s.payload && s.payload.who === who && Array.isArray(s.payload.p)) old = {...s.payload, t: Date.parse(s.updated_at)}; } catch(e) {} }
     if (old && !force) {
-      ranked = score(L.format, old.p); drawBoard(); drawLedger();
+      ranked = score(L.format, old.p, L.diminish); drawBoard(); drawLedger();
       if (Date.now() - old.t < 120000) return upd("Updated " + since(old.t));
       upd("Updated " + since(old.t) + " · checking for new sightings…");
     } else {
@@ -1739,7 +1747,7 @@ async function viewLeague(code){
     }
     const players = await pool(members, 4, m => loadPlayer(L, m));
     if (old && players.length && players.every(p => p.error)) return upd("Couldn't reach iNaturalist. Showing standings from " + since(old.t) + ".");
-    ranked = score(L.format, players); drawBoard(); drawLedger(); upd("Updated just now");
+    ranked = score(L.format, players, L.diminish); drawBoard(); drawLedger(); upd("Updated just now");
     const slim = players.map(p => ({key:p.key, login:p.login, name:p.name, icon:p.icon, error:p.error,
         species: p.species.map(s => ({id:s.id, sci:s.sci, common:s.common, obs:s.obs, photo:s.photo, n:s.n}))}));
     // members also save them to kwero, so the next visitor on any device sees them straight away (at most once a minute per league)
