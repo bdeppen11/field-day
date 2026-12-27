@@ -1192,3 +1192,13 @@ body.map-open{overflow:hidden}
 .pm-panel .pm-chip small{color:#5a5145}
 .jb-gloss .gl-search{flex-direction:row;font-weight:400}
 .jb-gloss .gl-search input{height:auto;min-width:0;flex:1}
+
+/* Dec 27: Layers menu on every map (replaces Map Style in Edit Profile) */
+.map-ly{background:#fff;border:2px solid rgba(0,0,0,.2);border-radius:6px;color:#2a2620;font:600 13px/1.2 var(--body);max-width:190px}
+.map-ly-btn{border:0;background:none;padding:7px 10px;font:700 12.5px/1 var(--body);color:#2a2620;cursor:pointer;width:100%;text-align:left}
+.map-ly-btn::before{content:"";display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;border:2px solid #2a2620;border-radius:2px;box-shadow:3px -3px 0 -1px #fff,3px -3px 0 1px #2a2620}
+.map-ly-menu{display:flex;flex-direction:column;gap:2px;padding:2px 10px 9px;border-top:1px solid #eee}
+.map-ly-menu label{display:flex;flex-direction:row;align-items:center;gap:7px;margin:0;padding:3px 0;font-weight:600;color:#2a2620;cursor:pointer}
+.map-ly-menu label.sub{padding-left:18px;font-weight:500}
+.map-ly-menu label.off{opacity:.45;cursor:default}
+.map-ly-menu input{margin:0;width:auto;height:auto;accent-color:#b4472f}

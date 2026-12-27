@@ -427,10 +427,7 @@ async function viewMe(params){
       </form>
       <div class="tabs-pref" style="display:none"><h3>Your Tabs</h3>
         <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
-        <ol class="tp-list" id="tp-list"></ol>
-        <h3 style="margin-top:14px">Map Style</h3><p class="muted" style="margin:0">Used on every map in kwero, on this device.</p>
-        <div class="tabs" id="mp-style" role="radiogroup" aria-label="Map style"><button class="tab" type="button" data-v="street" aria-pressed="${mapStyle() === "street"}">Street Map</button><button class="tab" type="button" data-v="sat" aria-pressed="${mapStyle() === "sat"}">Satellite</button></div>
-        <div class="row-wrap" id="mp-sat"${mapStyle() === "sat" ? "" : " hidden"}><label class="check"><input type="checkbox" id="mp-labels"${mapOpt("Labels") ? " checked" : ""}> Labels &amp; roads</label><label class="check"><input type="checkbox" id="mp-lines"${mapOpt("Lines") ? " checked" : ""}> State lines</label></div></div>
+        <ol class="tp-list" id="tp-list"></ol></div>
     </div>
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}`;
@@ -467,10 +464,6 @@ async function viewMe(params){
 
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   inatApp().then(id => { const b = $("#p-inat-go"); if (!b || !id) return; b.hidden = false; b.onclick = () => startInat(next || "me"); });
-  $("#mp-style").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; store.set("fd.mapStyle.v1", b.dataset.v);
-    $("#mp-style").querySelectorAll("[data-v]").forEach(x => x.setAttribute("aria-pressed", x === b)); $("#mp-sat").hidden = b.dataset.v !== "sat"; toast(b.dataset.v === "sat" ? "Maps will show satellite imagery" : "Maps will show the street map"); };
-  $("#mp-labels").onchange = e => { store.set("fd.mapLabels.v1", e.target.checked); toast(e.target.checked ? "Labels and roads on" : "Labels and roads off"); };
-  $("#mp-lines").onchange = e => { store.set("fd.mapLines.v1", e.target.checked); toast(e.target.checked ? "State lines on" : "State lines off"); };
   // Your Tabs: drag a tab (or use its arrows) to reorder; saved to your profile (and this browser) and shown in the top bar right away
   { const list = $("#tp-list"); let order = tabOrder(), dragK = null;
     const save = async () => { store.set(TAB_KEY, order); if (profile) profile.tab_order = order.slice(); renderNav();
@@ -1494,7 +1487,7 @@ const latlng = loc => { const [a,b] = String(loc||"").split(",").map(Number); re
 const cap = s => s.replace(/(^|\s)\S/g, m => m.toUpperCase());
 // Leaflet is loaded as window.L; leagues are also called L inside views, so keep our own handle.
 const LF = window.L;
-// Map Style (Your Profile › Edit, saved on this device): the street map, or satellite imagery with (each switchable)
+// Map style (the Layers menu on every map, saved on this device): the street map, or satellite imagery with (each switchable)
 // labels & roads (Esri's reference layers on top, like a hybrid map) and US state lines
 const mapStyle = () => store.get("fd.mapStyle.v1") === "sat" ? "sat" : "street";
 const mapOpt = k => store.get("fd.map" + k + ".v1") !== false;   // "Labels", "Lines": on unless turned off
@@ -1511,12 +1504,30 @@ function mapFullButton(map){
 }   // /us-states.json (US Census state outlines, simplified), loaded once when a satellite map first needs it
 function baseLayer(map){
   mapFullButton(map);
-  if (mapStyle() !== "sat") return LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
-  const esri = s => `https://server.arcgisonline.com/ArcGIS/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`;
-  LF.tileLayer(esri("World_Imagery"), {maxZoom: 18, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" + (mapOpt("Labels") ? ", labels &copy; Esri" : "") + (mapOpt("Lines") ? " · State lines: US Census Bureau" : "")}).addTo(map);
-  if (mapOpt("Labels")) { LF.tileLayer(esri("Reference/World_Transportation"), {maxZoom: 18}).addTo(map); LF.tileLayer(esri("Reference/World_Boundaries_and_Places"), {maxZoom: 18}).addTo(map); }
-  if (mapOpt("Lines")) (usStates = usStates || fetch("/us-states.json").then(r => r.ok ? r.json() : null).catch(() => null))
-    .then(g => { if (g) LF.geoJSON(g, {interactive: false, style: {color: "#fff", weight: 1.4, opacity: .85, fill: false}}).addTo(map); });
+  // the layers are redrawn in place when the Layers menu on the map changes them
+  const on = []; let gen = 0;
+  const draw = () => { const my = ++gen; on.splice(0).forEach(l => map.removeLayer(l)); const add = l => { on.push(l.addTo(map)); return l; };
+    if (mapStyle() !== "sat") return add(LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}));
+    const esri = s => `https://server.arcgisonline.com/ArcGIS/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`;
+    add(LF.tileLayer(esri("World_Imagery"), {maxZoom: 18, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" + (mapOpt("Labels") ? ", labels &copy; Esri" : "") + (mapOpt("Lines") ? " · State lines: US Census Bureau" : "")}));
+    if (mapOpt("Labels")) { add(LF.tileLayer(esri("Reference/World_Transportation"), {maxZoom: 18})); add(LF.tileLayer(esri("Reference/World_Boundaries_and_Places"), {maxZoom: 18})); }
+    if (mapOpt("Lines")) (usStates = usStates || fetch("/us-states.json").then(r => r.ok ? r.json() : null).catch(() => null))
+      .then(g => { if (g && my === gen) add(LF.geoJSON(g, {interactive: false, style: {color: "#fff", weight: 1.4, opacity: .85, fill: false}})); }); };
+  draw();
+  // Layers menu on the map itself: Street Map / Satellite, and (on satellite) Labels & roads, State lines. Remembered on this device.
+  const Ctl = LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "map-ly"); LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d);
+    const paint = () => { const sat = mapStyle() === "sat";
+      d.innerHTML = `<button type="button" class="map-ly-btn" aria-expanded="${d.classList.contains("open")}" title="Map layers">Layers</button>
+        <div class="map-ly-menu" role="group" aria-label="Map layers"${d.classList.contains("open") ? "" : " hidden"}>
+          <label><input type="radio" name="ly" value="street"${sat ? "" : " checked"}> Street map</label>
+          <label><input type="radio" name="ly" value="sat"${sat ? " checked" : ""}> Satellite</label>
+          <label class="sub${sat ? "" : " off"}"><input type="checkbox" data-o="Labels"${mapOpt("Labels") ? " checked" : ""}${sat ? "" : " disabled"}> Labels &amp; roads</label>
+          <label class="sub${sat ? "" : " off"}"><input type="checkbox" data-o="Lines"${mapOpt("Lines") ? " checked" : ""}${sat ? "" : " disabled"}> State lines</label></div>`; };
+    paint();
+    d.addEventListener("click", e => { if (e.target.closest(".map-ly-btn")) { d.classList.toggle("open"); paint(); } });
+    d.addEventListener("change", e => { const t = e.target; if (t.name === "ly") store.set("fd.mapStyle.v1", t.value); else if (t.dataset.o) store.set("fd.map" + t.dataset.o + ".v1", t.checked); paint(); draw(); });
+    return d; }});
+  new Ctl({position: "topright"}).addTo(map);
 }
 function patchMap(el, patch, onPick){
   if (!LF) { el.hidden = true; return null; }
