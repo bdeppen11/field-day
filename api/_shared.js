@@ -41,10 +41,11 @@ async function speciesFor(L, login) {
   if (L.place?.id) q.set("place_id", L.place.id);
   if (L.patch?.lat != null) { q.set("lat", L.patch.lat); q.set("lng", L.patch.lng); q.set("radius", L.patch.radius_km); }
   if (L.research_grade) q.set("quality_grade", "research"); else q.set("verifiable", "true");
+  q.set("photos", "true");   // only sightings with a photo count
   const r = await fetch(`${INAT}/observations/species_counts?${q}`, { headers: { Accept: "application/json" } });
   if (!r.ok) return null;
   const d = await r.json();
-  return (d.results || []).map(x => ({ id: x.taxon?.id, obs: x.taxon?.observations_count, anc: x.taxon?.ancestor_ids || [] }));
+  return (d.results || []).map(x => ({ id: x.taxon?.id, sci: x.taxon?.name, obs: x.taxon?.observations_count, anc: x.taxon?.ancestor_ids || [] }));
 }
 
 // Compute standings (first page of each player's species list is plenty for a preview).
@@ -52,14 +53,7 @@ export async function standings(L, limit = 12) {
   const members = (L.members || []).filter(m => m.inat_login).slice(0, limit);
   const lists = await Promise.all(members.map(m => speciesFor(L, m.inat_login).catch(() => null)));
   const players = members.map((m, i) => ({ name: m.name || m.inat_login, species: lists[i] || [] }));
-  const owners = new Map();
-  players.forEach(p => p.species.forEach(s => owners.set(s.id, (owners.get(s.id) || 0) + 1)));
-  players.forEach(p => {
-    const only = p.species.filter(s => players.length > 1 && owners.get(s.id) === 1).length;
-    const pts = p.species.reduce((a, s) => a + rarityPoints(s.obs), 0);
-    p.score = L.format === "rarity" ? pts : L.format === "unique" ? only : p.species.length;
-  });
-  return players.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return scorePlayers(L, players);
 }
 
 // The standings a league member last saved to kwero (league_standings_get), scored like standings() below.
@@ -73,7 +67,7 @@ export async function cachedStandings(origin, L) {
   if (!r.ok) return null;
   const s = (await r.json())[0];
   if (!s || !Array.isArray(s.payload?.p)) return null;
-  const players = s.payload.p.filter(p => !p.error).map(p => ({ name: p.name || p.login || "Player", species: (p.species || []).map(x => ({ id: x.id, obs: x.obs })) }));
+  const players = s.payload.p.filter(p => !p.error).map(p => ({ name: p.name || p.login || "Player", species: (p.species || []).map(x => ({ id: x.id, sci: x.sci, obs: x.obs })) }));
   return { rows: scorePlayers(L, players), age: Date.now() - Date.parse(s.updated_at) };
 }
 function scorePlayers(L, players) {
@@ -81,8 +75,12 @@ function scorePlayers(L, players) {
   players.forEach(p => p.species.forEach(s => owners.set(s.id, (owners.get(s.id) || 0) + 1)));
   players.forEach(p => {
     const only = p.species.filter(s => players.length > 1 && owners.get(s.id) === 1).length;
-    const pts = p.species.reduce((a, s) => a + rarityPoints(s.obs), 0);
-    p.score = L.format === "rarity" ? pts : L.format === "unique" ? only : p.species.length;
+    // variety rule (L.diminish): the rarest species of each genus counts in full, a player's other species of that genus half
+    const seenG = new Set(), w = new Map();
+    if (L.diminish) p.species.slice().sort((a, b) => rarityPoints(b.obs) - rarityPoints(a.obs) || a.id - b.id).forEach(s => { const g = String(s.sci || "").split(" ")[0]; w.set(s, seenG.has(g) ? .5 : 1); seenG.add(g); });
+    const wt = s => w.get(s) ?? 1;
+    const pts = p.species.reduce((a, s) => a + rarityPoints(s.obs) * wt(s), 0);
+    p.score = L.format === "rarity" ? pts : L.format === "unique" ? only : p.species.reduce((a, s) => a + wt(s), 0);
   });
   return players.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 }
