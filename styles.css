@@ -1155,3 +1155,40 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .pm-pin svg{display:block;overflow:visible}
 .pm-pin.approx{opacity:.5}
 .pm-pin:hover svg{transform:translateY(-2px)}
+
+/* Dec 27: full-page maps, the leaf page's buttons, the journal Glossary */
+.map-fs{width:34px;height:34px;border-radius:4px;border:2px solid rgba(0,0,0,.2);background:#fff;color:#2a2620;font:700 18px/1 var(--body);cursor:pointer;display:grid;place-items:center;padding:0}
+.map-fs:hover{background:#f4f4f4}
+.map-full{position:fixed!important;inset:0!important;z-index:1000!important;width:auto!important;height:auto!important;max-width:none!important;margin:0!important;border:0!important;border-radius:0!important}
+body.map-open{overflow:hidden}
+.pm{max-width:none;width:100%;border:0;background:none;box-shadow:none;padding:0 2px}
+.pm-map{height:auto;min-height:340px;border-radius:10px}
+#l-map{height:min(52vh,460px)}
+.lb-h{margin:8px 0 2px;font:700 11px/1 var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.lb-links .lb-entry{flex-basis:100%;justify-content:center;font-size:16px;padding:10px 16px}
+.jb-gloss{background:var(--page,#fbf6e8);color:#2a2620;border-radius:4px;box-shadow:0 2px 10px rgba(0,0,0,.25);padding:26px 18px 30px 44px;position:relative;background-image:linear-gradient(90deg,transparent 32px,rgba(180,71,47,.35) 32px 33.5px,transparent 33.5px),repeating-linear-gradient(to bottom,transparent 0 31px,rgba(90,110,140,.16) 31px 32px)}
+.jb-gloss .gl-head{margin-bottom:8px}
+.jb-gloss .gl-title{margin:0;font:600 44px/1 Caveat,"Segoe Print","Bradley Hand",cursive;color:#b4472f;transform:rotate(-1.5deg);transform-origin:left}
+.jb-gloss .gl-sub{margin:4px 0 0;font:500 14px/1.35 var(--body);color:#5a5145}
+.jb-gloss .gl-search{display:flex;align-items:center;gap:8px;margin:10px 0 6px;padding:8px 12px;background:#fffdf7;border:1.5px solid #d9cdb0;border-radius:999px}
+.jb-gloss .gl-search span{font-size:20px;line-height:1;color:#b4472f}
+.jb-gloss .gl-search input{border:0;outline:0;background:none;padding:2px 0;font-size:16px;width:100%;color:#2a2620;box-shadow:none}
+.jb-gloss .ji-l{font:600 26px/1 Caveat,"Segoe Print","Bradley Hand",cursive;color:#b4472f;margin:14px 0 2px}
+.jb-gloss .ji-row{color:#2a2620}
+.jb-gloss .ji-row i,.jb-gloss .ji-row span,.jb-gloss .hint{color:#5a5145}
+.jb-gl{margin-left:2px}
+.pm .pm-map{position:relative}
+.pm-over{margin:8px 0 0 8px!important;max-width:calc(100vw - 80px);width:330px;pointer-events:auto}
+.pm-panel{background:rgba(251,246,232,.94);color:#2a2620;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.25);padding:8px 10px;display:flex;flex-direction:column;gap:6px;backdrop-filter:blur(4px)}
+.pm-panel .tab{color:#2a2620;border-color:#d9cdb0;background:#fffdf7}
+.pm-panel .tab[aria-pressed="true"]{background:#b4472f;border-color:#b4472f;color:#fff}
+.pm-panel .hint{color:#5a5145}
+.pm-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pm-ft{border:0;background:none;color:#b4472f;font:700 13px/1 var(--body);cursor:pointer;padding:4px 2px}
+.pm-panel select{background:#fffdf7;color:#2a2620;border-color:#d9cdb0}
+.pm-panel .check{color:#2a2620}
+.pm-panel .pm-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
+.pm-panel .pm-chip{flex:none;background:#fffdf7;color:#2a2620;border-color:#d9cdb0;padding:3px 9px;font-size:12px}
+.pm-panel .pm-chip small{color:#5a5145}
+.jb-gloss .gl-search{flex-direction:row;font-weight:400}
+.jb-gloss .gl-search input{height:auto;min-width:0;flex:1}

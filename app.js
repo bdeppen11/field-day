@@ -289,7 +289,7 @@ function coverHTML(c, o){
       : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${k === "me" ? "A Photo of You" : label}</small></button>`; }).join("");
   const foot = edit ? `<button class="btn small primary jb-done" type="button">Done</button>`
     : o.locked ? `<span class="jb-lock">${esc(o.locked)}</span>`
-    : `<span class="jb-open">Open Journal ›</span>${o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : ""}`;
+    : `<span class="jb-open">Open Journal ›</span><button class="jb-edit jb-gl" type="button">Glossary</button>${o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : ""}`;
   return `<div class="jb-cover${edit ? " edit" : ""}${o.locked ? " locked" : ""}"${edit || o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
     <span class="jb-band" aria-hidden="true"></span>
     <div class="jb-label"><small>Field Journal</small><b>${esc(o.title || "")}</b>${o.sub ? `<i>${esc(o.sub)}</i>` : ""}</div>
@@ -339,7 +339,8 @@ function pickCover(slot, label, login, onPick){
 async function journalIndex(panel, login){
   if (panel.dataset.ready) { panel.querySelector(".ji-q")?.focus({preventScroll: true}); return; }
   panel.dataset.ready = 1;
-  panel.innerHTML = `<input class="ji-q" type="search" placeholder="Search the journal: species, place, date…" aria-label="Search the journal" autocomplete="off"><p class="hint ji-n">Loading the index…</p><div class="ji-list"></div>`;
+  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Glossary</h3><p class="gl-sub">Every sighting in this journal, A to Z. Tap one to turn to its page.</p></div>
+    <label class="gl-search"><span aria-hidden="true">⌕</span><input class="ji-q" type="search" placeholder="Look up a species, scientific name, place or date…" aria-label="Search the glossary" autocomplete="off"></label><p class="hint ji-n">Loading the glossary…</p><div class="ji-list"></div>`;
   const key = "fd.jindex.v1:" + login.toLowerCase(), hit = store.get(key); let rows = hit && Date.now() - hit.t < 6 * 36e5 ? hit.r : null;
   if (!rows) { rows = [];
     try { for (let page = 1, total = Infinity; (page - 1) * 200 < total && page <= 10; page++) {
@@ -348,7 +349,7 @@ async function journalIndex(panel, login){
         const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) break;
         const j = await r.json(); total = j.total_results || 0;
         (j.results || []).forEach(x => rows.push([x.id, cap(x.taxon?.preferred_common_name || x.taxon?.name || "Unknown"), x.taxon?.preferred_common_name ? x.taxon.name : "", x.observed_on || "", townState(where(x.place_guess || ""))]));
-        const n = panel.querySelector(".ji-n"); if (n) n.textContent = `Loading the index… ${rows.length.toLocaleString()} of ${total.toLocaleString()}`;
+        const n = panel.querySelector(".ji-n"); if (n) n.textContent = `Loading the glossary… ${rows.length.toLocaleString()} of ${total.toLocaleString()}`;
         if (page * 200 < total) await sleep(1000); }
       store.set(key, {t: Date.now(), r: rows}); } catch(e) {} }
   if (!document.body.contains(panel)) return;
@@ -369,12 +370,17 @@ async function journalIndex(panel, login){
 function mountBook(box, o){
   const opts = () => ({title: o.title, sub: o.sub, own: o.own, locked: o.locked});
   const shut = () => { box.className = "jbook"; box.innerHTML = coverHTML(o.cover, opts()); };
+  // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
+  const glossary = on => { const p = box.querySelector(".jb-index"), j = box.querySelector(".journal"), b = box.querySelector(".jb-idx"); if (!p) return;
+    p.hidden = !on; if (j) j.hidden = on; b.setAttribute("aria-expanded", on); b.textContent = on ? "‹ Back to the Pages" : "Glossary";
+    if (on) { journalIndex(p, o.login); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };
   const open = () => { if (o.locked) return; box.className = "jbook open";
-    box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Index</button></div><div class="jb-index" hidden></div><section class="feed-col journal"></section>`;
+    box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
     mountJournal(box.querySelector(".journal"), {logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
       end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
   box.addEventListener("click", e => { const t = e.target;
-    if (t.closest(".jb-idx")) { const b = t.closest(".jb-idx"), p = box.querySelector(".jb-index"), on = p.hidden; p.hidden = !on; b.setAttribute("aria-expanded", on); if (on) journalIndex(p, o.login); return; }
+    if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
+    if (t.closest(".jb-gl")) { e.stopPropagation(); open(); glossary(true); return; }
     if (t.closest(".jb-close")) { shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
     if (t.closest(".jb-edit")) { box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
     if (t.closest(".jb-done")) { shut(); return; }
@@ -963,21 +969,30 @@ async function viewReviewMap(){
   let scope = store.get("fd.mapScope.v1") === "everyone" ? "everyone" : "following";
   const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: false, who: ""};
   view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1>${reviewTabs("map")}</section>
-    <section class="pm card">
-      <div class="pm-bar"><div class="tabs" id="pm-scope" role="tablist" aria-label="Whose sightings">
-          <button class="tab" type="button" data-s="following" aria-pressed="${scope === "following"}">You &amp; Following</button>
-          <button class="tab" type="button" data-s="everyone" aria-pressed="${scope === "everyone"}">Everyone on kwero</button></div>
-        <span class="hint" id="pm-n" aria-live="polite">Loading…</span></div>
-      <div class="pm-filters"><select id="pm-days" aria-label="When"><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
-        <select id="pm-who" aria-label="Whose sightings"><option value="">All people</option></select>
-        <label class="check"><input type="checkbox" id="pm-rg"> Research grade only</label></div>
-      <div class="pm-chips" id="pm-chips" aria-label="Groups: tap to show or hide"></div>
+    <section class="pm">
       <div class="pm-map" id="pm-map" aria-label="Map of sightings"></div>
       <p class="hint" style="margin:0">Each pin is a sighting from the past year (tap it). Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species; hidden locations aren't shown. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
     </section>`;
+  // the controls float on the map (so the map can fill the page, and they come along in full screen)
+  const panel = `<div class="pm-panel">
+      <div class="pm-row"><div class="tabs" id="pm-scope" role="tablist" aria-label="Whose sightings">
+          <button class="tab" type="button" data-s="following" aria-pressed="${scope === "following"}">You &amp; Following</button>
+          <button class="tab" type="button" data-s="everyone" aria-pressed="${scope === "everyone"}">Everyone</button></div></div>
+      <div class="pm-row"><span class="hint" id="pm-n" aria-live="polite">Loading…</span><button class="pm-ft" type="button" id="pm-ft" aria-expanded="false">Filters ▾</button></div>
+      <div class="pm-filters" id="pm-fbody" hidden><select id="pm-days" aria-label="When"><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
+        <select id="pm-who" aria-label="Whose sightings"><option value="">All people</option></select>
+        <label class="check"><input type="checkbox" id="pm-rg"> Research grade only</label></div>
+      <div class="pm-chips" id="pm-chips" aria-label="Groups: tap to show or hide"></div></div>`;
   const el = $("#pm-map"); if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return; }
-  const map = LF.map(el, {worldCopyJump: true}); baseLayer(map);
-  map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map); setTimeout(() => map.invalidateSize(), 60);
+  const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
+  new (LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "pm-over"); d.innerHTML = panel; LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d); return d; }}))({position: "topleft"}).addTo(map);
+  $("#pm-ft").onclick = e => { const b = e.currentTarget, on = $("#pm-fbody").hidden; $("#pm-fbody").hidden = !on; b.setAttribute("aria-expanded", on); b.textContent = on ? "Filters ▴" : "Filters ▾"; };
+  map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map);
+  // the map fills the rest of the screen, down to the tab bar (⤢ makes it truly full screen)
+  const fitH = () => { if (!document.body.contains(el)) return window.removeEventListener("resize", fitH); if (el.classList.contains("map-full")) return;
+    const tb = document.querySelector(".tabbar"), bot = tb && tb.offsetHeight ? tb.offsetHeight : 0;
+    el.style.height = Math.max(340, Math.round(innerHeight - (el.getBoundingClientRect().top + window.scrollY) - bot - 10)) + "px"; map.invalidateSize(); };
+  window.addEventListener("resize", fitH); setTimeout(fitH, 30); setTimeout(fitH, 400);
   let data = null, fitted = false;
   const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
   const paint = () => { if (!data) return; layer.clearLayers();
@@ -996,7 +1011,7 @@ async function viewReviewMap(){
         <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`, {maxWidth: 220});
       m.addTo(layer); pts.push([lat, lng]); });
     $("#pm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${data.obs.length >= 3000 ? " (latest 3,000)" : ""}`;
-    if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {padding: [24, 24], maxZoom: 12}); } };
+    if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 150], paddingBottomRight: [30, 30], maxZoom: 12}); } };
   const load = async () => { $("#pm-n").textContent = "Loading…"; layer.clearLayers(); data = null; fitted = false;
     try { data = await mapSightings(scope); } catch(e) { $("#pm-n").textContent = "Couldn't reach iNaturalist."; return; }
     if (!document.body.contains(el)) return;
@@ -1479,8 +1494,19 @@ const LF = window.L;
 // labels & roads (Esri's reference layers on top, like a hybrid map) and US state lines
 const mapStyle = () => store.get("fd.mapStyle.v1") === "sat" ? "sat" : "street";
 const mapOpt = k => store.get("fd.map" + k + ".v1") !== false;   // "Labels", "Lines": on unless turned off
-let usStates = null;   // /us-states.json (US Census state outlines, simplified), loaded once when a satellite map first needs it
+let usStates = null;
+// a ⤢ button on every map: the map takes over the whole screen (✕ or Esc to come back)
+function mapFullButton(map){
+  const Full = LF.Control.extend({onAdd(){ const b = LF.DomUtil.create("button", "map-fs"); b.type = "button"; b.title = "Full screen"; b.setAttribute("aria-label", "Full screen map"); b.innerHTML = "⤢";
+    LF.DomEvent.disableClickPropagation(b);
+    const set = on => { const el = map.getContainer(); el.classList.toggle("map-full", on); document.body.classList.toggle("map-open", on); b.innerHTML = on ? "✕" : "⤢"; b.title = on ? "Exit full screen" : "Full screen";
+      setTimeout(() => map.invalidateSize(), 60); if (on) { document.addEventListener("keydown", esc); window.addEventListener("hashchange", off, {once: true}); } else document.removeEventListener("keydown", esc); };
+    const esc = e => { if (e.key === "Escape" && !document.querySelector(".leafbox")) set(false); }, off = () => set(false);
+    b.onclick = () => set(!map.getContainer().classList.contains("map-full")); return b; }});
+  new Full({position: "topright"}).addTo(map);
+}   // /us-states.json (US Census state outlines, simplified), loaded once when a satellite map first needs it
 function baseLayer(map){
+  mapFullButton(map);
   if (mapStyle() !== "sat") return LF.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "&copy; OpenStreetMap contributors"}).addTo(map);
   const esri = s => `https://server.arcgisonline.com/ArcGIS/rest/services/${s}/MapServer/tile/{z}/{y}/{x}`;
   LF.tileLayer(esri("World_Imagery"), {maxZoom: 18, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" + (mapOpt("Labels") ? ", labels &copy; Esri" : "") + (mapOpt("Lines") ? " · State lines: US Census Bureau" : "")}).addTo(map);
@@ -3090,8 +3116,7 @@ function lineageOf(s, anc){
   out.push({rank: sp ? "Species" : "Taxon", name: sci, common: s.common, italic: sp});
   return out;
 }
-// tap a leaf: go to that species' journal entry (their photo's sighting; otherwise their latest sighting of it).
-// The journal entry links on to iNaturalist. (The old leaf card, openLeaf below, is no longer used.)
+// (openEntry: straight to a species' journal entry. Tapping a leaf now opens its leaf page, openLeaf below, which links there.)
 async function openEntry(login, s, p, research){
   if (p && p.o) { location.hash = "#/post/" + p.o; return; }
   try { const q = {user_login: login, taxon_id: s.id, per_page: 1, order_by: "observed_on", order: "desc"}; if (research) q.quality_grade = "research"; else q.verifiable = "true";
@@ -3115,11 +3140,12 @@ function openLeaf(s, from, p, color, login, research, anc){
     </div>
     <div class="lb-info">
       <div class="lb-name">${esc(name)}</div><div class="lb-sci">${esc(s.sci)}</div>
-      <ol class="lb-lin" aria-label="Line of descent">${lin.map(x => `<li><small>${esc(x.rank)}</small><span><b${x.italic ? ` class="it"` : ""}>${esc(x.name)}</b>${x.common && x.rank !== "Species" && x.common.toLowerCase() !== x.name.toLowerCase() ? `<i>${esc(cap(x.common))}</i>` : ""}</span></li>`).join("")}</ol>
+      <div class="lb-links"><a class="btn primary lb-entry" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Open Journal Entry ›</a>
+        <a class="btn small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist ↗</a>
+        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species ↗</a></div>
+      <h4 class="lb-h">Line of descent</h4><ol class="lb-lin" aria-label="Line of descent">${lin.map(x => `<li><small>${esc(x.rank)}</small><span><b${x.italic ? ` class="it"` : ""}>${esc(x.name)}</b>${x.common && x.rank !== "Species" && x.common.toLowerCase() !== x.name.toLowerCase() ? `<i>${esc(cap(x.common))}</i>` : ""}</span></li>`).join("")}</ol>
       <dl class="lb-facts"><dt>Observed</dt><dd data-f="date">…</dd><dt>Status</dt><dd data-f="grade">…</dd><dt>Where</dt><dd data-f="place">…</dd>
         <dt>Your sightings</dt><dd>${s.n} sighting${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
-      <div class="lb-links"><a class="btn primary small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist</a>
-        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species</a><a class="btn small" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Journal Entry</a></div>
       ${p && p.by ? `<p class="lb-credit">Photo by ${esc(p.by)}</p>` : ""}
     </div></div>`;
   document.body.appendChild(box);
@@ -3299,12 +3325,14 @@ async function viewTree(login, params){
     isNew: s => !!seen && !seen.has(s.id),
     photoOf: s => artMode === "photo" && photos[s.id] ? photos[s.id].u.replace("/medium.", "/small.") : null,
     colorOf: leafColor,
-    onLeaf: s => openEntry(u.login, s, photos[s.id], research)
+    onLeaf: (s, from) => openLeaf(s, from, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc)
   }) : null;
   store.set(seenKey, data.species.map(s => s.id));
   // ?leaf=ID (from a post's leaf button or a New Leaf stamp): zoom to that leaf on the tree and make it glow
   function showLeaf(){ const id = +params.get("leaf"); if (!id || showLeaf.done || !viz) return; showLeaf.done = 1;
-    setTimeout(() => { if (!viz.showLeaf(id)) toast("That species isn't on this tree" + (research ? " (research grade only)" : "")); }, 400); }
+    setTimeout(() => { if (!viz.showLeaf(id)) return toast("That species isn't on this tree" + (research ? " (research grade only)" : ""));
+      // after the zoom and glow, the leaf's page opens (from a post's leaf button or a New Leaf stamp)
+      const s = data.species.find(x => x.id === id); if (s) setTimeout(() => { if (location.hash.includes("leaf=" + id)) openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); }, 1300); }, 400); }
   if (mine) { showLeaf(); if (data.species.length) growCard(u, data.species, details); }
   if (newOnes.length && viz && viewMode === "tree") toast(newOnes.length === 1 ? `A new leaf: ${cap(newOnes[0].common || newOnes[0].sci)}` : `${newOnes.length} new leaves since you last looked`);
   if (viz) { $("#tv-all").onclick = () => viz.reset(); $("#tv-in").onclick = () => viz.zoomBy(1.6); $("#tv-out").onclick = () => viz.zoomBy(1/1.6); }
