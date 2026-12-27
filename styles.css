@@ -1224,3 +1224,9 @@ body.map-open{overflow:hidden}
 .dp-thumbs{display:flex;gap:3px}
 .dp-thumbs img{width:30px;height:30px;border-radius:6px;object-fit:cover;background:var(--forest-soft)}
 .dp-score{font:800 22px/1 Fraunces,Georgia,serif;text-align:right}
+
+/* Dec 28: Tree | Map on your Tree tab */
+.t-mapbox{margin-top:4px}
+#t-mode .tab{font-size:14px;padding:5px 16px}
+.pm-over{max-width:calc(100vw - 150px)!important}
+.pm-panel select{width:auto;flex:none;padding:4px 8px;font-size:13px;height:auto}

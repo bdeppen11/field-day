@@ -1056,6 +1056,51 @@ async function mapSightings(scope){
   const obs = parts.flat().filter(o => o.geojson && Array.isArray(o.geojson.coordinates)).slice(0, 3000);   // hidden locations come without coordinates
   const v = {t: Date.now(), obs, kwero, names}; mapCache.set(scope, v); return v;
 }
+// ---- Your sightings on a map (your Tree tab › Map): every sighting of yours with a location, as push-pins colored by group.
+// Tap a pin: its journal entry, or its leaf on your tree. Filters: group chips and time. Fetched from iNaturalist (newest 2,000).
+async function mountLifeMap(el, login, research, onLeaf){
+  const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
+  map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map);
+  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 0};
+  const panel = `<div class="pm-panel"><div class="pm-row"><span class="hint" id="lm-n" aria-live="polite">Loading your sightings…</span>
+      <select id="lm-days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="30">Past month</option></select></div>
+    <div class="pm-chips" id="lm-chips" aria-label="Groups: tap to show or hide"></div></div>`;
+  new (LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "pm-over"); d.innerHTML = panel; LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d); return d; }}))({position: "topleft"}).addTo(map);
+  const fitH = () => { if (!document.body.contains(el)) return window.removeEventListener("resize", fitH); if (el.classList.contains("map-full") || !el.offsetParent) return;
+    const tb = document.querySelector(".tabbar"), bot = tb && tb.offsetHeight ? tb.offsetHeight : 0;
+    el.style.height = Math.max(340, Math.round(innerHeight - (el.getBoundingClientRect().top + window.scrollY) - bot - 10)) + "px"; map.invalidateSize(); };
+  window.addEventListener("resize", fitH); setTimeout(fitH, 30);
+  let obs = [];
+  try { for (let page = 1, total = Infinity; (page - 1) * 200 < total && page <= 10; page++) {
+      const q = new URLSearchParams({user_login: login, per_page: "200", page: String(page), order_by: "observed_on", order: "desc",
+        fields: "id,observed_on,obscured,geojson,quality_grade,taxon.id,taxon.min_species_taxon_id,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url"});
+      if (research) q.set("quality_grade", "research"); else q.set("verifiable", "true");
+      const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) break;
+      const j = await r.json(); total = j.total_results || 0; obs.push(...(j.results || []).filter(o => o.geojson && Array.isArray(o.geojson.coordinates)));
+      const n = $("#lm-n"); if (n) n.textContent = `Loading your sightings… ${obs.length.toLocaleString()}`; if (!document.body.contains(el)) return;
+      if (page * 200 < total) await sleep(1000); } }
+  catch(e) { const n = $("#lm-n"); if (n) n.textContent = "Couldn't reach iNaturalist."; return; }
+  const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
+  let fitted = false;
+  const paint = () => { layer.clearLayers(); const cut = st.days ? Date.now() - st.days * 864e5 : 0, counts = {}, pts = [];
+    const keep = obs.filter(o => { if (cut && Date.parse((o.observed_on || "") + "T12:00:00") < cut) return false; const g = groupOf(o); counts[g] = (counts[g] || 0) + 1; return st.groups.has(g); });
+    $("#lm-chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k]}</small></button>`).join("")
+      + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
+    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
+      const leafId = o.taxon ? (o.taxon.min_species_taxon_id || o.taxon.id) : 0;
+      LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
+        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leafId ? `<button class="btn small lm-leaf" type="button" data-leaf="${leafId}">Leaf</button>` : ""}</div></div>`, {maxWidth: 220}).addTo(layer);
+      pts.push([lat, lng]); });
+    $("#lm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 1990 ? " (newest 2,000)" : ""}`;
+    if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 120], paddingBottomRight: [30, 30], maxZoom: 12}); } };
+  el.addEventListener("click", e => { const b = e.target.closest(".lm-leaf"); if (b) { map.closePopup(); onLeaf(+b.dataset.leaf); } });
+  $("#lm-chips").onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; const g = b.dataset.g;
+    if (g === "*") MAP_GROUPS.forEach(x => st.groups.add(x[0])); else if (st.groups.size === MAP_GROUPS.length) { st.groups.clear(); st.groups.add(g); }
+    else if (st.groups.has(g)) { st.groups.delete(g); if (!st.groups.size) MAP_GROUPS.forEach(x => st.groups.add(x[0])); } else st.groups.add(g); paint(); };
+  $("#lm-days").onchange = e => { st.days = +e.target.value; paint(); };
+  paint();
+  return {fit: () => { fitH(); map.invalidateSize(); }};
+}
 async function viewReviewMap(){
   if (!session) return viewExplain("review");
   handFont();
@@ -3380,8 +3425,8 @@ async function viewTree(login, params){
   const tabs = "";
   view.innerHTML = mine ? `
     <section class="lhead">
-      <div class="row-wrap" style="justify-content:flex-end"><button class="btn small" id="t-share" type="button">Share Tree</button></div>
-    </section>${treeBox}${regBox}<section class="card grow" id="t-grow" hidden></section>${credit}`
+      <div class="row-wrap" style="justify-content:space-between"><div class="tabs" id="t-mode" role="tablist" aria-label="Tree or map"><button class="tab" type="button" data-m="tree" aria-pressed="true">Tree</button><button class="tab" type="button" data-m="map" aria-pressed="false">Map</button></div><button class="btn small" id="t-share" type="button">Share Tree</button></div>
+    </section>${treeBox}${regBox}<section class="card grow" id="t-grow" hidden></section><section class="pm t-mapbox" id="t-map" hidden><div class="pm-map" id="tm-map" aria-label="Map of your sightings"></div></section>${credit}`
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
     // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
     // research-grade switch, zoom and their List.
@@ -3406,6 +3451,18 @@ async function viewTree(login, params){
   const treeEl = $("#tree");
   if ($("#t-rg")) $("#t-rg").onclick = () => { const q = [research ? "" : "rg=1", mine ? "" : "open=1"].filter(Boolean).join("&"); location.hash = "#/tree/" + encodeURIComponent(u.login) + (q ? "?" + q : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied", mine ? "My tree of life on kwero" : `@${u.login}'s tree of life on kwero`);
+  // your Tree tab: Tree | Map (?view=map opens on the map)
+  if (mine && $("#t-mode")) { let lm = null, growWas = null;
+    const setMode = m => { $("#t-mode").querySelectorAll("[data-m]").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
+      const tv = $("#tv-card"), reg = $("#tree"), gr = $("#t-grow"), mp = $("#t-map"); if (growWas === null && gr) growWas = gr.hidden;
+      [tv, reg].forEach(x => { if (x) x.hidden = m === "map"; }); if (gr) gr.hidden = m === "map" ? true : growWas; mp.hidden = m !== "map";
+      const sh = $("#t-share"); if (sh) sh.hidden = m === "map";
+      history.replaceState(null, "", "#/tree" + (m === "map" ? "?view=map" + (research ? "&rg=1" : "") : (research ? "?rg=1" : "")));
+      if (m === "map") { if (!lm && LF) lm = mountLifeMap($("#tm-map"), u.login, research, id => { const s = data.species.find(x => x.id === id);
+          if (!s) return toast("That species isn't on your tree" + (research ? " (research grade only)" : "")); openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); });
+        else if (lm) lm.then(x => x && x.fit()); } };
+    $("#t-mode").onclick = e => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); };
+    if (params.get("view") === "map") setTimeout(() => setMode("map"), 0); }
   if (!mine) {   // the preview opens big only if their profile is public or you follow them
     const pt = $("#pt"), cover = pt.querySelector(".pt-cover");
     // their journal: closed on its cover (their three photos) until tapped; a private profile's opens only for people who follow them
