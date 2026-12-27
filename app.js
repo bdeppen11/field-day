@@ -433,6 +433,7 @@ async function viewMe(params){
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}`;
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const paintCover = () => {};
+  sb.rpc("is_admin").then(({ data }) => { if (data && !$("#ad-link")) $("#signout")?.insertAdjacentHTML("beforebegin", `<a class="btn small" id="ad-link" href="#/admin">Admin</a>`); }, () => {});
   const drawView = () => { paintCover(false); $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
       <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist${profile.inat_verified ? verifiedMark : ""}</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
         ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
@@ -719,7 +720,14 @@ const DP_MODES = [
   ["photo", "Best Photo", "1 point for finding one, plus a point for every chirp your best photo of the day gets from others."]];
 const dpDay = (d = new Date()) => { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const dpIndex = day => Math.round((Date.parse(day + "T12:00:00Z") - Date.parse("2026-01-01T12:00:00Z")) / 864e5);
-const dpFor = day => { const i = dpIndex(day), t = DP_TARGETS[((i % DP_TARGETS.length) + DP_TARGETS.length) % DP_TARGETS.length], m = DP_MODES[((i % DP_MODES.length) + DP_MODES.length) % DP_MODES.length];
+// planned days from the admin's Daily Challenge queue (daily_queue; before admin.sql is run there are none)
+let dpQ = new Map(), dpQt = 0;
+async function dpLoadQueue(force){ if (!force && Date.now() - dpQt < 300000) return; dpQt = Date.now();
+  try { const from = new Date(); from.setDate(from.getDate() - 70); const { data, error } = await sb.from("daily_queue").select("day, taxon_id, name, rank, mode").gte("day", dpDay(from)).order("day").limit(400);
+    if (!error) dpQ = new Map((data || []).map(r => [r.day, r])); } catch(e) {} }
+const dpFor = day => { const q = dpQ.get(day), qm = q && DP_MODES.find(m => m[0] === q.mode);
+  if (q && qm) return {day, id: q.taxon_id, name: q.name, rank: q.rank || "group", mode: qm[0], modeName: qm[1], rule: qm[2], queued: true};
+  const i = dpIndex(day), t = DP_TARGETS[((i % DP_TARGETS.length) + DP_TARGETS.length) % DP_TARGETS.length], m = DP_MODES[((i % DP_MODES.length) + DP_MODES.length) % DP_MODES.length];
   return {day, id: t[0], name: t[1], rank: t[2], mode: m[0], modeName: m[1], rule: m[2]}; };
 // everyone playing: kwero accounts with a linked iNaturalist username (public profiles, plus you)
 async function dpPlayers(){
@@ -759,11 +767,100 @@ async function dpStreak(login, today){
   return {n, todayFound};
 }
 async function dailyToday(){   // for a future home-screen widget: today's target and how you're doing
+  await dpLoadQueue();
   const P = dpFor(dpDay()), players = await dpPlayers(), rows = await dpScore(P, players, await dpSightings(players, P));
   const i = rows.findIndex(r => r.p.id === session?.user.id);
   return {day: P.day, target: P.name, mode: P.modeName, found: i >= 0 ? rows[i].finds.length : 0, rank: i >= 0 ? i + 1 : null, players: rows.length};
 }
+// ---- Admin (Brendan only): #/admin. Every read/change is checked inside the database (is_admin(), admin_* functions,
+// daily_queue write rule), so this page is only a view: anyone else gets "Page not found" and the database refuses them anyway.
+const ADMIN_HINT = "2b10de7b-985f-4464-b09f-19afc341f6ff";   // only used to show Brendan a "run admin.sql" note before it exists
+async function viewAdmin(params){
+  const notFound = () => { view.innerHTML = `<div class="card"><h2>Page Not Found</h2><p class="muted" style="margin:0">That page doesn't exist.</p><div><a class="btn" href="#/">Home</a></div></div>`; };
+  if (!session) return notFound();
+  view.innerHTML = `<div class="empty">Loading…</div>`;
+  const { data: ok, error } = await sb.rpc("is_admin");
+  if (error) { if (session.user.id === ADMIN_HINT) view.innerHTML = `<div class="card"><h2>Admin Isn't Switched On Yet</h2><p class="muted" style="margin:0">Run <code>admin.sql</code> in the Supabase SQL editor, then reload this page.</p></div>`; else notFound(); return; }
+  if (!ok) return notFound();
+  const tab = ["overview", "daily", "reports", "errors"].includes(params.get("tab")) ? params.get("tab") : "overview";
+  view.innerHTML = `<section class="lhead"><div class="eyebrow">Private · only you can see this</div><h1>kwero Admin</h1>
+      <div class="tabs ad-tabs">${[["overview", "Overview"], ["daily", "Daily Challenge"], ["reports", "Reports"], ["errors", "Errors"]].map(([k, l]) => `<a class="tab" href="#/admin?tab=${k}" aria-pressed="${k === tab}">${l}</a>`).join("")}</div></section>
+    <section id="ad-body"><div class="empty">Loading…</div></section>`;
+  const body = $("#ad-body"), fail = e => { body.innerHTML = `<div class="card err">${esc(errMsg(e))}</div>`; };
+  const num = (n, l, sub) => `<div class="ad-num"><b>${(n ?? 0).toLocaleString()}</b><span>${l}</span>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  if (tab === "overview") {
+    const { data: S, error: e1 } = await sb.rpc("admin_stats"); if (e1) return fail(e1);
+    const days = [], byDay = new Map((S.signups_by_day || []).map(x => [x.d, x.n])); for (let i = 29; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push([dpDay(d), byDay.get(dpDay(d)) || 0]); }
+    const max = Math.max(1, ...days.map(x => x[1])), pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "–";
+    body.innerHTML = `<section class="card"><h2 style="font-size:20px">People</h2><div class="ad-grid">
+        ${num(S.users, "accounts")}${num(S.signups_7, "new this week")}${num(S.signups_30, "new in 30 days")}${num(S.active_7, "signed in this week")}
+        ${num(S.linked, "linked iNaturalist", pct(S.linked, S.users) + " of accounts")}${num(S.private, "private profiles")}</div>
+        <h3 class="ad-h">Sign-ups, last 30 days</h3><div class="ad-bars" aria-label="Sign-ups per day">${days.map(([d, n]) => `<i style="height:${Math.round(n / max * 100)}%" title="${d}: ${n}"></i>`).join("")}</div>
+        <h3 class="ad-h">Came back (signed in again later)</h3><div class="ad-grid">${num(S.back_1, "after 1+ day", pct(S.back_1, S.users))}${num(S.back_7, "after 7+ days", pct(S.back_7, S.users))}${num(S.back_30, "after 30+ days", pct(S.back_30, S.users))}</div>
+        <p class="hint" style="margin:0">Based on each account's latest sign-in; people who stay signed in may not count as "coming back".</p></section>
+      <section class="card"><h2 style="font-size:20px">Leagues and Activity</h2><div class="ad-grid">
+        ${num(S.leagues, "leagues")}${num(S.leagues_active, "running")}${num(S.leagues_public, "public")}${num(S.memberships, "memberships")}
+        ${num(S.follows, "follows")}${num(S.chirps_7, "chirps this week")}${num(S.comments_7, "comments this week")}${num(S.messages_7, "messages this week")}${num(S.league_chat_7, "league chat this week")}</div></section>
+      <section class="card"><h2 style="font-size:20px">Safety</h2><div class="ad-grid">${num(S.reports_open, "open reports")}${num(S.blocks, "blocks")}${num(S.errors_7, "app errors this week")}</div></section>
+      <section class="card"><h2 style="font-size:20px">Daily Challenge, Last 7 Days</h2><div class="ad-list" id="ad-dc"><div class="empty">Counting from iNaturalist…</div></div></section>`;
+    try { await dpLoadQueue(); const players = await dpPlayers(), rows = [];
+      for (let i = 0; i < 7; i++) { const d = new Date(); d.setDate(d.getDate() - i); const P = dpFor(dpDay(d)), obs = await dpSightings(players, P), sc = await dpScore(P, players, obs);
+        rows.push(`<div class="ad-row"><b>${esc(new Date(P.day + "T12:00:00").toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"}))}</b><span>${esc(P.name)} · ${esc(P.modeName)}</span><span>${sc.length} player${sc.length === 1 ? "" : "s"} · ${obs.length} find${obs.length === 1 ? "" : "s"}${sc[0] ? " · top: " + esc(sc[0].p.display_name || sc[0].p.inat_login) : ""}</span></div>`);
+        const box = $("#ad-dc"); if (!box) return; box.innerHTML = rows.join(""); } }
+    catch(e) { const box = $("#ad-dc"); if (box) box.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; }
+  }
+  if (tab === "daily") {
+    const paint = async () => { await dpLoadQueue(true); const rows = [];
+      for (let i = -1; i < 28; i++) { const d = new Date(); d.setDate(d.getDate() + i); const day = dpDay(d), P = dpFor(day);
+        rows.push(`<div class="ad-q${i === 0 ? " today" : ""}" data-day="${day}"><label class="ad-pick"><input type="checkbox" data-sel="${day}"${i < 0 ? " disabled" : ""} aria-label="Select ${day} to swap"></label>
+          <b>${esc(new Date(day + "T12:00:00").toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"}))}${i === 0 ? " · today" : ""}</b>
+          <span>${esc(P.name)} <small>${esc(P.rank)}</small></span><span class="chip${P.queued ? " gold" : ""}">${esc(P.modeName)}${P.queued ? " · planned" : ""}</span>
+          ${i < 0 ? "" : `<button class="btn small" type="button" data-edit="${day}">Edit</button>`}</div>`); }
+      body.innerHTML = `<section class="card"><h2 style="font-size:20px">Daily Challenge Queue</h2>
+          <p class="muted" style="margin:0">Days without a plan use the built-in rotation. "Planned" days are saved in the queue. Tick two days and Swap to trade them.</p>
+          <div class="row-wrap"><button class="btn small primary" type="button" id="ad-swap" disabled>Swap Selected</button><span class="hint" id="ad-msg"></span></div>
+          <div class="ad-qlist">${rows.join("")}</div></section>`; };
+    const save = async (day, P) => { const { error } = await sb.from("daily_queue").upsert({day, taxon_id: P.id, name: P.name, rank: P.rank || "group", mode: P.mode, updated_at: new Date().toISOString()}); if (error) throw error; };
+    body.addEventListener("change", e => { if (!e.target.matches("[data-sel]")) return; const sel = [...body.querySelectorAll("[data-sel]:checked")];
+      if (sel.length > 2) e.target.checked = false; $("#ad-swap").disabled = body.querySelectorAll("[data-sel]:checked").length !== 2; });
+    body.addEventListener("click", async e => {
+      if (e.target.closest("#ad-swap")) { const [a, b] = [...body.querySelectorAll("[data-sel]:checked")].map(x => x.dataset.sel), A = dpFor(a), Bp = dpFor(b);
+        try { await save(a, Bp); await save(b, A); toast("Swapped"); paint(); } catch(x) { toast(errMsg(x)); } return; }
+      const ed = e.target.closest("[data-edit]"); if (ed) { const day = ed.dataset.edit, P = dpFor(day), row = ed.closest(".ad-q"); body.querySelector(".ad-form")?.remove();
+        row.insertAdjacentHTML("afterend", `<form class="ad-form card"><b>${esc(day)}</b>
+          <label>Group<select name="g">${DP_TARGETS.map(t => `<option value="${t[0]}"${t[0] === P.id ? " selected" : ""}>${esc(t[1])} (${t[2]})</option>`).join("")}${DP_TARGETS.some(t => t[0] === P.id) ? "" : `<option value="${P.id}" selected>${esc(P.name)}</option>`}</select></label>
+          <label>Or any group on iNaturalist<div class="search"><input class="ad-tx" placeholder="Search: oaks, warblers, ferns…" autocomplete="off"><div class="results ad-txr" hidden></div></div></label>
+          <label>Scoring<select name="m">${DP_MODES.map(m => `<option value="${m[0]}"${m[0] === P.mode ? " selected" : ""}>${esc(m[1])}</option>`).join("")}</select></label>
+          <div class="row-wrap"><button class="btn small primary" type="submit">Save</button><button class="btn small" type="button" data-reset>Back to Rotation</button><button class="btn small" type="button" data-x>Cancel</button></div></form>`);
+        const f = body.querySelector(".ad-form"); let custom = null;
+        searchBox(f.querySelector(".ad-tx"), f.querySelector(".ad-txr"), "taxa", t => { custom = {id: t.id, name: t.name, rank: "group"}; const s = f.querySelector("[name=g]");
+          s.insertAdjacentHTML("beforeend", `<option value="${t.id}" selected>${esc(t.name)}</option>`); });
+        f.querySelector("[data-x]").onclick = () => f.remove();
+        f.querySelector("[data-reset]").onclick = async () => { const { error } = await sb.from("daily_queue").delete().eq("day", day); if (error) return toast(errMsg(error)); toast("Back to the rotation"); paint(); };
+        f.onsubmit = async ev => { ev.preventDefault(); const id = +f.querySelector("[name=g]").value, t = DP_TARGETS.find(x => x[0] === id);
+          const P2 = {id, name: t ? t[1] : (custom && custom.id === id ? custom.name : P.name), rank: t ? t[2] : (custom ? custom.rank : P.rank), mode: f.querySelector("[name=m]").value};
+          try { await save(day, P2); toast("Saved"); paint(); } catch(x) { toast(/daily_queue|schema cache|relation/i.test(errMsg(x)) ? "The queue isn't switched on yet (admin.sql)" : errMsg(x)); } }; }
+    });
+    paint();
+  }
+  if (tab === "reports") {
+    const paint = async () => { const { data: R, error: e2 } = await sb.rpc("admin_reports"); if (e2) return fail(e2);
+      const link = r => { const m = String(r.ref || "").match(/^league:([a-z0-9]+):/i); return m ? `<a href="#/l/${esc(m[1])}?go=chat">league chat</a>` : /^\d+$/.test(String(r.ref || "")) ? `<a href="#/post/${esc(r.ref)}">sighting</a>` : esc(r.ref || ""); };
+      body.innerHTML = `<section class="card"><h2 style="font-size:20px">Reports</h2>${(R || []).length ? `<div class="ad-list">${R.map(r => `<div class="ad-rep ${esc(r.status)}">
+          <div class="row-wrap" style="justify-content:space-between"><b>${esc(r.kind)} · ${r.target_login ? `<a href="#/tree/${encodeURIComponent(r.target_login)}">${esc(r.target || r.target_login)}</a>` : "someone"}</b><span class="chip${r.status === "open" ? " gold" : ""}">${esc(r.status)}</span></div>
+          <p style="margin:0">${esc(r.reason || "(no reason given)")}</p>
+          <small class="muted">From ${esc(r.reporter || "a deleted account")} · ${esc(new Date(r.created_at).toLocaleString())} · ${link(r)} · blocked by ${r.target_blocked_by} ${r.target_blocked_by === 1 ? "person" : "people"}</small>
+          <div class="row-wrap">${r.status === "open" ? `<button class="btn small primary" data-st="resolved" data-id="${r.id}" type="button">Resolved</button><button class="btn small" data-st="dismissed" data-id="${r.id}" type="button">Dismiss</button>` : `<button class="btn small" data-st="open" data-id="${r.id}" type="button">Reopen</button>`}</div></div>`).join("")}</div>`
+          : `<div class="empty">No reports. All quiet.</div>`}<p class="hint" style="margin:0">To act on an account (delete posts, ban), use the Supabase Table Editor for now.</p></section>`; };
+    body.addEventListener("click", async e => { const b = e.target.closest("[data-st]"); if (!b) return; const { error: e3 } = await sb.rpc("admin_set_report", {p_id: b.dataset.id, p_status: b.dataset.st}); if (e3) return toast(errMsg(e3)); paint(); });
+    paint();
+  }
+  if (tab === "errors") { const { data: E, error: e4 } = await sb.rpc("admin_errors"); if (e4) return fail(e4);
+    body.innerHTML = `<section class="card"><h2 style="font-size:20px">App Errors (last 30 days)</h2>${(E || []).length ? `<div class="ad-list">${E.map(x => `<div class="ad-err"><small>${esc(new Date(x.at).toLocaleString())} · ${esc(x.page || "")}</small><code>${esc(x.msg)}</code></div>`).join("")}</div>` : `<div class="empty">No errors recorded.</div>`}
+      <p class="hint" style="margin:0">Only the page and the error message are kept (no names or locations), for 30 days.</p></section>`; }
+}
 async function viewDaily(){
+  await dpLoadQueue();
   const today = dpDay(), P = dpFor(today), y = new Date(); y.setDate(y.getDate() - 1); const Y = dpFor(dpDay(y));
   const nice = new Date(today + "T12:00:00").toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"});
   view.innerHTML = `<section class="dp-hero card">
@@ -800,6 +897,7 @@ async function viewDaily(){
   catch(e) { const b = $("#dp-y"); if (b) b.innerHTML = ""; }
 }
 async function viewLeagues(past){
+  await dpLoadQueue();
   const dpP = dpFor(dpDay());
   view.innerHTML = `<a class="dp-card" href="#/daily"><small>Daily Challenge · today</small><b>${esc(dpP.name)}</b><span>${esc(dpP.modeName)} · everyone plays · tap to see the board</span></a>
     <section class="lg-acts">
@@ -3715,6 +3813,7 @@ async function route(){
     else if (parts[0]==="welcome") await viewWelcome(params);
     else if (parts[0]==="log") await viewLog();
     else if (parts[0]==="daily") await viewDaily();
+    else if (parts[0]==="admin") await viewAdmin(params);
     else if (parts[0]==="dm") await (parts[1] ? viewThread(decodeURIComponent(parts[1]), params) : viewInbox());
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
     else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
@@ -3732,6 +3831,11 @@ const inatReturn = location.pathname.replace(/\/$/, "") === "/auth/inaturalist" 
 if (inatReturn) history.replaceState(null, "", "/#/me");
 let navDepth = 0;   // how many pages deep you've gone inside kwero this visit (so "Back" can go back)
 window.addEventListener("hashchange", () => { navDepth++; route(); });
+// app errors go to the admin's Errors list (client_errors; only the page and the message, at most 5 per visit)
+{ let sent = 0; const report = m => { if (!sb || sent >= 5) return; sent++; const page = (location.hash.split("?")[0] || "#/").replace(/\/\d{3,}/g, "/…").slice(0, 80);
+    sb.from("client_errors").insert({page, msg: String(m || "error").slice(0, 300)}).then(() => {}, () => {}); };
+  window.addEventListener("error", e => { if (!e.message) return; report(e.message + (e.filename ? " @" + String(e.filename).split("/").pop().split("?")[0] + ":" + e.lineno : "")); });
+  window.addEventListener("unhandledrejection", e => { const r = e.reason; report("promise: " + (r && (r.message || r)) ); }); }
 document.addEventListener("click", e => { const a = e.target.closest("a[data-back]"); if (a && navDepth > 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navDepth -= 2; history.back(); } });
 (async () => {
   if (sb) {
