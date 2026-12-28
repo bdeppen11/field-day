@@ -293,12 +293,14 @@ function coverHTML(c, o){
       : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${k === "me" ? "A Photo of You" : label}</small></button>`; }).join("");
   const foot = edit ? `<button class="btn small primary jb-done" type="button">Done</button>`
     : o.locked ? `<span class="jb-lock">${esc(o.locked)}</span>`
-    : `<span class="jb-open">Open Journal ›</span><button class="jb-edit jb-gl" type="button">Glossary</button>${o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : ""}`;
+    : o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : "";
+  // the name, embroidered into the leather (long names are squeezed to fit)
+  const nm = String(o.title || ""), emb = `<svg class="jb-emb" viewBox="0 0 380 66" role="img" aria-label="${esc(nm)}"><defs><pattern id="emb-th" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="3.2" height="3.2" fill="#f1dcaa"/><rect width="1.1" height="3.2" fill="#c7a466"/></pattern></defs>${["emb-sh", "emb-fill", "emb-st"].map(c => `<text class="${c}" x="190" y="50" text-anchor="middle"${nm.length > 15 ? ` textLength="366" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(nm)}</text>`).join("")}</svg>`;
   return `<div class="jb-cover${edit ? " edit" : ""}${o.locked ? " locked" : ""}"${edit || o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
     <span class="jb-band" aria-hidden="true"></span>
-    <div class="jb-label"><small>Field Journal</small><b>${esc(o.title || "")}</b>${o.sub ? `<i>${esc(o.sub)}</i>` : ""}</div>
+    ${emb}
     ${tiles ? `<div class="cover">${tiles}</div>` : ""}
-    <div class="jb-foot">${foot}</div></div>`;
+    <div class="jb-foot">${foot}</div></div>${edit || o.locked ? "" : `<button class="jb-opentab" type="button">Open Journal ›</button>`}`;
 }
 // the middle cover photo: any picture of you from your phone or computer (saved as avatars/<your id>-cover.jpg)
 function pickMePhoto(save){
@@ -377,10 +379,11 @@ function mountBook(box, o){
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
   const glossary = on => { const p = box.querySelector(".jb-index"), j = box.querySelector(".journal"), b = box.querySelector(".jb-idx"); if (!p) return;
     p.hidden = !on; if (j) j.hidden = on; b.setAttribute("aria-expanded", on); b.textContent = on ? "‹ Back to the Pages" : "Glossary";
-    if (on) { journalIndex(p, o.login); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };
+    const bar = b.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!on) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); }
+    if (on) { journalIndex(p, o.login); p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };   // (after the glossary has drawn itself)
   const open = () => { if (o.locked) return; box.className = "jbook open";
     box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
-    mountJournal(box.querySelector(".journal"), {logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
+    mountJournal(box.querySelector(".journal"), {head: box.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
       end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
   box.addEventListener("click", e => { const t = e.target;
     if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
@@ -389,7 +392,7 @@ function mountBook(box, o){
     if (t.closest(".jb-edit")) { box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
     if (t.closest(".jb-done")) { shut(); return; }
     const k = t.closest(".jb-cover button[data-k]"); if (k) { if (o.pick) o.pick(k.dataset.k, c => { o.cover = c; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); }); return; }
-    if (t.closest(".jb-cover") && !t.closest(".jb-cover.edit")) open(); });
+    if (t.closest(".jb-opentab") || (t.closest(".jb-cover") && !t.closest(".jb-cover.edit"))) open(); });
   box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".jb-cover:not(.edit)")) { e.preventDefault(); open(); } });
   shut();
   return {set: patch => { Object.assign(o, patch); if (!box.classList.contains("open") || o.locked) shut(); }};
@@ -1541,20 +1544,23 @@ function mountJournal(box, opt){
   // last page = the latest). It opens on the last page; flip back for older ones, or jump straight to a page number.
   if (opt.paged) { const per = opt.paged; let pages = 0, cur = 0, busyP = false;
     posts.insertAdjacentHTML("afterend", `<nav class="j-pager" hidden aria-label="Journal pages"><button type="button" class="j-turn" data-d="-1">‹ Flip back</button>
-      <form class="j-pno">Page <input class="j-num" type="text" inputmode="numeric" autocomplete="off" aria-label="Page number: type one to jump to it" title="Click and type a page number"> of <span></span>
+      <form class="j-pno"><span class="j-pw">Page</span> <input class="j-num" type="text" inputmode="numeric" autocomplete="off" aria-label="Page number: type one to jump to it" title="Click and type a page number"> of <span></span>
         <button type="submit" class="j-go" hidden>Go to page <b></b></button></form><button type="button" class="j-turn" data-d="1">Flip forward ›</button></nav>`);
     const pager = box.querySelector(".j-pager"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     // the page number is itself the box you type in: write another number and a "Go" button appears under it
     const num = pager.querySelector(".j-num"), goBtn = pager.querySelector(".j-go"), want = () => { const v = parseInt(num.value, 10); return v >= 1 && v <= pages ? v : 0; };
     const sizeNum = () => { num.style.width = Math.max(1, String(num.value || cur).length) + 0.9 + "ch"; };
     const syncGo = () => { const v = want(); goBtn.hidden = !v || v === cur; goBtn.querySelector("b").textContent = v || ""; sizeNum(); };
-    const paint = () => { pager.hidden = pages < 1; num.value = cur; pager.querySelector(".j-pno span").textContent = pages;
+    const paint = () => { pager.hidden = pages < 1; num.value = cur; pager.querySelector(".j-pno span:not(.j-pw)").textContent = pages;
       pager.querySelector('[data-d="-1"]').disabled = cur <= 1; pager.querySelector('[data-d="1"]').disabled = cur >= pages; syncGo(); };
     const show = async (p, dir) => { p = Math.max(1, Math.min(pages || 1, Math.round(p))); if (busyP || (p === cur && pages)) return; busyP = true;
       try { if (!still && cur) { posts.className = "j-posts j-out" + (dir < 0 ? "-back" : "-fwd"); await sleep(230); }
         const d = await fetchObs(per, pages ? pages - p + 1 : 1);
         if (!pages) { pages = Math.ceil(Math.min(d.total_results || 0, 10000) / per); p = Math.max(1, pages); }   // the newest sightings are the last page
+        posts.after(pager); if (opt.head && posts.contains(opt.head)) opt.head.remove();   // (lift the controls off the old page first)
         posts.innerHTML = ""; cur = p; await addObs((d.results || []).slice().reverse());   // oldest at the top of the page, like writing it down
+        const sh = posts.querySelectorAll(".sheet"); if (sh.length) { sh[sh.length - 1].append(pager); sh[sh.length - 1].classList.add("has-pager");
+          if (opt.head && !opt.head.closest(".jb-index")) { sh[0].prepend(opt.head); sh[0].classList.add("has-bar"); } }
         if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => { posts.className = "j-posts"; resnap(); }, 400); } else posts.className = "j-posts";   // (re-measure once the page has stopped moving)
         endEl.innerHTML = pages ? "" : opt.end(0); paint(); resnap();
         if (dir && box.getBoundingClientRect().top < 0) box.scrollIntoView({behavior: still ? "auto" : "smooth", block: "start"});
