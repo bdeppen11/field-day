@@ -1263,3 +1263,20 @@ body.map-open{overflow:hidden}
 
 /* Dec 28: long species names in posts shrink a little instead of being cut off so soon */
 .e-sp.long{font-size:22px}
+
+/* Dec 28: swipe through a post (photos, then the description card) instead of tapping to swap */
+.e-stack[tabindex]{touch-action:pan-y;-webkit-user-select:none;user-select:none;cursor:grab}
+.e-stack[tabindex]:focus-visible{outline:2px solid var(--forest);outline-offset:4px;border-radius:4px}
+.e-stack .e-photo img{-webkit-user-drag:none}
+.e-stack.flip .e-note,.e-stack.flip .e-photo::after{cursor:grab}
+.e-stack.dragging{cursor:grabbing}
+.e-stack.dragging .e-photo,.e-stack.dragging .e-note{transition:none}
+.e-stack.dragging:not(.flip) .e-photo{transform:translateX(var(--dx,0))}
+.e-stack.dragging.flip .e-note{transform:translateX(var(--dx,0)) rotate(-.8deg)}
+.e-swipe{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);z-index:3;display:flex;gap:0}
+.e-sw{width:19px;height:19px;padding:6px;border:0;margin:0;background:rgba(42,38,32,.28);background-clip:content-box;border-radius:50%;cursor:pointer}
+.e-sw.on{background-color:var(--forest)}
+.e-sw.d.on{background-color:#2e7d32}
+/* Dec 28: the leaf page in brief: kingdom › class › family on one line */
+.lb-path{margin:12px 0 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:14px;line-height:1.4;color:var(--ink)}
+.lb-path i{font-style:normal;color:var(--muted)}

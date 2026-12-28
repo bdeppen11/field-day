@@ -343,7 +343,7 @@ function pickCover(slot, label, login, onPick){
 async function journalIndex(panel, login){
   if (panel.dataset.ready) { panel.querySelector(".ji-q")?.focus({preventScroll: true}); return; }
   panel.dataset.ready = 1;
-  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Glossary</h3><p class="gl-sub">Every sighting in this journal, A to Z. Tap one to turn to its page.</p></div>
+  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Glossary</h3><p class="gl-sub">Every sighting in this journal, A to Z. Tap one to open its journal entry.</p></div>
     <label class="gl-search"><span aria-hidden="true">⌕</span><input class="ji-q" type="search" placeholder="Look up a species, scientific name, place or date…" aria-label="Search the glossary" autocomplete="off"></label><p class="hint ji-n">Loading the glossary…</p><div class="ji-list"></div>`;
   const key = "fd.jindex.v1:" + login.toLowerCase(), hit = store.get(key); let rows = hit && Date.now() - hit.t < 6 * 36e5 ? hit.r : null;
   if (!rows) { rows = [];
@@ -1338,7 +1338,7 @@ function mountJournal(box, opt){
     // the leaf button (top right, beside Message) opens this species on their tree; the leaf card links on to iNaturalist
     const leafA = t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : "";
     const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${leafA}${meId && login.toLowerCase() !== String(profile?.inat_login || "").toLowerCase() ? `<a class="e-dm" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}" title="Message ${esc(name)} about this sighting" aria-label="Message ${esc(name)} about this sighting">${dmIcon}</a>` : ""}</div>`;
-    const photo = ph ? `<div class="e-stack"><figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure></div>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
+    const photo = ph ? `<div class="e-stack" data-n="${n}" data-i="0" tabindex="0" aria-label="${esc(sp)}: photo 1 of ${n}. Swipe or use the arrow keys for more."><figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}" draggable="false"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure><div class="e-swipe" hidden></div></div>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
     const own = !!profile?.inat_login && login.toLowerCase() === profile.inat_login.toLowerCase();   // no chirping your own sightings
     return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}"${own ? ` data-own="1"` : ""}>${side ? "" : head}
       <div class="e-body">
@@ -1355,13 +1355,26 @@ function mountJournal(box, opt){
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
         </div>${side ? photo : ""}
       </div></article>`; };
+  // which slide of a post shows: photos 0…n-1, then the description card (slide n) if there is one
+  function slide(s, i){ if (!s) return; const d = byObs.get(+s.closest(".post")?.dataset.obs), ph = (d && d.o.photos || []).filter(p => p && p.url), n = Math.max(1, ph.length);
+    const note = s.classList.contains("has-note"), last = n - 1 + (note ? 1 : 0); i = Math.max(0, Math.min(last, i || 0)); s.dataset.i = i;
+    const onNote = note && i === n; s.classList.toggle("flip", onNote);
+    const img = s.querySelector(".e-photo img"), k = onNote ? n - 1 : i, big = ph[k] ? String(ph[k].url).replace("/square.", "/large.") : null;
+    if (img && big && img.getAttribute("src") !== big) { const dm = ph[k].original_dimensions; img.src = big; img.style.aspectRatio = dm && dm.width && dm.height ? `${+dm.width}/${+dm.height}` : ""; }
+    const badge = s.querySelector(".post-n"); if (badge) badge.textContent = `${k + 1}/${n}`;
+    const dots = s.querySelector(".e-swipe"); if (dots) { dots.hidden = last < 1;
+      dots.innerHTML = last < 1 ? "" : Array.from({length: last + 1}, (_, j) => `<button type="button" class="e-sw${j === i ? " on" : ""}${note && j === n ? " d" : ""}" data-i="${j}" aria-label="${note && j === n ? "Description" : `Photo ${j + 1}`}"${j === i ? ` aria-current="true"` : ""}></button>`).join(""); }
+    s.setAttribute("aria-label", onNote ? "Description. Swipe right or press the left arrow for the photo." : `Photo ${k + 1} of ${n}${last > 0 ? ". Swipe or use the arrow keys for more." : ""}`);
+    if (last < 1) s.removeAttribute("tabindex"); else s.tabIndex = 0;
+    const p0 = s.querySelector(".e-photo img"); if (p0 && ph[k + 1]) { const pre = new Image(); pre.src = String(ph[k + 1].url).replace("/square.", "/large."); } }
   // the description: the poster's note on kwero if they wrote one, otherwise their iNaturalist description; they can edit it here
   const paintDesc = el => { const d = byObs.get(+el.dataset.obs), box2 = el.querySelector(".e-desc"); if (!d || !box2) return;
     const text = d.note != null ? d.note : d.inatDesc;
     // with a photo, the description is a note card tucked behind it (a corner and a tab stick out; tap to bring it to the front)
     const stack = el.querySelector(".e-stack");
     if (stack) { stack.querySelector(".e-note")?.remove(); stack.classList.remove("flip", "has-note");
-      if (text) { stack.classList.add("has-note"); stack.insertAdjacentHTML("afterbegin", `<div class="e-note" role="button" tabindex="0" aria-label="Read the description"><p>${esc(text)}</p></div>`); } }
+      if (text) { stack.classList.add("has-note"); stack.insertAdjacentHTML("afterbegin", `<div class="e-note" aria-label="Description"><p>${esc(text)}</p></div>`); }
+      slide(stack, 0); }
     box2.innerHTML = (text && !stack ? `<p class="d-text"><span>${esc(text)}</span></p>` : "") + (d.mine ? `<button class="d-edit" type="button">${text ? "Edit Description" : "Add a Description"}</button>` : ""); };
   const editDesc = el => { const d = byObs.get(+el.dataset.obs), b = el.querySelector(".e-desc"), text = d.note != null ? d.note : d.inatDesc;
     b.innerHTML = `<textarea class="d-in" maxlength="2000" rows="${Math.max(2, Math.min(8, Math.ceil((text.length || 1) / 38)))}" aria-label="Description">${esc(text)}</textarea>
@@ -1446,7 +1459,8 @@ function mountJournal(box, opt){
   const posts = box.querySelector(".j-posts"), endEl = box.querySelector(".s-end");
   posts.addEventListener("click", async e => { const t = e.target, el = t.closest(".post"); if (!el) return;
     if (t.closest(".c-tog") || t.closest(".c-count")) return toggleComments(el);
-    const stk = t.closest(".e-stack.has-note"); if (stk && (t.closest(".e-note") || stk.classList.contains("flip"))) { stk.classList.toggle("flip"); return; }   // description card ↔ photo
+    const dot = t.closest(".e-sw"); if (dot) return slide(dot.closest(".e-stack"), +dot.dataset.i);
+    if (t.closest(".e-stack") && swiped) { swiped = false; return; }   // a swipe isn't a tap
     const fl = t.closest(".c-flag"); if (fl) { const li = fl.closest("li"); return moderate({id: li.dataset.owner, name: li.dataset.who || "this person", kind: "comment", ref: li.dataset.c, after: () => { if (blocked.has(li.dataset.owner)) { li.remove(); paintCount(el); resnap(); } }}); }
     if (t.closest(".eye")) return toggleEye(el);
     if (t.closest(".d-edit")) return editDesc(el);
@@ -1472,6 +1486,21 @@ function mountJournal(box, opt){
     paintCount(list.closest(".post")); resnap(); });
   posts.addEventListener("keydown", e => { if (e.key === "Escape" && e.target.closest(".c-rf")) { e.target.closest(".c-rf").remove(); resnap(); } });
   posts.addEventListener("dblclick", e => { const p = e.target.closest(".post-ph"); if (p) { e.preventDefault(); toggleEye(p.closest(".post"), true); } });   // double-tap the photo, like Instagram
+  // Swipe through a post: each of its photos, then the description card (if it has one). Touch or mouse drag sideways,
+  // the arrow keys when the photo has focus, or the dots under it. Vertical scrolling still works (touch-action: pan-y).
+  let swiped = false, drag = null;
+  posts.addEventListener("pointerdown", e => { const s = e.target.closest(".e-stack"); if (!s || e.button > 0 || e.target.closest(".e-sw, a, button")) return;
+    drag = {s, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false}; });
+  posts.addEventListener("pointermove", e => { if (!drag || e.pointerId !== drag.id) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.on) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) { if (Math.abs(dy) > 12) drag = null; return; }
+      drag.on = true; try { drag.s.setPointerCapture(drag.id); } catch(_) {} drag.s.classList.add("dragging"); }
+    e.preventDefault(); drag.dx = dx; drag.s.style.setProperty("--dx", Math.max(-90, Math.min(90, dx * .5)) + "px"); });
+  const endDrag = e => { if (!drag || (e && e.pointerId !== drag.id)) return; const {s, dx, on} = drag; drag = null; if (!on) return;
+    s.classList.remove("dragging"); s.style.removeProperty("--dx"); swiped = true; setTimeout(() => { swiped = false; }, 350);
+    if (Math.abs(dx) > 40) slide(s, +s.dataset.i + (dx < 0 ? 1 : -1)); };
+  posts.addEventListener("pointerup", endDrag); posts.addEventListener("pointercancel", endDrag);
+  posts.addEventListener("keydown", e => { const s = e.target.closest && e.target.closest(".e-stack"); if (!s || e.target !== s) return;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); slide(s, +s.dataset.i + (e.key === "ArrowRight" ? 1 : -1)); } });
   // New Leaf: a sighting that was the first time its poster found that species (their earliest verifiable sighting of it) gets a stamp,
   // linked to that leaf on their tree. One iNaturalist request per person per page of posts.
   const markLeaves = async obs => {
@@ -3385,6 +3414,8 @@ async function openEntry(login, s, p, research){
 function openLeaf(s, from, p, color, login, research, anc){
   document.querySelector(".leafbox")?.remove();
   const lin = lineageOf(s, anc);
+  // the family tree in brief: kingdom › class › family, in plain English where iNaturalist has it (the full line is in the tooltip)
+  const path = ["Kingdom", "Class", "Family"].map(r => lin.find(x => x.rank === r)).filter(Boolean).map(x => cap(x.common && x.common.toLowerCase() !== x.name.toLowerCase() ? x.common : x.name));
   const LP = "M0 0 C50 -20 45 -80 0 -100 C-45 -80 -50 -20 0 0Z", name = cap(s.common || s.sci);
   const big = p ? p.u.replace("/medium.", "/large.") : null;
   const box = document.createElement("div"); box.className = "leafbox"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", name);
@@ -3402,9 +3433,8 @@ function openLeaf(s, from, p, color, login, research, anc){
       <div class="lb-links"><a class="btn primary lb-entry" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Open Journal Entry ›</a>
         <a class="btn small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist ↗</a>
         <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species ↗</a></div>
-      <h4 class="lb-h">Line of descent</h4><ol class="lb-lin" aria-label="Line of descent">${lin.map(x => `<li><small>${esc(x.rank)}</small><span><b${x.italic ? ` class="it"` : ""}>${esc(x.name)}</b>${x.common && x.rank !== "Species" && x.common.toLowerCase() !== x.name.toLowerCase() ? `<i>${esc(cap(x.common))}</i>` : ""}</span></li>`).join("")}</ol>
-      <dl class="lb-facts"><dt>Observed</dt><dd data-f="date">…</dd><dt>Status</dt><dd data-f="grade">…</dd><dt>Where</dt><dd data-f="place">…</dd>
-        <dt>Your sightings</dt><dd>${s.n} sighting${s.n === 1 ? "" : "s"}</dd><dt>First seen</dt><dd data-f="first">…</dd></dl>
+      ${path.length ? `<p class="lb-path" title="${esc(lin.map(x => x.rank + ": " + x.name).join(" › "))}">${path.map(x => `<span>${esc(x)}</span>`).join(`<i aria-hidden="true">›</i>`)}</p>` : ""}
+      <dl class="lb-facts"><dt>Seen</dt><dd data-f="date">…</dd><dt>Where</dt><dd data-f="place">…</dd><dt>Sightings</dt><dd>${s.n}</dd></dl>
       ${p && p.by ? `<p class="lb-credit">Photo by ${esc(p.by)}</p>` : ""}
     </div></div>`;
   document.body.appendChild(box);
@@ -3431,11 +3461,10 @@ function openLeaf(s, from, p, color, login, research, anc){
   (async () => {
     try {
       const o = p ? (await inat("/observations/" + p.o, {})).results?.[0] : (await inat("/observations", {...base, order: "desc"})).results?.[0];
-      set("date", when(o)); set("grade", grade(o && o.quality_grade));
-      set("place", o ? (o.place_guess ? esc(o.place_guess) : o.obscured || o.geoprivacy ? "Location hidden" : "Not given") : "Unknown");
+      set("date", when(o) + (o && o.quality_grade === "research" ? ` <span class="lb-rg" title="Research grade">✓</span>` : ""));
+      set("place", o ? (o.place_guess ? esc(townState(where(o.place_guess)) || o.place_guess) : o.obscured || o.geoprivacy ? "Location hidden" : "Not given") : "Unknown");
       if (o) { box.querySelector('[data-f="obs"]').href = o.uri || "https://www.inaturalist.org/observations/" + o.id; const pj = box.querySelector('[data-f="post"]'); pj.href = "#/post/" + o.id; pj.hidden = false; }
-      const f = (await inat("/observations", {...base, order: "asc"})).results?.[0]; set("first", when(f));
-    } catch(e) { ["date", "grade", "place", "first"].forEach(k => { const el = box.querySelector(`[data-f="${k}"]`); if (el && el.textContent === "…") el.textContent = "Couldn't load"; }); }
+    } catch(e) { ["date", "place"].forEach(k => { const el = box.querySelector(`[data-f="${k}"]`); if (el && el.textContent === "…") el.textContent = "Couldn't load"; }); }
   })();
 }
 
