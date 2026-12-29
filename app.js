@@ -374,7 +374,13 @@ async function journalIndex(panel, login){
 }
 function mountBook(box, o){
   const opts = () => ({title: o.title, sub: o.sub, own: o.own, locked: o.locked});
-  const shut = () => { box.className = "jbook"; box.innerHTML = coverHTML(o.cover, opts()); };
+  // the closed cover is exactly the size of a journal page: the page size is measured when the journal opens and remembered
+  const JBK = "fd.jbpage.v2", sizeCover = () => { const cv = box.querySelector(".jb-cover:not(.edit)"); if (!cv) return;
+    // (remembered per page width; before a journal has been opened at this width, estimated from the usual page: about 0.7 × width + 300px)
+    const m = store.get(JBK) || {}, W = Math.round(cv.getBoundingClientRect().width); if (!W) return;
+    cv.style.height = (m[W] || Math.round(0.703 * W + 302)) + "px"; };
+  const shut = () => { box.className = "jbook"; box.innerHTML = coverHTML(o.cover, opts()); sizeCover(); };
+  window.addEventListener("resize", () => { if (document.body.contains(box)) sizeCover(); });
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
   const glossary = on => { const p = box.querySelector(".jb-index"), j = box.querySelector(".journal"), b = box.querySelector(".jb-idx"); if (!p) return;
     p.hidden = !on; if (j) j.hidden = on; b.setAttribute("aria-expanded", on); b.textContent = on ? "‹ Back to the Pages" : "Glossary";
@@ -382,7 +388,8 @@ function mountBook(box, o){
     if (on) { journalIndex(p, o.login); p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };   // (after the glossary has drawn itself)
   const open = () => { if (o.locked) return;
     // keep the book's height while the first page loads, so the page doesn't shrink and jump the screen up
-    box.style.minHeight = box.offsetHeight + "px"; const done = () => { box.style.minHeight = ""; mo.disconnect(); clearTimeout(tm); };
+    box.style.minHeight = box.offsetHeight + "px"; const done = () => { box.style.minHeight = ""; mo.disconnect(); clearTimeout(tm);
+      setTimeout(() => { const sh = box.querySelector(".journal .sheet"); if (!sh) return; const r = sh.getBoundingClientRect(); if (r.width && r.height) { const m = store.get(JBK) || {}; m[Math.round(r.width)] = Math.round(r.height); store.set(JBK, m); } }, 900); };
     const mo = new MutationObserver(() => { const e = box.querySelector(".s-end"); if (box.querySelector(".journal .sheet") || (e && e.textContent && e.textContent !== "Loading…")) done(); });
     const tm = setTimeout(done, 15000); box.className = "jbook open";
     box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
@@ -1336,7 +1343,7 @@ function mountJournal(box, opt){
           <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1"))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(townState(where(o.place_guess)))}</span></dd>` : ""}</dl>
           <div class="e-desc"></div>
           <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
-            ${meId ? `<button class="act c-tog c-icon" type="button" aria-pressed="false" title="Comment" aria-label="Comment">${commentIcon}</button>` : ""}</div>
+            ${meId ? `<button class="act c-tog c-icon" type="button" aria-pressed="false" title="Comment" aria-label="Comment">${commentIcon}<span class="c-n" hidden></span></button>` : ""}</div>
           <div class="e-comments"><ol class="c-list"></ol>
             <div class="post-meta c-bar"><button class="c-count" type="button" hidden></button></div>
             ${meId ? `<form class="c-form"><input class="c-in" maxlength="500" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off"><button class="c-go" type="submit">Post</button></form>` : ""}</div>
@@ -1387,7 +1394,9 @@ function mountJournal(box, opt){
     (par || list).insertAdjacentHTML("beforeend", commentLi(par ? c : {...c, parent_id: null})); };
   // comments are folded like Instagram: the newest one shows, and "View all N comments" (or Comment) opens the rest and the reply box
   const paintCount = el => { if (!el) return; const n = el.querySelectorAll(".c-list li[data-c]").length, b = el.querySelector(".c-count"), open = el.querySelector(".e-comments").classList.contains("open");
-    if (b) { b.hidden = !n || (n === 1 && !open); b.textContent = open ? "Hide comments" : `View all ${n} comments`; } };
+    if (b) { b.hidden = !n || (n === 1 && !open); b.textContent = open ? "Hide comments" : `View all ${n} comments`; }
+    // folded, a post shows no comment text: just how many there are, beside the comment button
+    const cn = el.querySelector(".c-n"); if (cn) { cn.textContent = n || ""; cn.hidden = !n; cn.parentElement.classList.toggle("has-n", !!n); cn.parentElement.setAttribute("aria-label", n ? `${n} comment${n === 1 ? "" : "s"}` : "Comment"); } };
   const toggleComments = (el, on) => { const c = el.querySelector(".e-comments"); on = on == null ? !c.classList.contains("open") : on; c.classList.toggle("open", on);
     const tg = el.querySelector(".c-tog"); if (tg) tg.setAttribute("aria-pressed", on); paintCount(el);
     if (on) { const i = c.querySelector(":scope > .c-form .c-in"); if (i) i.focus({preventScroll: true}); } resnap(); };
@@ -1543,7 +1552,7 @@ function mountJournal(box, opt){
         if (!pages) { pages = Math.ceil(Math.min(d.total_results || 0, 10000) / per); p = Math.max(1, pages); }   // the newest sightings are the last page
         posts.after(pager); if (opt.head && posts.contains(opt.head)) opt.head.remove();   // (lift the controls off the old page first)
         posts.innerHTML = ""; cur = p; await addObs((d.results || []).slice().reverse());   // oldest at the top of the page, like writing it down
-        const sh = posts.querySelectorAll(".sheet"); if (sh.length) { sh[sh.length - 1].append(pager); sh[sh.length - 1].classList.add("has-pager");
+        const sh = posts.querySelectorAll(".sheet"); if (sh.length) {   // (the page turner stays below the paper, on the dark background)
           if (opt.head && !opt.head.closest(".jb-index")) { sh[0].prepend(opt.head); sh[0].classList.add("has-bar"); } }
         if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => { posts.className = "j-posts"; resnap(); }, 400); } else posts.className = "j-posts";   // (re-measure once the page has stopped moving)
         endEl.innerHTML = pages ? "" : opt.end(0); paint(); resnap();

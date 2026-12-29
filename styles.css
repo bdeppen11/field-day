@@ -1353,3 +1353,28 @@ body.map-open{overflow:hidden}
 .tabbar .tb-av img,.tabbar img.tb-av-in{width:100%;height:100%;object-fit:cover;display:block}
 .tabbar .tb-me.on .tb-av{box-shadow:0 0 0 2px var(--forest)}
 .tabbar circle{stroke-width:1.5}
+
+/* Dec 29: the closed cover is the size of a journal page; its photos make a tall collage that fills it */
+.jb-cover{width:100%;max-width:540px;margin:0 auto;box-sizing:border-box;justify-content:space-between}
+.jb-cover:not(.edit) .cover{position:relative;display:block;flex:1 1 auto;min-height:0;padding:0;margin:6px 0;container-type:size}
+.jb-cover:not(.edit) .cover .cv-tile{position:absolute;margin:0;width:min(50cqw,34cqh);flex:none;max-width:none}
+.jb-cover:not(.edit) .cover .cv-tile:not(.cv-me):first-child{left:0;top:0;transform:rotate(-5deg)}
+.jb-cover:not(.edit) .cover .cv-tile:not(.cv-me):last-child{left:3%;right:auto;bottom:0;transform:rotate(3deg)}
+.jb-cover:not(.edit) .cover .cv-tile:not(.cv-me):first-child:last-child{left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%) rotate(-2deg)}
+.jb-cover:not(.edit) .cover .cv-tile.cv-me{width:min(54cqw,38cqh);left:2%;right:auto;top:50%;transform:translateY(-46%) rotate(2deg)!important;z-index:2}
+.jb-cover:not(.edit) .cover .cv-tile:not(.cv-me):first-child + .cv-me{left:auto;right:4%}
+.jb-cover:not(.edit) .cover .cv-tile.cv-me:only-child{left:50%;right:auto;transform:translate(-50%,-50%) rotate(1.5deg)!important}
+.jb-cover:not(.edit) .jb-foot{margin-top:0}
+/* the page turner sits below the paper, on the dark background */
+.jbook .journal.sheets .j-pager{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:4px;margin:12px 0 0;padding:2px 4px;background:none;box-shadow:none;border:0;border-radius:0;min-height:0}
+.jbook .journal.sheets .j-pager[hidden]{display:none}
+.jbook .j-pager .j-turn{font-size:22px;white-space:nowrap;padding:2px 0;color:#f1dcaa}
+.jbook .j-pager .j-turn:disabled{color:rgba(241,220,170,.35);opacity:1}
+.jbook .j-pager .j-turn[data-d="-1"]{justify-self:start}
+.jbook .j-pager .j-turn[data-d="1"]{justify-self:end}
+.jbook .j-pager .j-pno{font-size:22px;white-space:nowrap;gap:0 5px;color:#f6ead3}
+.jbook .j-pager .j-num{color:#f1dcaa;background:rgba(255,255,255,.08);border-bottom-color:rgba(241,220,170,.6)}
+/* comments: folded, just the count beside the comment button */
+.e-comments:not(.open){display:none!important}
+.journal .post-act .c-icon.has-n{width:auto;padding:0 11px 0 9px;border-radius:999px;display:inline-flex;align-items:center;gap:5px}
+.c-n{font:600 13px/1 var(--body)}
