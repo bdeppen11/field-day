@@ -283,13 +283,16 @@ async function myLeagues(){
 // ---- Cover: three photos: favorite animal (left), a fun photo of the person (middle, uploaded, not a sighting), favorite plant (right) ----
 // Stored as profiles.cover {animal, me, plant}: animal/plant {o: observation id, u: photo url, sp: species name}; me {u: avatars/<id>-cover.jpg}.
 // (An older "fav" slot may still be in the data; it's no longer shown.)
-const COVER = [["animal", "Favorite Animal"], ["me", "Me"], ["plant", "Favorite Plant"]];
+const COVER = [["animal", "Favorite Animal"], ["me", "Profile Photo"], ["plant", "Favorite Plant"]];
 // the journal's cover: a closed notebook (their name on a paper label, up to three photos taped on); tap it to open the journal at the newest entry
 function coverHTML(c, o){
-  c = c || {}; o = o || {}; const edit = !!o.edit, has = COVER.some(([k]) => c[k] && c[k].u);
+  c = c || {}; o = o || {};
+  if (o.avatar) c = {...c, me: {u: String(o.avatar).split("#")[0], sp: ""}};   // the middle photo is always the profile photo (the circle one)
+  const edit = !!o.edit, has = COVER.some(([k]) => c[k] && c[k].u);
   const tiles = COVER.filter(([k]) => edit || (c[k] && c[k].u)).map(([k, label]) => { const t = c[k];
-    return t && t.u ? `<figure class="cv-tile${k === "me" ? " cv-me" : ""}"><span class="tape" aria-hidden="true"></span><img alt="${esc(k === "me" ? o.title || "Me" : t.sp)}" src="${esc(t.u)}" loading="lazy"><figcaption><small>${label}</small>${t.sp ? `<b>${esc(t.sp)}</b>` : ""}</figcaption>${edit ? `<button class="cv-pick" type="button" data-k="${k}">Change</button>` : ""}</figure>`
-      : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${k === "me" ? "A Photo of You" : label}</small></button>`; }).join("");
+    return t && t.u ? `<figure class="cv-tile${k === "me" ? " cv-me" : ""}"><span class="tape" aria-hidden="true"></span><img alt="${esc(k === "me" ? o.title || "Me" : t.sp)}" src="${esc(t.u)}" loading="lazy"><figcaption><small>${label}</small>${t.sp ? `<b>${esc(t.sp)}</b>` : ""}</figcaption>${edit && k !== "me" ? `<button class="cv-pick" type="button" data-k="${k}">Change</button>` : ""}</figure>`
+      : k === "me" ? `<div class="cv-tile cv-empty cv-auto"><small>Your profile photo goes here</small></div>`
+      : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${label}</small></button>`; }).join("");
   const foot = edit ? `<button class="btn small primary jb-done" type="button">Done</button>`
     : o.locked ? `<span class="jb-lock">${esc(o.locked)}</span>`
     : o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : "";
@@ -372,7 +375,7 @@ async function journalIndex(panel, login){
   qi.oninput = count; count(); qi.focus({preventScroll: true});
 }
 function mountBook(box, o){
-  const opts = () => ({title: o.title, sub: o.sub, own: o.own, locked: o.locked});
+  const opts = () => ({title: o.title, sub: o.sub, own: o.own, locked: o.locked, avatar: o.avatar});
   // the closed cover is exactly the size of a journal page: the page size is measured when the journal opens and remembered
   const JBK = "fd.jbpage.v2", sizeCover = () => { const cv = box.querySelector(".jb-cover:not(.edit)"); if (!cv) return;
     // (remembered per page width; before a journal has been opened at this width, estimated from the usual page: about 0.7 × width + 300px)
@@ -417,6 +420,10 @@ function mountBook(box, o){
     const k = t.closest(".jb-cover button[data-k]"); if (k) { if (o.pick) o.pick(k.dataset.k, c => { o.cover = c; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); }); return; }
     if (t.closest(".jb-cover") && !t.closest(".jb-cover.edit")) open(); });
   box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".jb-cover:not(.edit)")) { e.preventDefault(); open(); } });
+  // double-tap the far left of an open page to flip back, the far right to flip forward (the middle still double-taps to chirp)
+  box.addEventListener("dblclick", e => { if (!J || !box.classList.contains("open")) return; const sh = e.target.closest(".journal .sheet"); if (!sh) return;
+    const r = sh.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, d = x < .2 ? -1 : x > .8 ? 1 : 0; if (!d) return;
+    e.preventDefault(); e.stopPropagation(); window.getSelection()?.removeAllRanges(); J.turn(d); }, true);
   shut();
   return {set: patch => { Object.assign(o, patch); if (!box.classList.contains("open") || o.locked) shut(); }};
 }
@@ -477,7 +484,8 @@ async function viewMe(params){
     else { $("#p-adjbox").hidden = true; drawView(); } };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
-  if (profile?.inat_login) mountBook($("#me-journal"), {login: profile.inat_login, cover: profile.cover, title: profile.display_name || profile.inat_login, sub: (profile.display_name || "").toLowerCase() !== profile.inat_login.toLowerCase() ? "@" + profile.inat_login : "", own: true, editable: true,
+  let myBook = null;
+  if (profile?.inat_login) myBook = mountBook($("#me-journal"), {login: profile.inat_login, cover: profile.cover, avatar: profile.avatar_url, title: profile.display_name || profile.inat_login, sub: (profile.display_name || "").toLowerCase() !== profile.inat_login.toLowerCase() ? "@" + profile.inat_login : "", own: true, editable: true,
     names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
     pick: (k, done) => { const save = async t => { const cv = {...(profile?.cover || {}), [k]: t};
         const { error } = await sb.from("profiles").update({cover: cv}).eq("id", session.user.id);
@@ -504,7 +512,7 @@ async function viewMe(params){
       await sb.auth.signOut().catch(() => {}); session = null; profile = null; m.remove(); location.hash = "#/"; renderNav(); toast("Your account was deleted"); }; };
   // your photo: saved straight away (avatars/<your id>.jpg), so it shows on your tree page and next to your posts
   const setPhoto = async url => { const { error } = await sb.from("profiles").update({avatar_url: url}).eq("id", session.user.id); if (error) throw error;
-    photo = url; await loadProfile(); renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av");
+    photo = url; await loadProfile(); renderNav(); myBook?.set({avatar: url}); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av");
     $(".me-up").firstChild.textContent = photo ? "Change Photo" : "Add Photo"; $("#p-rm").hidden = !photo; $("#p-adj").hidden = !photo; };
   // adjust the photo inside its frame: drag to move, slider / wheel / pinch to zoom; saved as the #fragment of the photo link
   let fit = null;
@@ -1336,7 +1344,7 @@ function mountJournal(box, opt){
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     // the person's name, not their username: their kwero display name, else the name on their iNaturalist profile, else the username
     const kn = who && who.name && who.name.toLowerCase() !== login.toLowerCase() ? who.name : "";
-    const name = kn || (o.user?.name || "").trim() || (who && who.name) || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = (o.photos || []).length;
+    const name = kn || (o.user?.name || "").trim() || (who && who.name) || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = Math.min(4, (o.photos || []).length);   // at most 4 photos per sighting
     const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name);
     const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
@@ -1362,11 +1370,12 @@ function mountJournal(box, opt){
         </div>${side ? photo : ""}
       </div></article>`; };
   // which slide of a post shows: photos 0…n-1, then the description card (slide n) if there is one
-  function slide(s, i){ if (!s) return; const d = byObs.get(+s.closest(".post")?.dataset.obs), ph = (d && d.o.photos || []).filter(p => p && p.url), n = Math.max(1, ph.length);
+  function slide(s, i){ if (!s) return; const d = byObs.get(+s.closest(".post")?.dataset.obs), ph = (d && d.o.photos || []).filter(p => p && p.url).slice(0, 4), n = Math.max(1, ph.length);
     const note = s.classList.contains("has-note"), last = n - 1 + (note ? 1 : 0); i = Math.max(0, Math.min(last, i || 0)); s.dataset.i = i;
     const onNote = note && i === n; s.classList.toggle("flip", onNote);
     const img = s.querySelector(".e-photo img"), k = onNote ? n - 1 : i, big = ph[k] ? String(ph[k].url).replace("/square.", "/large.") : null;
-    if (img && big && img.getAttribute("src") !== big) { const dm = ph[k].original_dimensions; img.src = big; img.style.aspectRatio = dm && dm.width && dm.height ? `${+dm.width}/${+dm.height}` : ""; }
+    if (img && big && img.getAttribute("src") !== big) { s.dataset.want = big; const nx = new Image(); nx.src = big;   // swap only once it's ready, so there's no blank moment
+      (nx.decode ? nx.decode() : Promise.resolve()).catch(() => {}).then(() => { if (s.dataset.want === big) img.src = big; }); }
     const badge = s.querySelector(".post-n"); if (badge) badge.textContent = `${k + 1}/${n}`;
     const dots = s.querySelector(".e-swipe"); if (dots) { dots.hidden = last < 1;
       dots.innerHTML = last < 1 ? "" : Array.from({length: last + 1}, (_, j) => `<button type="button" class="e-sw${j === i ? " on" : ""}${note && j === n ? " d" : ""}" data-i="${j}" aria-label="${note && j === n ? "Description" : `Photo ${j + 1}`}"${j === i ? ` aria-current="true"` : ""}></button>`).join(""); }
@@ -1452,7 +1461,7 @@ function mountJournal(box, opt){
     const o0 = inner.getBoundingClientRect().top, up = v => { const r = ((Math.round(v * 2) / 2 % G) + G) % G; return r < .5 || G - r < .5 ? 0 : G - r; };
     inner.querySelectorAll(".entry").forEach(el => { const f = el.querySelector(".e-photo"), side = el.querySelector(".e-side"), body = el.querySelector(".e-body"), desc = el.querySelector(".e-desc");
       if (desc) { desc.style.paddingBottom = "0px"; desc.style.paddingBottom = up(desc.getBoundingClientRect().bottom - o0) + "px"; }
-      if (f) { f.style.marginBottom = "0px"; f.style.width = ""; const r = f.getBoundingClientRect();
+      if (f) { f.style.marginBottom = "0px"; f.style.width = ""; f.style.transition = "none"; f.style.transform = "none"; const r = f.getBoundingClientRect(); f.style.transform = ""; void f.offsetWidth; f.style.transition = "";
         if (side && (getComputedStyle(side).display === "contents" || side.getBoundingClientRect().top > r.top + 20)) {   // stacked (phone): what follows the photo starts on a line
           const b = (r.top + r.bottom) / 2 + f.offsetHeight / 2 - o0;   // the print is tilted a little: use its untilted bottom
           // the photo is square: shrink the print a few px so it ends 10px above a ruled line; the Chirp row then sits right under it, on the line
@@ -1579,7 +1588,7 @@ function mountJournal(box, opt){
     num.addEventListener("keydown", e => { if (e.key === "Escape") { num.value = cur; syncGo(); num.blur(); } });
     pager.querySelector(".j-pno").addEventListener("submit", e => { e.preventDefault(); const p = want(); if (p && p !== cur) { goBtn.hidden = true; num.blur(); show(p, p < cur ? -1 : 1); } });
     show(1, 0);
-    return {resnap, go: n => show(n, n < cur ? -1 : 1), pages: () => pages}; }
+    return {resnap, go: n => show(n, n < cur ? -1 : 1), turn: d => show(cur + d, d), pages: () => pages}; }
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
     try { const d = await fetchObs(20, page);
@@ -3605,8 +3614,8 @@ async function viewTree(login, params){
     let book = null;
     const showTheirs = (p, ok) => { const j = $("#t-journal"); if (!j) return;
       const locked = ok ? "" : `Private journal. ${session ? "Follow" : "Sign in and follow"} @${u.login} to open it.`;
-      if (book) { book.set({locked, cover: p && p.cover}); return; }
-      book = mountBook(j, {login: u.login, cover: p && p.cover, title: (p && p.display_name) || "@" + u.login, sub: p && p.display_name && p.display_name.toLowerCase() !== u.login.toLowerCase() ? "@" + u.login : "", locked,
+      if (book) { book.set({locked, cover: p && p.cover, avatar: p && p.avatar_url}); return; }
+      book = mountBook(j, {login: u.login, cover: p && p.cover, avatar: p && p.avatar_url, title: (p && p.display_name) || "@" + u.login, sub: p && p.display_name && p.display_name.toLowerCase() !== u.login.toLowerCase() ? "@" + u.login : "", locked,
         names: new Map([[u.login.toLowerCase(), {login: u.login, name: (p && p.display_name) || u.login, avatar: (p && p.avatar_url) || u.icon_url}]])}); };
     const close = () => { pt.classList.remove("open"); document.body.classList.remove("pt-lock"); const t = pt.querySelector('[data-view="tree"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); viz && viz.reset(); };
     const open = () => { pt.classList.add("open"); document.body.classList.add("pt-lock"); pt.querySelector(".pt-close").focus({preventScroll: true}); };

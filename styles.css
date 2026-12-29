@@ -1391,3 +1391,9 @@ body.map-open{overflow:hidden}
 /* cover photos: big, but each mostly visible (88–96% uncovered on a phone) */
 .jb-cover:not(.edit) .cover .cv-tile{width:min(55cqw,37cqh)}
 .jb-cover:not(.edit) .cover .cv-tile.cv-me{width:min(57cqw,39cqh)}
+
+/* Dec 29: cover photos a little bigger (same places); the middle one is the profile photo */
+.jb-cover:not(.edit) .cover .cv-tile{width:min(59cqw,40cqh)}
+.jb-cover:not(.edit) .cover .cv-tile.cv-me{width:min(61cqw,42cqh)}
+.jb-cover .cv-auto{display:grid;place-items:center;text-align:center;padding:10px;cursor:default}
+.jb-cover:not(.edit) .cv-auto{display:none}
