@@ -427,10 +427,10 @@ a.tab[aria-pressed="true"]{color:var(--bg)}
 .j-go b{font-weight:800}
 @keyframes jGo{from{opacity:0;transform:translate(-50%,-4px)}}
 /* turning a page: the old page swings away, the next one swings in */
-.j-posts.j-out-back{animation:jOutBack .23s ease-in forwards}
-.j-posts.j-out-fwd{animation:jOutFwd .23s ease-in forwards}
-.j-posts.j-in-back{animation:jInBack .35s ease-out}
-.j-posts.j-in-fwd{animation:jInFwd .35s ease-out}
+.j-posts.j-out-back{animation:jOutBack .15s ease-in forwards}
+.j-posts.j-out-fwd{animation:jOutFwd .15s ease-in forwards}
+.j-posts.j-in-back{animation:jInBack .24s ease-out}
+.j-posts.j-in-fwd{animation:jInFwd .24s ease-out}
 @keyframes jOutBack{to{opacity:0;transform:perspective(1600px) translateX(60px) rotateY(-28deg)}}
 @keyframes jOutFwd{to{opacity:0;transform:perspective(1600px) translateX(-60px) rotateY(28deg)}}
 @keyframes jInBack{from{opacity:0;transform:perspective(1600px) translateX(-60px) rotateY(28deg)}}
@@ -1237,3 +1237,9 @@ body.map-open{overflow:hidden}
 
 /* Dec 29: the embroidered name keeps one font (Bradley Hand, built into iPhones and Macs) instead of switching to the journal's
    handwriting font (Caveat) when that loads on opening, which made the name change shape mid-tap */
+
+/* Dec 29: a post's Where is a link to your map, zoomed to that sighting */
+.e-facts dd a.e-where{color:inherit;text-decoration:underline dotted rgba(180,71,47,.55);text-underline-offset:3px}
+.e-facts dd a.e-where:hover span{color:var(--forest)}
+/* while your map shows, Grow Your Tree stays out of the way (it could finish loading after the map opened and appear above it) */
+#t-grow:has(~ #t-map:not([hidden])){display:none!important}

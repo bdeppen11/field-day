@@ -1165,7 +1165,11 @@ async function mapSightings(scope){
 }
 // ---- Your sightings on a map (your Tree tab › Map): every sighting of yours with a location, as push-pins colored by group.
 // Tap a pin: its journal entry, or its leaf on your tree. Filters: group chips and time. Fetched from iNaturalist (newest 2,000).
+// a post's Where opens your map zoomed to that sighting's pin (#/tree?view=map&obs=ID; someone else's sighting gets its own pin there)
+let mapFocus = 0;
+const mapLink = o => session && profile?.inat_login && Array.isArray(o.geojson?.coordinates) ? `#/tree?view=map&obs=${+o.id}` : "";
 async function mountLifeMap(el, login, research, onLeaf){
+  const focus = mapFocus; mapFocus = 0; let focusMk = null;
   const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
   map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map);
   const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 0};
@@ -1189,14 +1193,23 @@ async function mountLifeMap(el, login, research, onLeaf){
   catch(e) { const n = $("#lm-n"); if (n) n.textContent = "Couldn't reach iNaturalist."; return; }
   const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
   let fitted = false;
+  // the sighting you came from, if it isn't one of the pins (someone else's, or not in this list): fetch it and give it its own pin
+  if (focus && !obs.some(o => o.id === focus)) { try {
+      const q = new URLSearchParams({id: String(focus), fields: "id,observed_on,obscured,geojson,taxon.id,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url,user.login,user.name"});
+      const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); const o = r.ok ? (await r.json()).results?.[0] : null;
+      if (o && Array.isArray(o.geojson?.coordinates) && document.body.contains(el)) { const [lng, lat] = o.geojson.coordinates, sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"),
+          photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "", who = o.user?.name || (o.user?.login ? "@" + o.user.login : "");
+        focusMk = LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true, zIndexOffset: 1000}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${who ? esc(who) + " · " : ""}${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
+          <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a></div></div>`, {maxWidth: 220}).addTo(map); fitted = true; } } catch(e) {} }
   const paint = () => { layer.clearLayers(); const cut = st.days ? Date.now() - st.days * 864e5 : 0, counts = {}, pts = [];
     const keep = obs.filter(o => { if (cut && Date.parse((o.observed_on || "") + "T12:00:00") < cut) return false; const g = groupOf(o); counts[g] = (counts[g] || 0) + 1; return st.groups.has(g); });
     $("#lm-chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k]}</small></button>`).join("")
       + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
     keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
       const leafId = o.taxon ? (o.taxon.min_species_taxon_id || o.taxon.id) : 0;
-      LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
+      const mk = LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
         <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leafId ? `<button class="btn small lm-leaf" type="button" data-leaf="${leafId}">Leaf</button>` : ""}</div></div>`, {maxWidth: 220}).addTo(layer);
+      if (focus && o.id === focus && !focusMk) { focusMk = mk; fitted = true; }
       pts.push([lat, lng]); });
     $("#lm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 1990 ? " (newest 2,000)" : ""}`;
     if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 120], paddingBottomRight: [30, 30], maxZoom: 12}); } };
@@ -1206,6 +1219,9 @@ async function mountLifeMap(el, login, research, onLeaf){
     else if (st.groups.has(g)) { st.groups.delete(g); if (!st.groups.size) MAP_GROUPS.forEach(x => st.groups.add(x[0])); } else st.groups.add(g); paint(); };
   $("#lm-days").onchange = e => { st.days = +e.target.value; paint(); };
   paint();
+  if (focusMk) { const mk = focusMk; setTimeout(() => { fitH(); map.setView(mk.getLatLng(), 15, {animate: false}); const pp = mk.getPopup(); if (pp) pp.options.autoPanPaddingTopLeft = LF.point(20, 140); mk.openPopup(); }, 60);   // (the popup opens clear of the floating panel)
+    if (!obs.some(o => o.id === focus)) toast("Not one of your sightings: it has its own pin"); }
+  else if (focus) toast("That sighting's location isn't on your map");
   return {fit: () => { fitH(); map.invalidateSize(); }};
 }
 async function viewReviewMap(){
@@ -1353,7 +1369,7 @@ function mountJournal(box, opt){
         <div class="e-side">${side ? head : ""}
           <div class="e-row e-sp-row"><b class="e-sp${sp.length > 22 ? " long" : ""}" title="${esc(sp)}">${esc(sp)}</b></div>
           ${t.preferred_common_name && t.name ? `<div class="e-row e-sci"><i>${esc(t.name)}</i></div>` : ""}
-          <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1"))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}"><span>${esc(townState(where(o.place_guess)))}</span></dd>` : ""}</dl>
+          <dl class="e-facts"><dt><span>When</span></dt><dd><span>${esc(longDay(dayKey(o)).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1"))}${clock(o) ? ` · ${esc(clock(o))}` : ""}</span></dd>${where(o.place_guess) ? `<dt><span>Where</span></dt><dd title="${esc(o.place_guess)}">${mapLink(o) ? `<a class="e-where" href="${mapLink(o)}" title="${esc(o.place_guess)}: see it on your map"><span>${esc(townState(where(o.place_guess)))}</span></a>` : `<span>${esc(townState(where(o.place_guess)))}</span>`}</dd>` : ""}</dl>
           <div class="e-desc"></div>
           <div class="post-act">${own ? "" : `<button class="eye" type="button" aria-pressed="false" title="Chirp">${eyeIcon}<span>Chirp</span></button>`}<span class="eye-n"></span>
             ${meId ? `<button class="act c-tog c-icon" type="button" aria-pressed="false" title="Comment" aria-label="Comment">${commentIcon}<span class="c-n" hidden></span></button>` : ""}</div>
@@ -1560,18 +1576,21 @@ function mountJournal(box, opt){
     const syncGo = () => { const v = want(); goBtn.hidden = !v || v === cur; goBtn.querySelector("b").textContent = v || ""; sizeNum(); };
     const paint = () => { pager.hidden = pages < 1; num.value = cur; pager.querySelector(".j-pno span:not(.j-pw)").textContent = pages;
       pager.querySelector('[data-d="-1"]').disabled = cur <= 1; pager.querySelector('[data-d="1"]').disabled = cur >= pages; syncGo(); };
+    // a page = its sightings + their photos, loaded before turning (no blank moment); the pages either side are loaded ahead, so turning is quick
+    const ahead = new Map(), pics = d => Promise.race([Promise.all((d.results || []).map(o => (o.photos || [])[0]).filter(Boolean).map(ph => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = String(ph.url).replace("/square.", "/large."); }))), sleep(2500)]);
+    const getPage = p => { if (!ahead.has(p)) { const pr = fetchObs(per, pages - p + 1).then(async d => { await pics(d); return d; }); pr.catch(() => ahead.delete(p)); ahead.set(p, pr); } return ahead.get(p); };
     const show = async (p, dir) => { p = Math.max(1, Math.min(pages || 1, Math.round(p))); if (busyP || (p === cur && pages)) return; busyP = true;
-      try { const d = await fetchObs(per, pages ? pages - p + 1 : 1);   // (fetch the page and load its photo before turning, so there's no blank moment)
-        if (!pages) { pages = Math.ceil(Math.min(d.total_results || 0, 10000) / per); p = Math.max(1, pages); }   // the newest sightings are the last page
-        await Promise.race([Promise.all((d.results || []).map(o => (o.photos || [])[0]).filter(Boolean).map(ph => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = String(ph.url).replace("/square.", "/large."); }))), sleep(2500)]);
-        if (!still && cur) { posts.className = "j-posts j-out" + (dir < 0 ? "-back" : "-fwd"); await sleep(230); }
+      try { let d; if (pages) d = await getPage(p); else { d = await fetchObs(per, 1);
+          pages = Math.ceil(Math.min(d.total_results || 0, 10000) / per); p = Math.max(1, pages); await pics(d); ahead.set(p, Promise.resolve(d)); }   // the newest sightings are the last page
+        if (!still && cur) { posts.className = "j-posts j-out" + (dir < 0 ? "-back" : "-fwd"); await sleep(150); }
         posts.style.minHeight = posts.offsetHeight + "px";   // keep the page's height while it's swapped, so the screen doesn't jump
         posts.after(pager); if (opt.head && posts.contains(opt.head)) opt.head.remove();   // (lift the controls off the old page first)
-        posts.innerHTML = ""; cur = p; await addObs((d.results || []).slice().reverse());   // oldest at the top of the page, like writing it down
+        posts.innerHTML = ""; cur = p; await Promise.race([addObs((d.results || []).slice().reverse()), sleep(120)]);   // oldest at the top of the page, like writing it down (the page is in at once; chirps fill in, waited on only briefly)
         const sh = posts.querySelectorAll(".sheet"); if (sh.length) {   // (the page turner stays below the paper, on the dark background)
           if (opt.head && !opt.head.closest(".jb-index")) { sh[0].prepend(opt.head); sh[0].classList.add("has-bar"); } }
-        if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => { posts.className = "j-posts"; resnap(); }, 400); } else posts.className = "j-posts";   // (re-measure once the page has stopped moving)
+        if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => { posts.className = "j-posts"; resnap(); }, 260); } else posts.className = "j-posts";   // (re-measure once the page has stopped moving)
         posts.style.minHeight = ""; endEl.innerHTML = pages ? "" : opt.end(0); paint(); resnap();
+        [cur - 1, cur + 1].forEach(q => { if (q >= 1 && q <= pages) getPage(q).catch(() => {}); });
       } catch(e) { posts.style.minHeight = ""; posts.className = "j-posts"; endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span>`; }
       busyP = false; };
     pager.addEventListener("click", e => { const b = e.target.closest(".j-turn"); if (b && !b.disabled) show(cur + +b.dataset.d, +b.dataset.d); });
@@ -3856,7 +3875,7 @@ async function route(){
     else if (parts[0]==="admin") await viewAdmin(params);
     else if (parts[0]==="dm") await (parts[1] ? viewThread(decodeURIComponent(parts[1]), params) : viewInbox());
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
-    else if (parts[0]==="tree") await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params);
+    else if (parts[0]==="tree") { if (!parts[1] && params.get("obs")) mapFocus = +params.get("obs") || 0; await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params); }
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
     else if (parts[0]==="l" && parts[1]) await viewLeague(parts[1].toLowerCase());
     else if (session) { location.replace(TABS[tabOrder()[0]].href()); return; }
