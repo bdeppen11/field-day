@@ -344,16 +344,15 @@ function pickCover(slot, label, login, onPick){
 async function journalIndex(panel, login){
   if (panel.dataset.ready) { panel.querySelector(".ji-q")?.focus({preventScroll: true}); return; }
   panel.dataset.ready = 1;
-  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Glossary</h3><p class="gl-sub">Every sighting in this journal, A to Z. Tap one to open its journal entry.</p></div>
+  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Glossary</h3><p class="gl-sub">Every sighting in this journal, A to Z. Tap one to turn to its page.</p></div>
     <label class="gl-search"><span aria-hidden="true">⌕</span><input class="ji-q" type="search" placeholder="Look up a species, scientific name, place or date…" aria-label="Search the glossary" autocomplete="off"></label><p class="hint ji-n">Loading the glossary…</p><div class="ji-list"></div>`;
-  const key = "fd.jindex.v1:" + login.toLowerCase(), hit = store.get(key); let rows = hit && Date.now() - hit.t < 6 * 36e5 ? hit.r : null;
+  const key = "fd.jindex.v2:" + login.toLowerCase(), hit = store.get(key); let rows = hit && Date.now() - hit.t < 6 * 36e5 ? hit.r : null;
   if (!rows) { rows = [];
     try { for (let page = 1, total = Infinity; (page - 1) * 200 < total && page <= 10; page++) {
-        const q = new URLSearchParams({user_login: login, photos: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc",
-          fields: "id,observed_on,place_guess,taxon.name,taxon.preferred_common_name"});
-        const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) break;
-        const j = await r.json(); total = j.total_results || 0;
-        (j.results || []).forEach(x => rows.push([x.id, cap(x.taxon?.preferred_common_name || x.taxon?.name || "Unknown"), x.taxon?.preferred_common_name ? x.taxon.name : "", x.observed_on || "", townState(where(x.place_guess || ""))]));
+        // (the same list, in the same order, as the journal's pages: row i of this list is journal page total − i)
+        const j = await inat("/observations", {user_id: login, photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: 200, page});
+        total = j.total_results || 0;
+        (j.results || []).forEach(x => rows.push([x.id, cap(x.taxon?.preferred_common_name || x.taxon?.name || "Unknown"), x.taxon?.preferred_common_name ? x.taxon.name : "", x.observed_on || "", townState(where(x.place_guess || "")), rows.length]));
         const n = panel.querySelector(".ji-n"); if (n) n.textContent = `Loading the glossary… ${rows.length.toLocaleString()} of ${total.toLocaleString()}`;
         if (page * 200 < total) await sleep(1000); }
       store.set(key, {t: Date.now(), r: rows}); } catch(e) {} }
@@ -362,8 +361,8 @@ async function journalIndex(panel, login){
   rows.sort((a, b) => a[1].localeCompare(b[1], undefined, {sensitivity: "base"}) || String(b[3]).localeCompare(String(a[3])));
   const day = d => d ? new Date(d + "T12:00:00").toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
   let html = "", last = null;
-  rows.forEach(([id, nm, sci, d, pl]) => { const L = /[a-z]/i.test(nm[0]) ? nm[0].toUpperCase() : "#"; if (L !== last) { html += `<h4 class="ji-l">${L}</h4>`; last = L; }
-    html += `<a class="ji-row" href="#/post/${id}" data-q="${esc(norm([nm, sci, pl, day(d), d].join(" ")))}"><b>${esc(nm)}</b>${sci ? `<i>${esc(sci)}</i>` : ""}<span>${esc([day(d), pl].filter(Boolean).join(" · "))}</span></a>`; });
+  rows.forEach(([id, nm, sci, d, pl, ix]) => { const L = /[a-z]/i.test(nm[0]) ? nm[0].toUpperCase() : "#"; if (L !== last) { html += `<h4 class="ji-l">${L}</h4>`; last = L; }
+    html += `<a class="ji-row" href="#/post/${id}" data-i="${ix}" data-q="${esc(norm([nm, sci, pl, day(d), d].join(" ")))}"><b>${esc(nm)}</b>${sci ? `<i>${esc(sci)}</i>` : ""}<span>${esc([day(d), pl].filter(Boolean).join(" · "))}</span></a>`; });
   const list = panel.querySelector(".ji-list"), n = panel.querySelector(".ji-n"), qi = panel.querySelector(".ji-q");
   list.innerHTML = html || `<p class="muted">No sightings with photos yet.</p>`;
   const count = () => { const v = norm(qi.value.trim()); let k = 0;
@@ -386,6 +385,7 @@ function mountBook(box, o){
     p.hidden = !on; if (j) j.hidden = on; b.setAttribute("aria-expanded", on); b.textContent = on ? "‹ Back to the Pages" : "Glossary";
     const bar = b.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!on) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); }
     if (on) { journalIndex(p, o.login); p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };   // (after the glossary has drawn itself)
+  let J = null;   // the open journal (turn to a page with J.go)
   const open = () => { if (o.locked || box.querySelector(".jb-stage")) return;
     // the first page is built out of sight behind the cover and swapped in only once it (and its photo) is ready,
     // so opening doesn't flash a blank page or move the screen
@@ -403,9 +403,12 @@ function mountBook(box, o){
     const mo = new MutationObserver(() => { const e = stage.querySelector(".s-end"); if (stage.querySelector(".journal .sheet") || (e && e.textContent && e.textContent !== "Loading…")) ready(); });
     const tm = setTimeout(swap, 15000);
     mo.observe(stage, {childList: true, subtree: true, characterData: true});
-    mountJournal(stage.querySelector(".journal"), {head: stage.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
+    J = mountJournal(stage.querySelector(".journal"), {head: stage.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
       end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
   box.addEventListener("click", e => { const t = e.target;
+    // a glossary row turns the journal to that sighting's page (instead of opening it on its own page)
+    const row = t.closest(".jb-index .ji-row"); if (row && row.dataset.i != null && J && J.pages()) { e.preventDefault();
+      glossary(false); J.go(Math.max(1, J.pages() - +row.dataset.i)); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
     if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
     if (t.closest(".jb-gl")) { e.stopPropagation(); open(); glossary(true); return; }
     if (t.closest(".jb-close")) { shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
@@ -449,8 +452,8 @@ async function viewMe(params){
         <div class="danger-zone"><button class="linkish danger" type="button" id="p-delete">Delete Account</button><span class="hint">Removes your kwero account for good. Your iNaturalist account isn't touched.</span></div>
       </form>
     </div>
-    <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
-    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}`;
+    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}
+    <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>`;
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const paintCover = () => {};
   sb.rpc("is_admin").then(({ data }) => { if (data && !$("#ad-link")) $("#signout")?.insertAdjacentHTML("beforebegin", `<a class="btn small" id="ad-link" href="#/admin">Admin</a>`); }, () => {});
@@ -1576,7 +1579,7 @@ function mountJournal(box, opt){
     num.addEventListener("keydown", e => { if (e.key === "Escape") { num.value = cur; syncGo(); num.blur(); } });
     pager.querySelector(".j-pno").addEventListener("submit", e => { e.preventDefault(); const p = want(); if (p && p !== cur) { goBtn.hidden = true; num.blur(); show(p, p < cur ? -1 : 1); } });
     show(1, 0);
-    return {resnap}; }
+    return {resnap, go: n => show(n, n < cur ? -1 : 1), pages: () => pages}; }
   const more = async () => {
     if (busy || seen >= total || !document.body.contains(box)) return; busy = true;
     try { const d = await fetchObs(20, page);
