@@ -293,14 +293,14 @@ function coverHTML(c, o){
       : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${k === "me" ? "A Photo of You" : label}</small></button>`; }).join("");
   const foot = edit ? `<button class="btn small primary jb-done" type="button">Done</button>`
     : o.locked ? `<span class="jb-lock">${esc(o.locked)}</span>`
-    : o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : "";
+    : `<span class="jb-open">Open Journal</span>${o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : ""}`;
   // the name, embroidered into the leather (long names are squeezed to fit)
   const nm = String(o.title || ""), emb = `<svg class="jb-emb" viewBox="0 0 380 66" role="img" aria-label="${esc(nm)}"><defs><pattern id="emb-th" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="3.2" height="3.2" fill="#f1dcaa"/><rect width="1.1" height="3.2" fill="#c7a466"/></pattern></defs>${["emb-sh", "emb-fill", "emb-st"].map(c => `<text class="${c}" x="190" y="50" text-anchor="middle"${nm.length > 15 ? ` textLength="366" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(nm)}</text>`).join("")}</svg>`;
   return `<div class="jb-cover${edit ? " edit" : ""}${o.locked ? " locked" : ""}"${edit || o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
     <span class="jb-band" aria-hidden="true"></span>
     ${emb}
     ${tiles ? `<div class="cover">${tiles}</div>` : ""}
-    <div class="jb-foot">${foot}</div></div>${edit || o.locked ? "" : `<button class="jb-opentab" type="button">Open Journal ›</button>`}`;
+    <div class="jb-foot">${foot}</div></div>`;
 }
 // the middle cover photo: any picture of you from your phone or computer (saved as avatars/<your id>-cover.jpg)
 function pickMePhoto(save){
@@ -392,7 +392,7 @@ function mountBook(box, o){
     if (t.closest(".jb-edit")) { box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
     if (t.closest(".jb-done")) { shut(); return; }
     const k = t.closest(".jb-cover button[data-k]"); if (k) { if (o.pick) o.pick(k.dataset.k, c => { o.cover = c; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); }); return; }
-    if (t.closest(".jb-opentab") || (t.closest(".jb-cover") && !t.closest(".jb-cover.edit"))) open(); });
+    if (t.closest(".jb-cover") && !t.closest(".jb-cover.edit")) open(); });
   box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".jb-cover:not(.edit)")) { e.preventDefault(); open(); } });
   shut();
   return {set: patch => { Object.assign(o, patch); if (!box.classList.contains("open") || o.locked) shut(); }};

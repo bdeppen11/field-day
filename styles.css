@@ -1295,10 +1295,14 @@ body.map-open{overflow:hidden}
 .jb-cover:not(.edit) .cv-tile:last-child{transform:rotate(3.5deg) translateY(10px)}
 .jb-cover:not(.edit) .jb-foot{justify-content:flex-end;min-height:0;margin-top:-2px}
 .jb-foot:empty{display:none}
-.jb-opentab{display:block;position:relative;z-index:0;margin:-6px auto 0;border:0;padding:14px 34px 10px;border-radius:0 0 14px 14px;cursor:pointer;
-  background:#6a311f linear-gradient(to bottom,rgba(0,0,0,.22),rgba(0,0,0,0) 10px);color:#f6ead3;box-shadow:0 6px 12px -4px rgba(0,0,0,.45);
-  font:600 26px/1 Caveat,"Segoe Print","Bradley Hand",cursive}
-.jb-opentab:hover{color:#fff;background-color:#7a3a24}
+/* (Dec 29, later) Open Journal is written on the cover's foot, Edit Cover small at the right on the same line; photos staggered up and down */
+.jb-cover:not(.edit):not(.locked) .jb-foot{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-top:22px;padding-bottom:4px}
+.jb-cover:not(.edit):not(.locked) .jb-open{grid-column:2}
+.jb-cover:not(.edit):not(.locked) .jb-foot .jb-edit{grid-column:3;justify-self:end;font-size:11px;white-space:nowrap}
+.jb-cover:not(.edit) .cover .cv-tile:first-child{transform:rotate(-4deg) translateY(26px)}
+.jb-cover:not(.edit) .cover .cv-tile.cv-me{transform:rotate(1.5deg) translateY(-16px)!important}
+.jb-cover:not(.edit) .cover .cv-tile:last-child{transform:rotate(3.5deg) translateY(12px)}
+.jb-cover:not(.edit) .cover{padding:18px 0 22px}
 @media (max-width:560px){.jb-cover{padding:18px 30px 12px 24px}}
 /* the open journal: Close Journal and Glossary sit on the top of the page, the page turner on its bottom */
 .jbook .jb-bar{position:absolute;top:12px;left:40px;right:14px;z-index:3;margin:0;display:flex;justify-content:space-between;align-items:center;gap:10px}
