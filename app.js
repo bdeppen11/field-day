@@ -3425,8 +3425,9 @@ async function openEntry(login, s, p, research){
 function openLeaf(s, from, p, color, login, research, anc){
   document.querySelector(".leafbox")?.remove();
   const lin = lineageOf(s, anc);
-  // the family tree in brief: kingdom › class › family, in plain English where iNaturalist has it (the full line is in the tooltip)
-  const path = ["Kingdom", "Class", "Family"].map(r => lin.find(x => x.rank === r)).filter(Boolean).map(x => cap(x.common && x.common.toLowerCase() !== x.name.toLowerCase() ? x.common : x.name));
+  // its whole line of descent, Domain down to species, as one wrapped chain: each step's rank small above its name
+  // (the English name where iNaturalist has one, else the Latin; the Latin is in the tooltip)
+  const path = lin.map(x => ({rank: x.rank, latin: x.name, it: !!x.italic, name: x.rank !== "Species" && x.rank !== "Genus" && x.common && x.common.toLowerCase() !== x.name.toLowerCase() ? cap(x.common) : x.name}));
   const LP = "M0 0 C50 -20 45 -80 0 -100 C-45 -80 -50 -20 0 0Z", name = cap(s.common || s.sci);
   const big = p ? p.u.replace("/medium.", "/large.") : null;
   const box = document.createElement("div"); box.className = "leafbox"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", name);
@@ -3437,16 +3438,12 @@ function openLeaf(s, from, p, color, login, research, anc){
         <path d="M0 -2 Q3 8 -2 17" class="lb-stem"/><path d="${LP}" fill="${esc(color)}"/>
         ${big ? `<image href="${esc(big)}" x="-50" y="-100" width="100" height="100" preserveAspectRatio="xMidYMid slice" clip-path="url(#lb-clip)"/>` : `<path d="M0 -3 L0 -88" class="lb-vein"/>`}
         <path d="${LP}" class="lb-edge"/></svg>
-      ${big ? `<img class="lb-full" alt="${esc(name)}" src="${esc(big)}" hidden><p class="lb-hint">Tap the leaf to see the whole photo</p>` : ""}
     </div>
     <div class="lb-info">
       <div class="lb-name">${esc(name)}</div><div class="lb-sci">${esc(s.sci)}</div>
-      <div class="lb-links"><a class="btn primary lb-entry" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Open Journal Entry ›</a>
-        <a class="btn small" data-f="obs" href="https://www.inaturalist.org/observations?user_id=${encodeURIComponent(login)}&taxon_id=${s.id}" target="_blank" rel="noopener">Open on iNaturalist ↗</a>
-        <a class="btn small" href="https://www.inaturalist.org/taxa/${s.id}" target="_blank" rel="noopener">About This Species ↗</a></div>
-      ${path.length ? `<p class="lb-path" title="${esc(lin.map(x => x.rank + ": " + x.name).join(" › "))}">${path.map(x => `<span>${esc(x)}</span>`).join(`<i aria-hidden="true">›</i>`)}</p>` : ""}
-      <dl class="lb-facts"><dt>Seen</dt><dd data-f="date">…</dd><dt>Where</dt><dd data-f="place">…</dd><dt>Sightings</dt><dd>${s.n}</dd></dl>
-      ${p && p.by ? `<p class="lb-credit">Photo by ${esc(p.by)}</p>` : ""}
+      <div class="lb-links"><a class="btn primary lb-entry" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Open Journal Entry ›</a></div>
+      <dl class="lb-facts"><dt>Seen</dt><dd data-f="date">…</dd><dt>Where</dt><dd data-f="place">…</dd></dl>
+      ${path.length ? `<ol class="lb-tax" aria-label="Line of descent">${path.map(x => `<li title="${esc(x.rank + ": " + x.latin)}"><small>${esc(x.rank)}</small><b${x.it && x.name === x.latin ? ` class="it"` : ""}>${esc(x.name)}</b></li>`).join("")}</ol>` : ""}
     </div></div>`;
   document.body.appendChild(box);
   const close = () => { box.classList.remove("on"); document.removeEventListener("keydown", onKey); setTimeout(() => box.remove(), 250); };
@@ -3455,9 +3452,7 @@ function openLeaf(s, from, p, color, login, research, anc){
   box.addEventListener("click", e => { if (e.target === box) close(); });
   box.querySelector(".lb-close").onclick = close;
   window.addEventListener("hashchange", close, {once: true});   // e.g. Journal Entry: the card closes as the page changes
-  const leafSvg = box.querySelector(".lb-leaf"), full = box.querySelector(".lb-full");
-  if (full) { leafSvg.onclick = () => { leafSvg.hidden = true; full.hidden = false; box.querySelector(".lb-hint").hidden = true; };
-    full.onclick = () => { full.hidden = true; leafSvg.hidden = false; }; }
+  const leafSvg = box.querySelector(".lb-leaf");
   // the little leaf grows into the big one
   requestAnimationFrame(() => { box.classList.add("on");
     if (from && from.width) { const to = leafSvg.getBoundingClientRect(), k = Math.max(.05, from.height / (to.height || 1));
@@ -3474,7 +3469,7 @@ function openLeaf(s, from, p, color, login, research, anc){
       const o = p ? (await inat("/observations/" + p.o, {})).results?.[0] : (await inat("/observations", {...base, order: "desc"})).results?.[0];
       set("date", when(o) + (o && o.quality_grade === "research" ? ` <span class="lb-rg" title="Research grade">✓</span>` : ""));
       set("place", o ? (o.place_guess ? esc(townState(where(o.place_guess)) || o.place_guess) : o.obscured || o.geoprivacy ? "Location hidden" : "Not given") : "Unknown");
-      if (o) { box.querySelector('[data-f="obs"]').href = o.uri || "https://www.inaturalist.org/observations/" + o.id; const pj = box.querySelector('[data-f="post"]'); pj.href = "#/post/" + o.id; pj.hidden = false; }
+      if (o) { const pj = box.querySelector('[data-f="post"]'); pj.href = "#/post/" + o.id; pj.hidden = false; }
     } catch(e) { ["date", "place"].forEach(k => { const el = box.querySelector(`[data-f="${k}"]`); if (el && el.textContent === "…") el.textContent = "Couldn't load"; }); }
   })();
 }
