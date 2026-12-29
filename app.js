@@ -292,7 +292,7 @@ function coverHTML(c, o){
       : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${k === "me" ? "A Photo of You" : label}</small></button>`; }).join("");
   const foot = edit ? `<button class="btn small primary jb-done" type="button">Done</button>`
     : o.locked ? `<span class="jb-lock">${esc(o.locked)}</span>`
-    : `<span class="jb-open">Open Journal</span>${o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : ""}`;
+    : o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : "";
   // the name, embroidered into the leather (long names are squeezed to fit)
   const nm = String(o.title || ""), emb = `<svg class="jb-emb" viewBox="0 0 380 66" role="img" aria-label="${esc(nm)}"><defs><pattern id="emb-th" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="3.2" height="3.2" fill="#f1dcaa"/><rect width="1.1" height="3.2" fill="#c7a466"/></pattern></defs>${["emb-sh", "emb-fill", "emb-st"].map(c => `<text class="${c}" x="190" y="50" text-anchor="middle"${nm.length > 15 ? ` textLength="366" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(nm)}</text>`).join("")}</svg>`;
   return `<div class="jb-cover${edit ? " edit" : ""}${o.locked ? " locked" : ""}"${edit || o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
@@ -386,15 +386,24 @@ function mountBook(box, o){
     p.hidden = !on; if (j) j.hidden = on; b.setAttribute("aria-expanded", on); b.textContent = on ? "‹ Back to the Pages" : "Glossary";
     const bar = b.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!on) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); }
     if (on) { journalIndex(p, o.login); p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };   // (after the glossary has drawn itself)
-  const open = () => { if (o.locked) return;
-    // keep the book's height while the first page loads, so the page doesn't shrink and jump the screen up
-    box.style.minHeight = box.offsetHeight + "px"; const done = () => { box.style.minHeight = ""; mo.disconnect(); clearTimeout(tm);
+  const open = () => { if (o.locked || box.querySelector(".jb-stage")) return;
+    // the first page is built out of sight behind the cover and swapped in only once it (and its photo) is ready,
+    // so opening doesn't flash a blank page or move the screen
+    const stage = document.createElement("div"); stage.className = "jb-stage";
+    stage.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
+    box.appendChild(stage);
+    let swapped = false, waiting = false;
+    const swap = () => { if (swapped) return; swapped = true; mo.disconnect(); clearTimeout(tm); if (!document.body.contains(stage)) return;
+      box.className = "jbook open"; box.replaceChildren(...stage.childNodes);
       setTimeout(() => { const sh = box.querySelector(".journal .sheet"); if (!sh) return; const r = sh.getBoundingClientRect(); if (r.width && r.height) { const m = store.get(JBK) || {}; m[Math.round(r.width)] = Math.round(r.height); store.set(JBK, m); } }, 900); };
-    const mo = new MutationObserver(() => { const e = box.querySelector(".s-end"); if (box.querySelector(".journal .sheet") || (e && e.textContent && e.textContent !== "Loading…")) done(); });
-    const tm = setTimeout(done, 15000); box.className = "jbook open";
-    box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
-    mo.observe(box, {childList: true, subtree: true, characterData: true});
-    mountJournal(box.querySelector(".journal"), {head: box.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
+    const ready = async () => { if (waiting) return; waiting = true; mo.disconnect();
+      const imgs = [...stage.querySelectorAll(".e-photo img")].filter(i => !i.complete);
+      await Promise.race([Promise.all(imgs.map(i => new Promise(r => { i.addEventListener("load", r, {once: true}); i.addEventListener("error", r, {once: true}); }))), sleep(2500)]);
+      await sleep(150); swap(); };
+    const mo = new MutationObserver(() => { const e = stage.querySelector(".s-end"); if (stage.querySelector(".journal .sheet") || (e && e.textContent && e.textContent !== "Loading…")) ready(); });
+    const tm = setTimeout(swap, 15000);
+    mo.observe(stage, {childList: true, subtree: true, characterData: true});
+    mountJournal(stage.querySelector(".journal"), {head: stage.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
       end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
   box.addEventListener("click", e => { const t = e.target;
     if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
@@ -1547,17 +1556,18 @@ function mountJournal(box, opt){
     const paint = () => { pager.hidden = pages < 1; num.value = cur; pager.querySelector(".j-pno span:not(.j-pw)").textContent = pages;
       pager.querySelector('[data-d="-1"]').disabled = cur <= 1; pager.querySelector('[data-d="1"]').disabled = cur >= pages; syncGo(); };
     const show = async (p, dir) => { p = Math.max(1, Math.min(pages || 1, Math.round(p))); if (busyP || (p === cur && pages)) return; busyP = true;
-      try { if (!still && cur) { posts.className = "j-posts j-out" + (dir < 0 ? "-back" : "-fwd"); await sleep(230); }
-        const d = await fetchObs(per, pages ? pages - p + 1 : 1);
+      try { const d = await fetchObs(per, pages ? pages - p + 1 : 1);   // (fetch the page and load its photo before turning, so there's no blank moment)
         if (!pages) { pages = Math.ceil(Math.min(d.total_results || 0, 10000) / per); p = Math.max(1, pages); }   // the newest sightings are the last page
+        await Promise.race([Promise.all((d.results || []).map(o => (o.photos || [])[0]).filter(Boolean).map(ph => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = String(ph.url).replace("/square.", "/large."); }))), sleep(2500)]);
+        if (!still && cur) { posts.className = "j-posts j-out" + (dir < 0 ? "-back" : "-fwd"); await sleep(230); }
+        posts.style.minHeight = posts.offsetHeight + "px";   // keep the page's height while it's swapped, so the screen doesn't jump
         posts.after(pager); if (opt.head && posts.contains(opt.head)) opt.head.remove();   // (lift the controls off the old page first)
         posts.innerHTML = ""; cur = p; await addObs((d.results || []).slice().reverse());   // oldest at the top of the page, like writing it down
         const sh = posts.querySelectorAll(".sheet"); if (sh.length) {   // (the page turner stays below the paper, on the dark background)
           if (opt.head && !opt.head.closest(".jb-index")) { sh[0].prepend(opt.head); sh[0].classList.add("has-bar"); } }
         if (!still && dir) { posts.className = "j-posts j-in" + (dir < 0 ? "-back" : "-fwd"); setTimeout(() => { posts.className = "j-posts"; resnap(); }, 400); } else posts.className = "j-posts";   // (re-measure once the page has stopped moving)
-        endEl.innerHTML = pages ? "" : opt.end(0); paint(); resnap();
-        if (dir && box.getBoundingClientRect().top < 0) box.scrollIntoView({behavior: still ? "auto" : "smooth", block: "start"});
-      } catch(e) { posts.className = "j-posts"; endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span>`; }
+        posts.style.minHeight = ""; endEl.innerHTML = pages ? "" : opt.end(0); paint(); resnap();
+      } catch(e) { posts.style.minHeight = ""; posts.className = "j-posts"; endEl.innerHTML = `<span class="err">Couldn't reach iNaturalist.</span>`; }
       busyP = false; };
     pager.addEventListener("click", e => { const b = e.target.closest(".j-turn"); if (b && !b.disabled) show(cur + +b.dataset.d, +b.dataset.d); });
     num.addEventListener("input", () => { num.value = num.value.replace(/\D/g, "").slice(0, 5); syncGo(); });

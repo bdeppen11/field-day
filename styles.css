@@ -1378,3 +1378,10 @@ body.map-open{overflow:hidden}
 .e-comments:not(.open){display:none!important}
 .journal .post-act .c-icon.has-n{width:auto;padding:0 11px 0 9px;border-radius:999px;display:inline-flex;align-items:center;gap:5px}
 .c-n{font:600 13px/1 var(--body)}
+
+/* Dec 29 (later): the first page is built behind the cover; bigger cover photos; no tape on the middle photo; no Open Journal label */
+.jbook{position:relative}
+.jb-stage{position:absolute;left:0;right:0;top:0;visibility:hidden;pointer-events:none;z-index:-1}
+.jb-cover:not(.edit) .cover .cv-tile{width:min(64cqw,45cqh)}
+.jb-cover:not(.edit) .cover .cv-tile.cv-me{width:min(66cqw,47cqh)}
+.jb-cover:not(.edit) .cv-me .tape{display:none}
