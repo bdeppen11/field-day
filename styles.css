@@ -1328,11 +1328,14 @@ body.map-open{overflow:hidden}
 /* Dec 29: the leaf page: name, a big Journal Entry button, when + where, then the whole line of descent as one wrapped chain */
 .lb-leaf{cursor:default}
 .lb-facts{margin:14px 0 4px}
-.lb-tax{list-style:none;margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 4px}
-.lb-tax li{display:inline-flex;flex-direction:column;line-height:1.2}
-.lb-tax li + li::before{content:"›";position:absolute;left:1px;bottom:0;color:var(--muted);font-size:14px;line-height:1.2}
-.lb-tax li + li{position:relative;padding-left:10px}
+/* (Dec 29, later) the line of descent runs down beside the leaf, all levels the same off-white */
+.lb-card{grid-template-columns:1fr;max-width:480px;gap:10px}
+.lb-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:14px;align-items:center;padding-right:30px}
+.lb-top .lb-leafwrap{max-width:none;margin:0}
+.lb-tax{list-style:none;margin:0;padding:0 0 0 12px;border-left:1.5px solid var(--line);display:flex;flex-direction:column;gap:5px}
+.lb-tax li{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.lb-tax b{overflow-wrap:anywhere}
 .lb-tax small{font:600 9.5px/1.2 var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 .lb-tax b{font-weight:600;font-size:14px}
 .lb-tax b.it{font-style:italic}
-.lb-tax li:last-child b{color:var(--forest)}
+.lb-tax li:last-child b{color:inherit}

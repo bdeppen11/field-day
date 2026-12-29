@@ -3433,17 +3433,18 @@ function openLeaf(s, from, p, color, login, research, anc){
   const box = document.createElement("div"); box.className = "leafbox"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", name);
   box.innerHTML = `<div class="lb-card">
     <button class="btn small lb-close" type="button" aria-label="Close">×</button>
-    <div class="lb-leafwrap">
+    <div class="lb-top"><div class="lb-leafwrap">
       <svg class="lb-leaf" viewBox="-46 -104 92 124" role="img" aria-label="${esc(name)}"><defs><clipPath id="lb-clip"><path d="${LP}"/></clipPath></defs>
         <path d="M0 -2 Q3 8 -2 17" class="lb-stem"/><path d="${LP}" fill="${esc(color)}"/>
         ${big ? `<image href="${esc(big)}" x="-50" y="-100" width="100" height="100" preserveAspectRatio="xMidYMid slice" clip-path="url(#lb-clip)"/>` : `<path d="M0 -3 L0 -88" class="lb-vein"/>`}
         <path d="${LP}" class="lb-edge"/></svg>
     </div>
+      ${path.length ? `<ol class="lb-tax" aria-label="Line of descent">${path.map(x => `<li title="${esc(x.rank + ": " + x.latin)}"><small>${esc(x.rank)}</small><b${x.it && x.name === x.latin ? ` class="it"` : ""}>${esc(x.name)}</b></li>`).join("")}</ol>` : ""}
+    </div>
     <div class="lb-info">
       <div class="lb-name">${esc(name)}</div><div class="lb-sci">${esc(s.sci)}</div>
       <div class="lb-links"><a class="btn primary lb-entry" data-f="post" href="#/post/${p ? +p.o : 0}"${p ? "" : " hidden"}>Open Journal Entry ›</a></div>
       <dl class="lb-facts"><dt>Seen</dt><dd data-f="date">…</dd><dt>Where</dt><dd data-f="place">…</dd></dl>
-      ${path.length ? `<ol class="lb-tax" aria-label="Line of descent">${path.map(x => `<li title="${esc(x.rank + ": " + x.latin)}"><small>${esc(x.rank)}</small><b${x.it && x.name === x.latin ? ` class="it"` : ""}>${esc(x.name)}</b></li>`).join("")}</ol>` : ""}
     </div></div>`;
   document.body.appendChild(box);
   const close = () => { box.classList.remove("on"); document.removeEventListener("keydown", onKey); setTimeout(() => box.remove(), 250); };
