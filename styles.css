@@ -1339,3 +1339,10 @@ body.map-open{overflow:hidden}
 .lb-tax b{font-weight:600;font-size:14px}
 .lb-tax b.it{font-style:italic}
 .lb-tax li:last-child b{color:inherit}
+
+/* (Dec 29, later still) line of descent on the left, smaller; the leaf on the right, bigger than the list */
+.lb-top{grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr);gap:12px;padding-right:0}
+.lb-tax{order:-1;border-left:0;border-right:1.5px solid var(--line);padding:0 10px 0 0;gap:3px}
+.lb-tax small{font-size:8.5px}
+.lb-tax b{font-size:12.5px}
+.lb-top .lb-leafwrap{padding-top:22px}
