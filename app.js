@@ -381,7 +381,8 @@ function mountBook(box, o){
     // (remembered per page width; before a journal has been opened at this width, estimated from the usual page: about 0.7 × width + 300px)
     const m = store.get(JBK) || {}, W = Math.round(cv.getBoundingClientRect().width); if (!W) return;
     cv.style.height = (m[W] || Math.round(0.703 * W + 302)) + "px"; };
-  const shut = () => { box.className = "jbook"; box.innerHTML = coverHTML(o.cover, opts()); sizeCover(); };
+  const shut = () => { box.className = "jbook"; box.innerHTML = coverHTML(o.cover, opts()); sizeCover();
+    stage = null; stageReady = false; wantOpen = false; clearTimeout(prepT); prepT = setTimeout(prepare, 250); };   // start building the newest page right away
   window.addEventListener("resize", () => { if (document.body.contains(box)) sizeCover(); });
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
   const glossary = on => { const p = box.querySelector(".jb-index"), j = box.querySelector(".journal"), b = box.querySelector(".jb-idx"); if (!p) return;
@@ -389,25 +390,28 @@ function mountBook(box, o){
     const bar = b.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!on) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); }
     if (on) { journalIndex(p, o.login); p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };   // (after the glossary has drawn itself)
   let J = null;   // the open journal (turn to a page with J.go)
-  const open = () => { if (o.locked || box.querySelector(".jb-stage")) return;
-    // the first page is built out of sight behind the cover and swapped in only once it (and its photo) is ready,
-    // so opening doesn't flash a blank page or move the screen
-    const stage = document.createElement("div"); stage.className = "jb-stage";
-    stage.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
-    box.appendChild(stage);
-    let swapped = false, waiting = false;
-    const swap = () => { if (swapped) return; swapped = true; mo.disconnect(); clearTimeout(tm); if (!document.body.contains(stage)) return;
-      box.className = "jbook open"; box.replaceChildren(...stage.childNodes);
-      setTimeout(() => { const sh = box.querySelector(".journal .sheet"); if (!sh) return; const r = sh.getBoundingClientRect(); if (r.width && r.height) { const m = store.get(JBK) || {}; m[Math.round(r.width)] = Math.round(r.height); store.set(JBK, m); } }, 900); };
+  // The newest page is built ahead of time, out of sight behind the cover, as soon as the cover shows. Tapping the cover then
+  // opens the journal at once (or the moment the page is ready, if it's still loading). No blank page, no screen jump.
+  let stage = null, stageReady = false, wantOpen = false, prepT = 0;
+  const swap = () => { const st = stage; if (!st || !document.body.contains(st)) return; stage = null; stageReady = false; wantOpen = false;
+    box.className = "jbook open"; box.replaceChildren(...st.childNodes);
+    setTimeout(() => { const sh = box.querySelector(".journal .sheet"); if (!sh) return; const r = sh.getBoundingClientRect(); if (r.width && r.height) { const m = store.get(JBK) || {}; m[Math.round(r.width)] = Math.round(r.height); store.set(JBK, m); } }, 900); };
+  const prepare = () => { clearTimeout(prepT); if (o.locked || stage || box.classList.contains("open") || !document.body.contains(box) || !box.querySelector(".jb-cover:not(.edit)")) return;
+    const st = stage = document.createElement("div"); st.className = "jb-stage";
+    st.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
+    box.appendChild(st);
+    let waiting = false;
+    const isReady = () => { if (stage !== st) return; stageReady = true; if (wantOpen) swap(); };
     const ready = async () => { if (waiting) return; waiting = true; mo.disconnect();
-      const imgs = [...stage.querySelectorAll(".e-photo img")].filter(i => !i.complete);
+      const imgs = [...st.querySelectorAll(".e-photo img")].filter(i => !i.complete);
       await Promise.race([Promise.all(imgs.map(i => new Promise(r => { i.addEventListener("load", r, {once: true}); i.addEventListener("error", r, {once: true}); }))), sleep(2500)]);
-      await sleep(150); swap(); };
-    const mo = new MutationObserver(() => { const e = stage.querySelector(".s-end"); if (stage.querySelector(".journal .sheet") || (e && e.textContent && e.textContent !== "Loading…")) ready(); });
-    const tm = setTimeout(swap, 15000);
-    mo.observe(stage, {childList: true, subtree: true, characterData: true});
-    J = mountJournal(stage.querySelector(".journal"), {head: stage.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
+      isReady(); };
+    const mo = new MutationObserver(() => { const e = st.querySelector(".s-end"); if (st.querySelector(".journal .sheet") || (e && e.textContent && e.textContent !== "Loading…")) ready(); });
+    mo.observe(st, {childList: true, subtree: true, characterData: true});
+    setTimeout(() => { mo.disconnect(); isReady(); }, 15000);
+    J = mountJournal(st.querySelector(".journal"), {head: st.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
       end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
+  const open = () => { if (o.locked) return; wantOpen = true; if (!stage) prepare(); if (stageReady) swap(); };
   box.addEventListener("click", e => { const t = e.target;
     // a glossary row turns the journal to that sighting's page (instead of opening it on its own page)
     const row = t.closest(".jb-index .ji-row"); if (row && row.dataset.i != null && J && J.pages()) { e.preventDefault();
@@ -415,7 +419,7 @@ function mountBook(box, o){
     if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
     if (t.closest(".jb-gl")) { e.stopPropagation(); open(); glossary(true); return; }
     if (t.closest(".jb-close")) { shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
-    if (t.closest(".jb-edit")) { box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
+    if (t.closest(".jb-edit")) { stage = null; stageReady = false; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
     if (t.closest(".jb-done")) { shut(); return; }
     const k = t.closest(".jb-cover button[data-k]"); if (k) { if (o.pick) o.pick(k.dataset.k, c => { o.cover = c; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); }); return; }
     if (t.closest(".jb-cover") && !t.closest(".jb-cover.edit")) open(); });
