@@ -456,8 +456,7 @@ async function viewMe(params){
         <div class="danger-zone"><button class="linkish danger" type="button" id="p-delete">Delete Account</button><span class="hint">Removes your kwero account for good. Your iNaturalist account isn't touched.</span></div>
       </form>
     </div>
-    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}
-    <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>`;
+    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}`;   // (your leagues live on the Leagues tab)
   // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
   const paintCover = () => {};
   sb.rpc("is_admin").then(({ data }) => { if (data && !$("#ad-link")) $("#signout")?.insertAdjacentHTML("beforebegin", `<a class="btn small" id="ad-link" href="#/admin">Admin</a>`); }, () => {});
@@ -569,12 +568,6 @@ async function viewMe(params){
     await loadProfile(); renderNav(); $("#p-status").textContent = "Saved."; if (!next) editMode(false);
     if (next) location.hash = "#/" + next;
   };
-  const box = $("#mine"); let leagues;
-  try { leagues = await myLeagues(); } catch(x) { if (box) box.querySelector(".empty").outerHTML = `<div class="err">${esc(errMsg(x))}</div>`; return; }
-  if (!box || !document.body.contains(box)) return;
-  const act = leagues.filter(isActive);
-  box.querySelector(".empty").outerHTML = act.length ? act.map(l => leagueItem(l)).join("")
-    : `<div class="empty">${leagues.length ? "None of your leagues are running right now." : "You're not in any leagues yet."} <a href="#/new">Start one</a> or <a href="#/join">join one</a>.</div>`;
 }
 
 function whatCounts(L){
