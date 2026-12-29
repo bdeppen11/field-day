@@ -381,8 +381,13 @@ function mountBook(box, o){
     p.hidden = !on; if (j) j.hidden = on; b.setAttribute("aria-expanded", on); b.textContent = on ? "‹ Back to the Pages" : "Glossary";
     const bar = b.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!on) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); }
     if (on) { journalIndex(p, o.login); p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };   // (after the glossary has drawn itself)
-  const open = () => { if (o.locked) return; box.className = "jbook open";
+  const open = () => { if (o.locked) return;
+    // keep the book's height while the first page loads, so the page doesn't shrink and jump the screen up
+    box.style.minHeight = box.offsetHeight + "px"; const done = () => { box.style.minHeight = ""; mo.disconnect(); clearTimeout(tm); };
+    const mo = new MutationObserver(() => { const e = box.querySelector(".s-end"); if (box.querySelector(".journal .sheet") || (e && e.textContent && e.textContent !== "Loading…")) done(); });
+    const tm = setTimeout(done, 15000); box.className = "jbook open";
     box.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
+    mo.observe(box, {childList: true, subtree: true, characterData: true});
     mountJournal(box.querySelector(".journal"), {head: box.querySelector(".jb-bar"), logins: [o.login], since: null, paged: 1, sheets: true, editable: !!o.editable, names: o.names,
       end: seen => seen ? "That's every sighting with a photo." : "No sightings with photos yet."}); };
   box.addEventListener("click", e => { const t = e.target;
