@@ -39,22 +39,19 @@ async function loadProfile(){
   profile = data;
   blocked = new Set(); try { const { data: B } = await sb.from("blocks").select("blocked").eq("blocker", session.user.id); (B || []).forEach(b => blocked.add(b.blocked)); } catch(e) {}
 }
-// The three main tabs. Each person can put them in their own order (Your Tabs, at the bottom of the profile page);
-// the top bar follows that order, and the first one is where kwero opens.
+// The main tabs, in a fixed order along the bottom bar: Leagues, Tree, (Log), Peer Review, (Profile). kwero opens on Leagues.
+// (Choosing your own order, "Your Tabs", was removed Dec 29; an order saved earlier is ignored.)
 const TABS = {
   leagues: {label: "Leagues", href: () => session ? "#/leagues" : "#/explore", on: ["#/leagues", "#/explore", "#/join", "#/l", "#/new"]},
   tree:    {label: "Tree", href: () => "#/tree", on: ["#/tree"]},
   review:  {label: "Peer Review", href: () => "#/review", on: ["#/review", "#/feed", "#/stream", "#/friends"]}
 };
 const TAB_KEY = "fd.tabs.v1";
-function tabOrder(){
-  const ok = a => Array.isArray(a) && a.length === 3 && Object.keys(TABS).every(k => a.includes(k));
-  if (ok(profile?.tab_order)) return profile.tab_order.slice();
-  const saved = store.get(TAB_KEY); return ok(saved) ? saved : ["leagues", "tree", "review"];
-}
+function tabOrder(){ return ["leagues", "tree", "review"]; }
 const TAB_ICONS = {
   leagues: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0Z"/><path d="M8 6H5a3 3 0 0 0 3 4.2M16 6h3a3 3 0 0 1-3 4.2M12 13v4M8.5 20.5h7M10 17h4v3.5h-4Z"/></svg>`,
-  tree: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-6.5M12 17.5l-2.5-2M12 16l2.5-1.8"/><path d="M12 14.5c-4.6 0-7.2-2.6-7.2-5.7 0-2.4 1.8-4 3.7-4.1A4.6 4.6 0 0 1 12 2.8a4.6 4.6 0 0 1 3.5 1.9c1.9.1 3.7 1.7 3.7 4.1 0 3.1-2.6 5.7-7.2 5.7Z"/></svg>`,
+  // a branching tree (like the kwero k): trunk, forking limbs, a round leaf at every tip
+  tree: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.5V11.6M12 16.2 7.6 11.8M12 14l4.6-4.6M7.6 11.8V8.4M7.6 11.8 4.9 10.2M16.6 9.4V6.2M16.6 9.4l2.8-1.6"/><circle cx="12" cy="9.9" r="1.7"/><circle cx="7.6" cy="6.7" r="1.7"/><circle cx="3.6" cy="9.4" r="1.6"/><circle cx="16.6" cy="4.5" r="1.7"/><circle cx="20.6" cy="7" r="1.6"/></svg>`,
   review: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6Z"/><path d="M6 3.5v17M4.5 7.5h3M4.5 12h3M4.5 16.5h3M10 8h6M10 11.5h6"/></svg>`};
 function renderNav(){
   const r = location.hash || "#/";
@@ -66,11 +63,13 @@ function renderNav(){
     return `<a href="${TABS[k].href()}" class="${on ? "on" : ""}"${on ? ` aria-current="page"` : ""}>${TAB_ICONS[k] || ""}<span>${TABS[k].label}</span></a>`; });
   // the Log button sits between the second and third tab (Instagram's "+")
   tabsHTML.splice(2, 0, `<a href="#/log" class="tb-log${at("#/log") ? " on" : ""}"${at("#/log") ? ` aria-current="page"` : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/></svg><span>Log</span></a>`);
+  // the fifth tab: your profile (your photo, or your initial), or Sign In when signed out
+  tabsHTML.push(session ? `<a href="#/me" class="tb-me${at("#/me") ? " on" : ""}"${at("#/me") ? ` aria-current="page"` : ""}><span class="tb-av">${avatarHTML(profile?.avatar_url, profile?.display_name, "tb-av-in")}</span><span>Profile</span></a>`
+    : `<a href="#/login" class="tb-me${at("#/login") ? " on" : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20.2a7.2 7.2 0 0 1 14.4 0"/></svg><span>Sign In</span></a>`);
   bar.innerHTML = tabsHTML.join("");
   $("#nav").innerHTML = tabOrder().map(k => tab(TABS[k].href(), TABS[k].label, at(...TABS[k].on)).replace("<a ", `<a data-tab="${k}" `)).join("")
     + (session ? `<button type="button" class="bell${at("#/dm") ? " on" : ""}" id="bell" aria-label="Notifications and messages" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4Z"/><path d="M10 20.3a2.1 2.1 0 0 0 4 0"/></svg><span class="bell-n" hidden></span></button>` : "")
-    + (session ? `<a href="#/me" class="acct${at("#/me") ? " on" : ""}" title="Your account" aria-label="Your account">${profile?.avatar_url ? avatarHTML(profile.avatar_url, profile.display_name, "acct-av") : esc(((profile?.display_name || "?").trim()[0] || "?").toUpperCase())}</a>`
-               : tab("#/login", "Sign In", at("#/login")));
+    ;   // (your profile and Sign In live in the bottom bar now)
   paintBell(); paintDM();
 }
 function requireAuth(next){
@@ -433,9 +432,6 @@ async function viewMe(params){
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><button class="btn" type="button" id="p-cancel">Done</button><span class="muted" id="p-status"></span></div>
         <div class="danger-zone"><button class="linkish danger" type="button" id="p-delete">Delete Account</button><span class="hint">Removes your kwero account for good. Your iNaturalist account isn't touched.</span></div>
       </form>
-      <div class="tabs-pref" style="display:none"><h3>Your Tabs</h3>
-        <p class="muted" style="margin:0">Put the tabs in the order you use them. The top bar follows this order, and the first one is where kwero opens.</p>
-        <ol class="tp-list" id="tp-list"></ol></div>
     </div>
     <section class="list" id="mine"><div class="row-wrap" style="justify-content:space-between"><h2>Active Leagues</h2><a class="btn small" href="#/leagues/past">Past Leagues</a></div><div class="empty">Loading…</div></section>
     ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}`;
@@ -457,7 +453,7 @@ async function viewMe(params){
       if (error) return toast("Couldn't save: " + error.message);
       await loadProfile(); drawView(); toast(priv ? "Your profile is private" : "Your profile is public"); });
     if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
-  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on; $(".tabs-pref").style.display = on ? "" : "none"; if (on) paintCover(true);
+  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on; if (on) paintCover(true);
     if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
     else { $("#p-adjbox").hidden = true; drawView(); } };
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
@@ -473,23 +469,6 @@ async function viewMe(params){
 
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   inatApp().then(id => { const b = $("#p-inat-go"); if (!b || !id) return; b.hidden = false; b.onclick = () => startInat(next || "me"); });
-  // Your Tabs: drag a tab (or use its arrows) to reorder; saved to your profile (and this browser) and shown in the top bar right away
-  { const list = $("#tp-list"); let order = tabOrder(), dragK = null;
-    const save = async () => { store.set(TAB_KEY, order); if (profile) profile.tab_order = order.slice(); renderNav();
-      const { error } = await sb.from("profiles").update({tab_order: order}).eq("id", session.user.id);
-      if (error && !/tab_order/.test(error.message)) toast(error.message); };
-    const draw = () => { list.innerHTML = order.map((k, i) => `<li class="tp-item${i === 0 ? " first" : ""}" draggable="true" data-k="${k}">
-        <button type="button" class="tp-mv" data-d="-1" aria-label="Move ${TABS[k].label} left"${i === 0 ? " disabled" : ""}>‹</button>
-        <span class="tp-name"><b>${TABS[k].label}</b>${i === 0 ? `<small>Opens first</small>` : `<small>${i + 1}${i === 1 ? "nd" : "rd"}</small>`}</span>
-        <button type="button" class="tp-mv" data-d="1" aria-label="Move ${TABS[k].label} right"${i === order.length - 1 ? " disabled" : ""}>›</button></li>`).join(""); };
-    const move = (k, to) => { const from = order.indexOf(k); if (from < 0 || to < 0 || to >= order.length || from === to) return; order.splice(from, 1); order.splice(to, 0, k); draw(); save(); };
-    list.addEventListener("click", e => { const b = e.target.closest(".tp-mv"); if (!b) return; const k = b.closest("li").dataset.k; move(k, order.indexOf(k) + +b.dataset.d);
-      const again = list.querySelector(`[data-k="${k}"] [data-d="${b.dataset.d}"]`); (again && !again.disabled ? again : list.querySelector(`[data-k="${k}"] .tp-mv:not([disabled])`))?.focus(); });
-    list.addEventListener("dragstart", e => { const li = e.target.closest("li"); if (!li) return; dragK = li.dataset.k; li.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragK); });
-    list.addEventListener("dragend", () => { dragK = null; list.querySelectorAll(".drag,.over").forEach(x => x.classList.remove("drag", "over")); });
-    list.addEventListener("dragover", e => { const li = e.target.closest("li"); if (!li || !dragK) return; e.preventDefault(); list.querySelectorAll(".over").forEach(x => x.classList.remove("over")); if (li.dataset.k !== dragK) li.classList.add("over"); });
-    list.addEventListener("drop", e => { const li = e.target.closest("li"); if (!li || !dragK) return; e.preventDefault(); move(dragK, order.indexOf(li.dataset.k)); });
-    draw(); }
   $("#signout").onclick = async () => { await sb.auth.signOut(); session = null; profile = null; location.hash = "#/"; };
   // delete your account: type DELETE to confirm; removes your photo, then everything of yours in kwero (database function delete_my_account)
   $("#p-delete").onclick = () => { document.querySelector(".cv-modal")?.remove(); const m = document.createElement("div"); m.className = "cv-modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Delete your account");
@@ -514,7 +493,7 @@ async function viewMe(params){
     if (im && !force) im.style.cssText = fitStyle(fit); else st.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, "avatar me-big"); $("#p-zoom").value = fit.z;
     // show it live in the profile picture and the top-right button too (put back on Cancel)
     const live = (holder, cls) => { if (!holder) return; const i = holder.querySelector(".av-img"); if (i && !force) i.style.cssText = fitStyle(fit); else holder.innerHTML = avatarHTML(withFit(photo, fit), profile?.display_name, cls); };
-    live($("#p-av"), "avatar me-av"); live(document.querySelector("nav a.acct"), "acct-av"); };
+    live($("#p-av"), "avatar me-av"); live(document.querySelector(".tabbar .tb-av"), "tb-av-in"); };
   const openAdjust = () => { if (!photo) return; fit = photoFit(photo) || {z: 1, x: 50, y: 50}; $("#p-adjbox").hidden = false; stageDraw(true); $("#p-adjbox").scrollIntoView({block: "nearest", behavior: "smooth"}); };
   const closeAdjust = () => { $("#p-adjbox").hidden = true; fit = null; renderNav(); $("#p-av").innerHTML = avatarHTML(photo, profile?.display_name, "avatar me-av"); };
   $("#p-adj").onclick = () => $("#p-adjbox").hidden ? openAdjust() : closeAdjust();
