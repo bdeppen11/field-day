@@ -1397,3 +1397,7 @@ body.map-open{overflow:hidden}
 .jb-cover:not(.edit) .cover .cv-tile.cv-me{width:min(61cqw,42cqh)}
 .jb-cover .cv-auto{display:grid;place-items:center;text-align:center;padding:10px;cursor:default}
 .jb-cover:not(.edit) .cv-auto{display:none}
+
+/* Dec 29: the embroidered name keeps one font (Bradley Hand, built into iPhones and Macs) instead of switching to the journal's
+   handwriting font (Caveat) when that loads on opening, which made the name change shape mid-tap */
+.jb-emb text{font-family:"Bradley Hand","Segoe Print","Chalkboard SE","Comic Sans MS",cursive;font-weight:700}
