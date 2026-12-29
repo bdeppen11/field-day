@@ -1319,3 +1319,8 @@ body.map-open{overflow:hidden}
 .jbook .sheet .j-turn[data-d="1"]{justify-self:end}
 .jbook .sheet .j-pno{font-size:21px;white-space:nowrap;gap:0 5px}
 @media (max-width:440px){.jbook .j-pw{display:none}}
+
+/* Dec 29: no black flash on iPhones when the photo and the description card swap (own drawing layers; the stamp's ink blend stays inside the photo) */
+.e-stack .e-photo,.e-stack .e-note{will-change:transform;-webkit-backface-visibility:hidden;backface-visibility:hidden}
+.e-stack .e-photo{isolation:isolate}
+.e-stack{-webkit-transform:translateZ(0);transform:translateZ(0)}
