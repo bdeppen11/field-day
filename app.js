@@ -1,5 +1,13 @@
 (() => {
 "use strict";
+// kwero, the whole app in one file. Map, in order (search for the "// ----" headings):
+//   Auth & profile · iNaturalist (inat() requests, cached 10 min) · Connect with iNaturalist · Views: home, sign-in, Your Profile (viewMe)
+//   · journal cover (coverHTML) and the book (mountBook: cover → pages → Glossary) · Leagues tab · Welcome · Log a Sighting
+//   · Daily Challenge · Admin · Tracking (follows) · the bell · Feed / Peer Review (+ its map) · your sightings map
+//   · the journal pages (mountJournal: posts, swipe, chirps, comments, descriptions, page turner) · a league page (viewLeague)
+//   · the tree (TREE REGION: from "Your tree" to "Share picture", incl. species art, treeViz, the leaf page, viewTree; backed up
+//     Dec 29 in field-day/backup/; change with care) · Messages · Router.
+// Styles: search styles.css for a part's class names (e.g. jb-cover, e-photo); later rules there refine earlier ones.
 const INAT = "https://api.inaturalist.org/v1";
 const CFG = window.FIELD_DAY_CONFIG || {};
 const configured = CFG.supabaseUrl && !CFG.supabaseUrl.startsWith("PASTE");
@@ -46,7 +54,6 @@ const TABS = {
   tree:    {label: "Tree", href: () => "#/tree", on: ["#/tree"]},
   review:  {label: "Peer Review", href: () => "#/review", on: ["#/review", "#/feed", "#/stream", "#/friends"]}
 };
-const TAB_KEY = "fd.tabs.v1";
 function tabOrder(){ return ["leagues", "tree", "review"]; }
 const TAB_ICONS = {
   leagues: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0Z"/><path d="M8 6H5a3 3 0 0 0 3 4.2M16 6h3a3 3 0 0 1-3 4.2M12 13v4M8.5 20.5h7M10 17h4v3.5h-4Z"/></svg>`,
@@ -280,7 +287,7 @@ async function myLeagues(){
   return (rows || []).map(r => r.league).filter(Boolean).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
-// ---- Cover: three photos: favorite animal (left), a fun photo of the person (middle, uploaded, not a sighting), favorite plant (right) ----
+// ---- Cover: three photos: favorite animal (left), the person's profile photo (middle; an older uploaded cover photo only if they have none), favorite plant (right)
 // Stored as profiles.cover {animal, me, plant}: animal/plant {o: observation id, u: photo url, sp: species name}; me {u: avatars/<id>-cover.jpg}.
 // (An older "fav" slot may still be in the data; it's no longer shown.)
 const COVER = [["animal", "Favorite Animal"], ["me", "Profile Photo"], ["plant", "Favorite Plant"]];
@@ -305,19 +312,6 @@ function coverHTML(c, o){
     <div class="jb-foot">${foot}</div></div>`;
 }
 // the middle cover photo: any picture of you from your phone or computer (saved as avatars/<your id>-cover.jpg)
-function pickMePhoto(save){
-  // (the picker must be in the page: phones, iPhones especially, ignore the choice from a detached one)
-  document.getElementById("me-pick")?.remove();
-  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.id = "me-pick";
-  inp.style.cssText = "position:fixed;left:-9999px;width:1px;height:1px;opacity:0"; document.body.appendChild(inp);
-  inp.onchange = async () => { const f = inp.files[0]; inp.remove(); if (!f) return; toast("Saving photo…");
-    try { const blob = await fitJpeg(f, 1000), path = session.user.id + "-cover.jpg";
-      const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"});
-      if (error) throw new Error(/security|policy|unauthori[sz]ed|403/i.test(error.message) ? "Your cover photo isn't switched on yet (run cover_photo.sql in Supabase)." : error.message);
-      await save({u: sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now(), sp: ""}); }
-    catch(e) { toast(errMsg(e)); } };
-  inp.click();
-}
 function pickCover(slot, label, login, onPick){
   document.querySelector(".cv-modal")?.remove();
   const m = document.createElement("div"); m.className = "cv-modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Choose your " + label.toLowerCase());
@@ -417,7 +411,6 @@ function mountBook(box, o){
     const row = t.closest(".jb-index .ji-row"); if (row && row.dataset.i != null && J && J.pages()) { e.preventDefault();
       glossary(false); J.go(Math.max(1, J.pages() - +row.dataset.i)); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
     if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
-    if (t.closest(".jb-gl")) { e.stopPropagation(); open(); glossary(true); return; }
     if (t.closest(".jb-close")) { shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
     if (t.closest(".jb-edit")) { stage = null; stageReady = false; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
     if (t.closest(".jb-done")) { shut(); return; }
@@ -495,7 +488,6 @@ async function viewMe(params){
         const { error } = await sb.from("profiles").update({cover: cv}).eq("id", session.user.id);
         if (error) return toast(/cover/.test(error.message) ? "Cover photos aren't switched on yet (run cover.sql in Supabase)." : error.message);
         await loadProfile(); done(profile?.cover || cv); toast("Cover updated"); };
-      if (k === "me") return pickMePhoto(save);
       pickCover(k, COVER.find(x => x[0] === k)[1], profile.inat_login, save); }});
 
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
@@ -954,7 +946,6 @@ async function trackCounts(login, pid){
     pid ? sb.from("friends").select("inat_login", {count: "exact", head: true}).eq("owner", pid) : Promise.resolve(null)]);
   return {trackers: a.count || 0, tracking: b ? b.count || 0 : null};
 }
-const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 
 // ---------- Notifications: the bell ----------
 // Built from what's already in the database: chirps and comments on your sightings, comments on sightings you commented
@@ -1341,16 +1332,14 @@ function mountJournal(box, opt){
   const clock = o => o.time_observed_at ? new Date(o.time_observed_at).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}) : "";
   const longDay = k => { const t = new Date(k + "T12:00:00"), lbl = dayLabel(k), d = t.toLocaleDateString(undefined, {month: "short", day: "numeric", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric"});
     return lbl === "Today" || lbl === "Yesterday" ? `${lbl}, ${d}` : t.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric"}); };
-  const GROUP = {Aves: "Birds", Insecta: "Insects", Plantae: "Plants", Fungi: "Fungi", Mammalia: "Mammals", Reptilia: "Reptiles", Amphibia: "Amphibians",
-    Actinopterygii: "Ray-finned fishes", Mollusca: "Molluscs", Arachnida: "Spiders & kin", Animalia: "Animals", Protozoa: "Protozoa", Chromista: "Kelp, diatoms & kin"};
   const byObs = new Map();   // obs id -> {o, mine, inatDesc, note}
   // the photo on the left and its details beside it (like the leaf card), with the poster's own description and the comments
   const post = o => { const t = o.taxon || {}, ph = (o.photos || [])[0], login = o.user?.login || "", who = names.get(login.toLowerCase());
     // the person's name, not their username: their kwero display name, else the name on their iNaturalist profile, else the username
     const kn = who && who.name && who.name.toLowerCase() !== login.toLowerCase() ? who.name : "";
-    const name = kn || (o.user?.name || "").trim() || (who && who.name) || login, url = o.uri || "https://www.inaturalist.org/observations/" + o.id, n = Math.min(4, (o.photos || []).length);   // at most 4 photos per sighting
+    const name = kn || (o.user?.name || "").trim() || (who && who.name) || login, n = Math.min(4, (o.photos || []).length);   // at most 4 photos per sighting
     const av = avatarHTML((who && who.avatar) || o.user?.icon_url, name);
-    const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown"), grp = GROUP[t.iconic_taxon_name] || t.iconic_taxon_name || "";
+    const dim = ph && ph.original_dimensions, sp = cap(t.preferred_common_name || t.name || "Unknown");
     const stamp = o.quality_grade === "research" ? `<span class="e-stamp">Research grade</span>` : "", mine = !!opt.editable && !!who?.me;   // descriptions are edited only from your own profile
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
     // the leaf button (top right, beside Message) opens this species on their tree; the leaf card links on to iNaturalist
@@ -1452,7 +1441,7 @@ function mountJournal(box, opt){
     if (error && !/duplicate/i.test(error.message)) { if (on) set.delete(meId); else set.add(meId); paintEye(el); toast(error.message); } };
   // keep the handwriting on the journal's ruled lines: rows of writing are one line (36px) tall; blocks and entries are padded
   // so whatever follows them starts on a line; the rules are moved to the handwriting's measured baseline
-  const G = 36, snap = () => { if (!document.body.contains(box) || !box.offsetParent) return;
+  const snap = () => { if (!document.body.contains(box) || !box.offsetParent) return;
     // one ruled page (profile), or one per torn sheet (Feed): line the writing up with each page's own rules
     (opt.sheets ? [...posts.querySelectorAll(".sheet")].map(sh => [sh, sh.querySelector(".sheet-posts")]) : [[box, posts]]).forEach(([pg, inner]) => snapPage(pg, inner)); };
   const snapPage = (pg, inner) => {
@@ -3764,7 +3753,7 @@ async function loadDMCount(){ if (!session || !sb) return 0;
   const unread = () => sb.from("messages").select("id", {count: "exact", head: true}).eq("recipient", session.user.id).is("read_at", null);
   const [a, b] = await Promise.all([unread(), unread().gt("created_at", new Date(store.get(dmSeenKey()) || 0).toISOString())]);
   dmUnread = a.error ? 0 : a.count || 0; dmNew = b.error ? 0 : Math.min(b.count || 0, dmUnread); paintDM(); return dmUnread; }
-function paintDM(){ document.querySelectorAll(".dm-n").forEach(el => { el.hidden = !dmUnread; el.textContent = dmUnread > 9 ? "9+" : dmUnread; }); paintBell(); }
+function paintDM(){ paintBell(); }   // (unread messages show on the bell)
 async function needObs(ids){ const need = [...new Set(ids.map(Number))].filter(id => id && !obsInfo.has(id)); if (!need.length) return;
   try { const d = await inat("/observations", {id: need.join(","), per_page: 200}); need.forEach(id => obsInfo.set(id, {login: ""}));
     (d.results || []).forEach(o => obsInfo.set(o.id, {login: String(o.user?.login || "").toLowerCase(), by: o.user?.login || "", sp: cap(o.taxon?.preferred_common_name || o.taxon?.name || "sighting"),
@@ -3904,6 +3893,5 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
   addEventListener("online", offBar); addEventListener("offline", offBar); offBar(); }
 // phones: a post's description (when it has no photo) shows two lines; tap it to read the rest (and tap again to fold it)
 document.addEventListener("click", e => { const d = e.target.closest(".e-split .d-text"); if (!d) return; d.classList.toggle("open"); window.dispatchEvent(new Event("resize")); });
-document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".e-note")) { e.preventDefault(); e.target.click(); } });
 window.__fieldDay = { score, rarityPoints, obsParams };
 })();
