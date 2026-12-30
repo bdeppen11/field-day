@@ -1201,7 +1201,7 @@ async function mountLifeMap(el, login, research, onLeaf){
     keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
       const leafId = o.taxon ? (o.taxon.min_species_taxon_id || o.taxon.id) : 0;
       const mk = LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
-        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leafId ? `<button class="btn small lm-leaf" type="button" data-leaf="${leafId}">Leaf</button>` : ""}</div></div>`, {maxWidth: 220}).addTo(layer);
+        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leafId ? `<button class="btn small lm-leaf" type="button" data-leaf="${leafId}" title="See this leaf on your tree" aria-label="See this leaf on your tree">${leafIcon}</button>` : ""}</div></div>`, {maxWidth: 220}).addTo(layer);
       if (focus && o.id === focus && !focusMk) { focusMk = mk; fitted = true; }
       pts.push([lat, lng]); });
     $("#lm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 1990 ? " (newest 2,000)" : ""}`;

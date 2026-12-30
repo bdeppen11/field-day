@@ -1243,3 +1243,7 @@ body.map-open{overflow:hidden}
 .e-facts dd a.e-where:hover span{color:var(--forest)}
 /* while your map shows, Grow Your Tree stays out of the way (it could finish loading after the map opened and appear above it) */
 #t-grow:has(~ #t-map:not([hidden])){display:none!important}
+/* your map's pin popup: the Leaf button is the leaf icon, like on posts */
+.pm-pop .btn.lm-leaf{width:30px;height:30px;padding:0;border-radius:50%;display:inline-grid;place-items:center;color:#b4472f;background:#fff;border:1px solid #d9cdb0}
+.pm-pop .btn.lm-leaf svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
+.pm-pop .btn.lm-leaf:hover{background:#b4472f;border-color:#b4472f;color:#fffbf1}
