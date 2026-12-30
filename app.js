@@ -1130,7 +1130,8 @@ const pinIcon = (c, approx) => { const k = c + (approx ? ":a" : ""); if (!pinIco
   html: `<svg viewBox="0 0 24 36" width="24" height="36" aria-hidden="true"><path d="M12 19.5 12.6 34.4 11.4 34.4Z" fill="#7a7f86"/>`   // flat: just the group's color, no shading
     + `<path d="M8 13.5h8l-1.6 6.5H9.6Z" fill="${c}"/><rect x="5.5" y="12" width="13" height="3" rx="1.5" fill="${c}"/><circle cx="12" cy="8" r="7.2" fill="${c}"/></svg>`})); return pinIcons.get(k); };
 const mapCache = new Map();   // scope → {t, obs, kwero:Set of logins on kwero, names:Map}
-const reviewTabs = on => `<div class="tabs pr-tabs" role="tablist"><a class="tab" role="tab" href="#/review" aria-pressed="${on === "list"}">Journal</a><a class="tab" role="tab" href="#/review/map" aria-pressed="${on === "map"}">Map</a></div>`;
+// one small button beside the Peer Review title: Map from the journal, Journal from the map
+const reviewTabs = on => on === "map" ? `<a class="tab pr-switch" href="#/review">Journal</a>` : `<a class="tab pr-switch" href="#/review/map">Map</a>`;
 async function mapSightings(scope){
   const hit = mapCache.get(scope); if (hit && Date.now() - hit.t < 600000) return hit;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map(), kwero = new Set();
@@ -1290,7 +1291,7 @@ async function viewStream(){
   if (!session) return viewExplain("review");
   if (/^#\/(review|feed|stream)\/map/.test(location.hash)) return viewReviewMap();
   handFont();
-  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1><p class="hand-sub">posted in the past year by you &amp; the people you follow</p>${reviewTabs("list")}</section>
+  view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1>${reviewTabs("list")}<p class="hand-sub">posted in the past year by you &amp; the people you follow</p></section>
     <section class="feed-col journal" id="stream"><div class="empty">Loading…</div></section>`;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map();
   const { data: F, error: fe } = await sb.from("friends").select("inat_login").eq("owner", meId);

@@ -990,7 +990,6 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 :root[data-theme="dark"] .caught-up{color:#e07a60}
 
 /* Dec 27: Peer Review Journal | Map switch, and the sightings map */
-.pr-tabs{margin:6px 0 2px}
 .pm{margin:0 auto;gap:10px}
 .pm-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .pm-filters select{width:auto;min-width:0;padding:6px 10px;font-size:14px}
@@ -1260,3 +1259,6 @@ body.map-open{overflow:hidden}
 .e-facts dd a.e-where:hover span{color:#8e3522}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .lb-facts dd a.e-where{color:#7fd683;text-decoration-color:rgba(127,214,131,.6)}}
 :root[data-theme="dark"] .lb-facts dd a.e-where{color:#7fd683;text-decoration-color:rgba(127,214,131,.6)}
+/* Peer Review: the Map (or Journal) button sits right of the title, so the posts start higher */
+.hand-head:has(> .pr-switch){flex-direction:row;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 18px}
+.pr-switch{margin-top:2px}
