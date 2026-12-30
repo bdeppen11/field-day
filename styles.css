@@ -1323,3 +1323,33 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .dm-reply[hidden]{display:none}
 .dm-reply span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dm-reply button{border:0;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
+/* message reactions (emoji row on a tapped message) and the emoji picker beside the text box */
+.dm-emo{display:none;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 6px;margin:3px 0 1px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.dm-m.act .dm-emo{display:flex}
+.dm-emo button{border:0;background:none;font-size:21px;line-height:1;padding:3px 4px;border-radius:50%;cursor:pointer;transition:transform .12s}
+.dm-emo button:hover{transform:scale(1.2)}
+.dm-emo button.on{background:var(--forest-soft)}
+.dm-heart{color:inherit;font-size:13px;padding:1px 6px}
+.dm-emo-btn{flex:none;width:40px;height:40px;border:1px solid var(--line);background:var(--surface);border-radius:50%;font-size:20px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.dm-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:2px;max-height:150px;overflow-y:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:6px}
+.dm-picker[hidden]{display:none}
+.dm-picker button{border:0;background:none;font-size:22px;line-height:1;padding:6px 0;border-radius:8px;cursor:pointer}
+.dm-picker button:hover{background:var(--bg)}
+/* Dec 30: someone's profile is one card, like a profile page in most apps: photo beside name and counts, bio, buttons in a row, their tree below */
+.prof{grid-template-columns:1fr;max-width:540px;width:100%;margin:0 auto;padding:0}
+.prof-side{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ph name" "ph at" "ph counts" "bio bio" "btns btns" "meta meta";column-gap:18px;row-gap:2px;align-items:center;justify-content:stretch;text-align:left;min-height:0;padding:20px 20px 6px}
+.prof-side .ps-photo{grid-area:ph;margin:0}
+.prof-side .ps-av{width:88px;height:88px;font-size:34px}
+.prof-side .ps-name{grid-area:name;align-self:end;font-size:25px}
+.prof-side .ps-at{grid-area:at;font-size:13px}
+.prof-side .ps-counts{grid-area:counts;align-self:start;margin:4px 0 0;font-size:14px}
+.prof-side .ps-bio{grid-area:bio;max-width:none;margin:12px 0 0;font-size:15px}
+.prof-side .ps-btns{grid-area:btns;flex-direction:row;flex-wrap:wrap;max-width:none;width:100%;gap:8px;margin-top:14px}
+.prof-side .ps-btns > span:not(:empty),.prof-side .ps-btns > .btn{flex:1 1 0;display:flex}
+.prof-side .ps-btns > span:empty{display:none}
+.prof-side .ps-btns > span > *{flex:1;width:100%;justify-content:center}
+.prof-side .ps-btns .linkish{flex:0 0 100%;text-align:center}
+.prof-side .ps-meta{grid-area:meta;margin:6px 0 0;font-size:12.5px}
+.prof-tree:not(.open){min-height:380px;margin:8px 14px 14px;border:1px solid var(--line);border-left:1px solid var(--line);border-top:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.prof .pt-cover{border-radius:14px}
+.prof .cover-slot{padding:12px 12px 0}

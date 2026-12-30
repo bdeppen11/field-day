@@ -3841,7 +3841,9 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-shar
 // Realtime (Supabase broadcast, no data stored): "is typing…" and an instant nudge to fetch a new message
 const dmPair = (a, b) => "dm-" + [a, b].sort().join("-");
 function dmPing(other){ try { if (!session) return; const ch = sb.channel(dmPair(session.user.id, other)); ch.subscribe(s => { if (s === "SUBSCRIBED") { ch.send({type: "broadcast", event: "msg", payload: {}}); setTimeout(() => sb.removeChannel(ch), 1500); } }); } catch(e) {} }
-let dmExtras = null;   // dm_extras.sql run? (replies, hearts, sending a sighting with no words)
+let dmExtras = null;   // dm_extras.sql run? (replies, emoji reactions, sending a sighting with no words)
+const DM_REACT = ["❤️", "😂", "😮", "😢", "👏", "👍"];
+const DM_EMOJI = ["😀", "😂", "😍", "🥰", "😮", "😢", "😡", "👍", "👏", "🙌", "🙏", "🔥", "✨", "❤️", "💚", "🌿", "🍃", "🌸", "🌻", "🍄", "🌲", "🦋", "🐝", "🐞", "🐦", "🦉", "🦆", "🐸", "🐢", "🐟", "🦊", "🦌", "🐿️", "🌊", "⛰️", "☀️", "🌧️", "📷", "🔍", "🎉"];
 
 async function viewInbox(){
   if (!requireAuth("dm")) return;
@@ -3872,7 +3874,7 @@ async function dmList(box, compact){
 }
 
 // A conversation: messages grouped by day and by sender, shared sightings as little journal entries, "Seen", "typing…",
-// tap a message for Reply / Like / Copy / Unsend (double-tap likes it). Replies and likes need dm_extras.sql.
+// tap a message to react with an emoji, Reply, Copy or Unsend (double-tap = ❤️); an emoji button beside the text box. Reactions and replies need dm_extras.sql.
 async function viewThread(who, params){
   if (!requireAuth("dm/" + encodeURIComponent(who))) return;
   const head = `<section class="lhead">${backLink("#/dm", "Messages")}</section>`;
@@ -3890,7 +3892,8 @@ async function viewThread(who, params){
       <div class="dm-typing" id="dm-typing" aria-live="polite"></div>
       <div class="dm-about" id="dm-about" hidden></div>
       <div class="dm-reply" id="dm-reply" hidden></div>
-      <form class="dm-form" id="dm-form"><textarea id="dm-in" rows="1" maxlength="2000" placeholder="Message ${esc(nm)}…" aria-label="Message"></textarea><button class="btn primary" type="submit">Send</button></form></section>`;
+      <div class="dm-picker" id="dm-picker" hidden>${DM_EMOJI.map(e => `<button type="button" data-emo="${e}">${e}</button>`).join("")}</div>
+      <form class="dm-form" id="dm-form"><button type="button" class="dm-emo-btn" id="dm-emo" aria-label="Emoji" title="Emoji">🙂</button><textarea id="dm-in" rows="1" maxlength="2000" placeholder="Message ${esc(nm)}…" aria-label="Message"></textarea><button class="btn primary" type="submit">Send</button></form></section>`;
   const list = $("#dm-msgs"), form = $("#dm-form"), inp = $("#dm-in"), msgs = new Map();
   $("#dm-mod").onclick = () => moderate({id: p.id, name: nm, kind: "message", ref: p.inat_login || p.id, after: () => viewThread(who, params)});
   if (blocked.has(p.id)) form.outerHTML = `<p class="muted dm-blocked">You blocked ${esc(nm)}. To message them again, unblock them under Report or Block.</p>`;
@@ -3901,7 +3904,7 @@ async function viewThread(who, params){
   const dayName = t => { const d = dayOf(t), n = dayOf(Date.now()), k = Math.round((n - d) / 864e5);
     return k === 0 ? "Today" : k === 1 ? "Yesterday" : k < 7 ? d.toLocaleDateString(undefined, {weekday: "long"}) : d.toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric", year: d.getFullYear() === n.getFullYear() ? undefined : "numeric"}); };
   const clock = t => new Date(t).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"});
-  const hearts = m => (m.heart_sender ? 1 : 0) + (m.heart_recipient ? 1 : 0), myHeart = m => m.sender === me ? !!m.heart_sender : !!m.heart_recipient;
+  const reacts = m => [m.react_sender, m.react_recipient].filter(Boolean), myReact = m => (m.sender === me ? m.react_sender : m.react_recipient) || "";
   const render = () => { if (!document.body.contains(list)) return; const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80, open = list.querySelector(".dm-m.act")?.dataset.id;
     const arr = [...msgs.values()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
     if (!arr.length) { list.innerHTML = `<li class="empty">No messages yet. Say hi!</li>`; return; }
@@ -3909,11 +3912,12 @@ async function viewThread(who, params){
     arr.forEach((m, i) => { const dn = dayName(m.created_at); if (dn !== prevDay) { out += `<li class="dm-day">${esc(dn)}</li>`; prevDay = dn; }
       const prev = arr[i - 1], next = arr[i + 1], gap = (a, b) => Math.abs(Date.parse(a.created_at) - Date.parse(b.created_at)) > 6e5;
       const startRun = !prev || prev.sender !== m.sender || gap(prev, m) || dayName(prev.created_at) !== dn, endRun = !next || next.sender !== m.sender || gap(m, next) || dayName(next.created_at) !== dn;
-      const w = words(m), rt = m.reply_to ? msgs.get(m.reply_to) : null, h = hearts(m);
+      const w = words(m), rt = m.reply_to ? msgs.get(m.reply_to) : null, rs = reacts(m);
       const quote = m.reply_to ? `<span class="dm-q">${rt ? `<b>${rt.sender === me ? "You" : esc(first1)}</b> ${esc((words(rt) || (rt.obs_id ? "a sighting" : "")).slice(0, 90))}` : "Original message unsent"}</span>` : "";
       out += `<li class="dm-m${m.sender === me ? " me" : ""}${startRun ? " start" : ""}${endRun ? " end" : ""}${m.id === open ? " act" : ""}" data-id="${esc(m.id)}">${quote}
-        ${m.obs_id ? obsCard(m.obs_id) : ""}${w ? `<p title="${esc(clock(m.created_at))}">${linkify(w)}</p>` : ""}${h ? `<span class="dm-heart${myHeart(m) ? " mine" : ""}" aria-label="${h} like${h > 1 ? "s" : ""}">♥${h > 1 ? " 2" : ""}</span>` : ""}
-        <span class="dm-acts"><button type="button" data-a="reply"${dmExtras ? "" : " hidden"}>Reply</button><button type="button" data-a="heart"${dmExtras ? "" : " hidden"}>${myHeart(m) ? "Unlike" : "Like"}</button>${w ? `<button type="button" data-a="copy">Copy</button>` : ""}${m.sender === me ? `<button type="button" data-a="unsend">Unsend</button>` : `<button type="button" data-a="report">Report</button>`}</span>
+        ${m.obs_id ? obsCard(m.obs_id) : ""}${w ? `<p title="${esc(clock(m.created_at))}">${linkify(w)}</p>` : ""}${rs.length ? `<span class="dm-heart" aria-label="Reactions: ${esc(rs.join(" "))}">${rs.length === 2 && rs[0] === rs[1] ? `${rs[0]} 2` : rs.join("")}</span>` : ""}
+        ${dmExtras ? `<span class="dm-emo">${DM_REACT.map(e => `<button type="button" data-a="react" data-e="${e}"${myReact(m) === e ? ` class="on" aria-pressed="true"` : ""} aria-label="React ${e}">${e}</button>`).join("")}</span>` : ""}
+        <span class="dm-acts"><button type="button" data-a="reply"${dmExtras ? "" : " hidden"}>Reply</button>${w ? `<button type="button" data-a="copy">Copy</button>` : ""}${m.sender === me ? `<button type="button" data-a="unsend">Unsend</button>` : `<button type="button" data-a="report">Report</button>`}</span>
         ${endRun ? `<small>${esc(clock(m.created_at))}${m === lastMine ? (m.read_at ? ` · Seen` : ` · Sent`) : ""}</small>` : m === lastMine ? `<small>${m.read_at ? "Seen" : "Sent"}</small>` : ""}</li>`; });
     list.innerHTML = out; if (atEnd) list.scrollTop = list.scrollHeight; };
   const markRead = async () => { const { error } = await sb.from("messages").update({read_at: new Date().toISOString()}).eq("recipient", me).eq("sender", p.id).is("read_at", null); if (!error) loadDMCount(); };
@@ -3922,10 +3926,10 @@ async function viewThread(who, params){
   const load = async () => { const { data, error } = await sb.from("messages").select("*").or(pair).order("created_at", {ascending: false}).limit(first ? 300 : 60);
     if (error) { if (first) list.innerHTML = `<li class="empty">${dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : esc(error.message)}</li>`; first = false; return; }
     const rows = data || [], wasFirst = first; first = false;
-    if (dmExtras === null) { if (rows.length) dmExtras = "reply_to" in rows[0]; else { const t = await sb.from("messages").select("reply_to").limit(1); dmExtras = !t.error; } }
+    if (dmExtras === null) { if (rows.length) dmExtras = "react_sender" in rows[0]; else { const t = await sb.from("messages").select("react_sender").limit(1); dmExtras = !t.error; } }
     const oldest = rows.length ? Date.parse(rows[rows.length - 1].created_at) : Infinity, ids = new Set(rows.map(r => r.id));
     let changed = wasFirst; [...msgs.keys()].forEach(id => { const m = msgs.get(id); if (Date.parse(m.created_at) >= oldest && !ids.has(id)) { msgs.delete(id); changed = true; } });   // (unsent by the other person)
-    rows.forEach(r => { const o = msgs.get(r.id); if (!o || o.read_at !== r.read_at || o.heart_sender !== r.heart_sender || o.heart_recipient !== r.heart_recipient) changed = true; msgs.set(r.id, r); });
+    rows.forEach(r => { const o = msgs.get(r.id); if (!o || o.read_at !== r.read_at || o.react_sender !== r.react_sender || o.react_recipient !== r.react_recipient) changed = true; msgs.set(r.id, r); });
     await needObs(rows.map(m => m.obs_id).filter(Boolean)); if (changed || wasFirst) render();
     if (wasFirst) list.scrollTop = list.scrollHeight;
     if (rows.some(m => m.recipient === me && !m.read_at)) markRead(); };
@@ -3950,24 +3954,29 @@ async function viewThread(who, params){
     const row = {recipient: p.id, body: text}; if (about) row.obs_id = about; if (replyTo && dmExtras) row.reply_to = replyTo;
     const { data, error } = await send(row); btn.disabled = false;
     if (error) return toast(dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : /row-level security/i.test(error.message) ? "This message couldn't be sent." : error.message);
-    inp.value = ""; inp.style.height = ""; about = null; replyTo = null; paintAbout(); paintReply(); msgs.set(data.id, data); render(); list.scrollTop = list.scrollHeight;
+    inp.value = ""; inp.style.height = ""; about = null; replyTo = null; paintAbout(); paintReply(); if (picker) picker.hidden = true; msgs.set(data.id, data); render(); list.scrollTop = list.scrollHeight;
     if (ch) try { ch.send({type: "broadcast", event: "msg", payload: {}}); } catch(e) {} inp.focus(); };
   inp.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
   inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(160, inp.scrollHeight) + "px";
     if (ch && Date.now() - lastTyp > 2000 && inp.value.trim()) { lastTyp = Date.now(); try { ch.send({type: "broadcast", event: "typing", payload: {}}); } catch(e) {} } });
-  // tap a message for its actions; double-tap to like it
-  const heart = async id => { const m = msgs.get(id); if (!m || !dmExtras) return; const col = m.sender === me ? "heart_sender" : "heart_recipient", val = !m[col];
-    m[col] = val; render(); const { error } = await sb.from("messages").update({[col]: val}).eq("id", id); if (error) { m[col] = !val; render(); toast("Couldn't like it."); } else if (ch) try { ch.send({type: "broadcast", event: "msg", payload: {}}); } catch(e) {} };
+  // emoji picker for the text box (phones also have their own emoji keyboard)
+  const picker = $("#dm-picker"), emoBtn = $("#dm-emo");
+  if (emoBtn && picker) { emoBtn.onclick = () => { picker.hidden = !picker.hidden; };
+    picker.addEventListener("click", e => { const b = e.target.closest("[data-emo]"); if (!b) return; const s = inp.selectionStart ?? inp.value.length, t = inp.selectionEnd ?? s;
+      inp.value = inp.value.slice(0, s) + b.dataset.emo + inp.value.slice(t); const c = s + b.dataset.emo.length; inp.focus(); inp.setSelectionRange(c, c); inp.dispatchEvent(new Event("input")); }); }
+  // tap a message for its actions; double-tap to react with ❤️ (the same emoji again takes it back)
+  const react = async (id, emo) => { const m = msgs.get(id); if (!m || !dmExtras) return; const col = m.sender === me ? "react_sender" : "react_recipient", was = m[col] || null, val = was === emo ? null : emo;
+    m[col] = val; render(); const { error } = await sb.from("messages").update({[col]: val}).eq("id", id); if (error) { m[col] = was; render(); toast("Couldn't react to it."); } else if (ch) try { ch.send({type: "broadcast", event: "msg", payload: {}}); } catch(e) {} };
   list.addEventListener("click", async e => { if (e.target.closest("a")) return; const li = e.target.closest(".dm-m"); if (!li) return; const id = li.dataset.id, m = msgs.get(id), a = e.target.closest("[data-a]")?.dataset.a;
     if (!a) { const on = li.classList.contains("act"); list.querySelectorAll(".dm-m.act").forEach(x => x.classList.remove("act")); if (!on) li.classList.add("act"); return; }
     li.classList.remove("act");
     if (a === "reply") { replyTo = id; paintReply(); inp.focus(); }
-    else if (a === "heart") heart(id);
+    else if (a === "react") react(id, e.target.closest("[data-e]").dataset.e);
     else if (a === "copy") { try { await navigator.clipboard.writeText(words(m)); toast("Copied"); } catch(x) {} }
     else if (a === "report") moderate({id: p.id, name: nm, kind: "message", ref: id, after: () => viewThread(who, params)});
     else if (a === "unsend") { const { error } = await sb.from("messages").delete().eq("id", id).eq("sender", me); if (error) return toast("Couldn't unsend it.");
       msgs.delete(id); render(); toast("Unsent"); if (ch) try { ch.send({type: "broadcast", event: "msg", payload: {}}); } catch(x) {} } });
-  list.addEventListener("dblclick", e => { const li = e.target.closest(".dm-m"); if (!li || e.target.closest("a, button")) return; e.preventDefault(); window.getSelection()?.removeAllRanges(); li.classList.remove("act"); heart(li.dataset.id); });
+  list.addEventListener("dblclick", e => { const li = e.target.closest(".dm-m"); if (!li || e.target.closest("a, button")) return; e.preventDefault(); window.getSelection()?.removeAllRanges(); li.classList.remove("act"); react(li.dataset.id, "❤️"); });
   await load(); paintAbout(); if (about) inp.focus();
   const tick = setInterval(() => { if (!document.body.contains(list)) return clearInterval(tick); if (!document.hidden) load(); }, 6000);
 }
