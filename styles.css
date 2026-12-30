@@ -1356,7 +1356,10 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 /* Dec 30: the profile is the journal's cover: you at the top (photo, embroidered name, bio, followers), your buttons on the right,
    your tree stitched into the leather below in off-white thread (running-stitch limbs, a loop or dot for every species) */
 .pbook .jb-cover.pc{padding:22px 54px 16px 40px;gap:10px;justify-content:flex-start}
-.pc-top{position:relative;z-index:1;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"av name" "av at" "av counts" "av acts" "bio bio";align-items:start;align-content:start;column-gap:14px;row-gap:1px}
+.pc-top{position:relative;z-index:1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"av name name" "av at acts" "av counts acts" "bio bio bio";align-items:start;align-content:start;column-gap:12px;row-gap:1px}
+.pc-top:has([data-act="share"]){grid-template-rows:auto auto auto 1fr auto;grid-template-areas:"av name name" "av at acts" "av counts acts" ". . acts" "bio bio bio"}
+.pc-top:has([data-act="share"]) .pc-counts{white-space:normal;display:flex;flex-direction:column;gap:1px;margin-top:3px}
+.pc-top:has([data-act="share"]) .pc-at{margin-top:6px}
 .pc-id{display:contents}
 .pc-av{grid-area:av}
 .pc-av .avatar{width:88px;height:88px;font:800 34px/1 var(--display);box-shadow:0 0 0 2px #f1dcaa,0 0 0 4px rgba(0,0,0,.22),0 3px 8px rgba(0,0,0,.35)}
@@ -1364,18 +1367,19 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .jb-emb.pc-name{grid-area:name;width:100%;max-width:280px;margin:0 0 -3px}
 .pc-at{grid-area:at;font:500 13px/1.3 var(--body);color:rgba(246,234,211,.72)}
 .pc-bio{grid-area:bio;margin:8px 0 0;font:500 14px/1.4 var(--body);color:#f6ead3;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.pc-counts{grid-area:counts;margin-top:1px;font:500 13.5px/1.3 var(--body);color:rgba(246,234,211,.85)}
+.pc-counts{grid-area:counts;margin-top:1px;white-space:nowrap;font:500 13.5px/1.3 var(--body);color:rgba(246,234,211,.85)}
 .pc-counts b{color:#fff;font-weight:700}
 .pc-counts a{color:inherit;text-decoration:none}
 .pc-counts a:hover{text-decoration:underline;text-underline-offset:3px}
-.pc-acts{grid-area:acts;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px}
+.pc-acts{grid-area:acts;align-self:center;display:flex;flex-direction:column;align-items:stretch;gap:5px;width:max-content;min-width:64px}
+.pc-top:has([data-act="share"]) .pc-acts{width:104px;align-self:start}
 .pc-acts:empty{display:none}
 .btn.pc-btn{justify-content:center;padding:4px 14px;font-size:13px;font-weight:700;background:none;color:#f6ead3;border:1.5px solid rgba(246,234,211,.8);border-radius:999px;box-shadow:none;text-shadow:none}
 .btn.pc-btn:hover{background:none;color:#fff;border-color:#fff}
 .btn.pc-btn.primary{background:#f6ead3;color:#5a2a18;border-color:#f6ead3}
 .btn.pc-btn.primary:hover{background:#fff;color:#5a2a18}
-.pc-mod{border:0;background:none;padding:2px;color:rgba(246,234,211,.7);font:600 11px/1.2 var(--body);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-.pc-mod:hover{color:#fff}
+.pc-mod{border:1.5px solid rgba(246,234,211,.8);border-radius:999px;background:none;padding:4px 8px;color:#f6ead3;font:700 12.5px/1.3 var(--body);text-align:center;cursor:pointer;white-space:nowrap}
+.pc-mod:hover{color:#fff;border-color:#fff}
 .pc-tree{position:relative;z-index:1;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding-top:2px}
 .pc-art{flex:1 1 auto;min-height:0;display:flex;align-items:flex-end;justify-content:center;margin:0 -18px 0 -26px}
 .pc-stitch{display:block;width:100%;height:100%;overflow:hidden;filter:drop-shadow(0 1.2px 0 rgba(0,0,0,.55))}
@@ -1389,4 +1393,4 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .pc-lock{position:absolute;left:0;right:0;top:40%;margin:0 auto;text-align:center}
 .me-edit{max-width:540px;width:100%;margin:0 auto 14px}
 .priv-l{font-size:14px}
-@media (max-width:560px){.pbook .jb-cover.pc{padding:16px 26px 12px 22px}.pc-av .avatar{width:78px;height:78px;font-size:30px}.btn.pc-btn{font-size:12.5px;padding:4px 12px}.pc-art{margin:0 -6px 0 -14px}}
+@media (max-width:560px){.pbook .jb-cover.pc{padding:16px 26px 12px 22px}.pc-av .avatar{width:78px;height:78px;font-size:30px}.btn.pc-btn{font-size:12px;padding:4px 9px}.pc-mod{font-size:11.5px;padding:4px 6px}.pc-counts{font-size:12.5px}.pc-acts{min-width:56px}.pc-art{margin:0 -6px 0 -14px}}

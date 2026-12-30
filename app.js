@@ -594,7 +594,7 @@ async function viewProfile(login){
       ${p && session ? `<button class="pc-mod" type="button" data-act="mod">Report or Block</button>` : ""}`};
   const lockText = () => p && p.private && !following ? `Private journal. ${session ? "Follow" : "Sign in and follow"} @${L} to open it.` : "";
   const loadCounts = async () => { try { const c = await trackCounts(L, p && p.id);
-    counts = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}` + (c.tracking != null ? ` · <b>${c.tracking.toLocaleString()}</b> following` : ""); book.set({counts}); } catch(e) {} };
+    counts = `<span class="pc-c"><b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}</span>` + (c.tracking != null ? `<span class="pc-c"><b>${c.tracking.toLocaleString()}</b> following</span>` : ""); book.set({counts}); } catch(e) {} };
   if (session) try { following = await isTracking(L); } catch(e) {}
   if (!document.body.contains(box)) return;
   box.innerHTML = "";
