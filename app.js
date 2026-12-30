@@ -309,7 +309,7 @@ function coverHTML(o){
 // someone's tree, sketched in thread: drawn once off-screen by the real tree code, then only its limbs and leaf spots are kept
 // (remembered on this device for 6 hours; uses the tree data this browser already keeps)
 async function stitchTree(login){
-  const key = "fd.stitch.v2:" + String(login).toLowerCase(), hit = store.get(key);
+  const key = "fd.stitch.v3:" + String(login).toLowerCase(), hit = store.get(key);
   if (hit && hit.svg != null && Date.now() - hit.t < 6 * 36e5) return hit.svg;
   let species = null; const lk = "life:" + String(login).toLowerCase();
   try { if (await txDB()) { const c = (await txGet([lk]))[lk]; if (c && Array.isArray(c.species)) species = c.species; } } catch(e) {}
@@ -326,13 +326,16 @@ async function stitchTree(login){
     const vb = [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad].map(f).join(" ");   // (just the tree, so it fills the cover)
     const limbs = [...src.querySelectorAll(".tv-out path")].map(p => `<path d="${p.getAttribute("d")}"/>`).join("");
     const ground = [...src.querySelectorAll(".tv-barkline > path:not([data-s]):not(.tv-trunkbark)")].map(p => `<path d="${p.getAttribute("d")}"/>`).join("");
-    const leaves = [...src.querySelectorAll(".tv-leaf")], big = leaves.length > 350, step = Math.max(1, Math.ceil(leaves.length / 1500));
-    let spots = "";
-    leaves.forEach((l, i) => { if (i % step) return; let b; try { b = l.getBBox(); } catch(e) { return; } const m = l.transform.baseVal.consolidate()?.matrix; if (!m) return;
-      const cx = b.x + b.width / 2, cy = b.y + b.height / 2, x = m.a * cx + m.c * cy + m.e, y = m.b * cx + m.d * cy + m.f, r = Math.max(b.width, b.height) * Math.hypot(m.a, m.b) * .22;
-      spots += big ? `<circle class="st-dot" cx="${f(x)}" cy="${f(y)}" r="${f(r * .8)}"/>` : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}"/>`; });
-    svg = `<svg class="pc-stitch" viewBox="${vb}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Their tree of life, stitched">
-      <g class="st-limb">${limbs}${ground}</g><g class="st-leaf">${spots}</g></svg>`;
+    // leaves: the tree page's own leaf shapes, sizes and places, stitched in brown
+    const leafD = src.querySelector("#tv-leaf path")?.getAttribute("d") || "", leafEls = [...src.querySelectorAll(".tv-leaf")], step = Math.max(1, Math.ceil(leafEls.length / 1500));
+    const leaves = leafD ? leafEls.filter((l, i) => !(i % step)).map(l => `<path d="${leafD}" transform="${l.getAttribute("transform")}"/>`).join("") : "";
+    // one tree, not a pile of pieces: the limbs' outlines are stitched only where they face the leather (a mask made of the limbs
+    // themselves hides every seam inside the tree), and the thread wobbles a little, like hand stitching
+    const [vx, vy, vw, vh] = vb.split(" ").map(Number), id = "st" + Math.abs([...String(login)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)).toString(36);
+    svg = `<svg class="pc-stitch" viewBox="${vb}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Their tree of life, stitched"><defs>
+      <mask id="${id}m" maskUnits="userSpaceOnUse" x="${f(vx - vw)}" y="${f(vy - vh)}" width="${f(vw * 3)}" height="${f(vh * 3)}"><rect x="${f(vx - vw)}" y="${f(vy - vh)}" width="${f(vw * 3)}" height="${f(vh * 3)}" fill="#fff"/><g fill="#000" stroke="none">${limbs}</g></mask>
+      <filter id="${id}w" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="${(6 / vw).toFixed(4)}" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="${f(vw * .006)}" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
+      <g filter="url(#${id}w)"><g class="st-limb" mask="url(#${id}m)">${limbs}</g><g class="st-ground">${ground}</g><g class="st-leaf">${leaves}</g></g></svg>`;
   } catch(e) { svg = ""; } finally { host.remove(); }
   try { store.set(key, {t: Date.now(), svg}); } catch(e) {}
   return svg;
