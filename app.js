@@ -1157,7 +1157,7 @@ async function mapSightings(scope){
   const v = {t: Date.now(), obs, kwero, names}; mapCache.set(scope, v); return v;
 }
 // ---- Your sightings on a map (your Tree tab › Map): every sighting of yours with a location, as push-pins colored by group.
-// Tap a pin: its journal entry, or its leaf on your tree. Filters: group chips and time. Fetched from iNaturalist (newest 2,000).
+// Tap a pin: its journal entry. Filters: group chips and time. Fetched from iNaturalist (newest 2,000).
 // a post's Where opens your map zoomed to that sighting's pin (#/tree?view=map&obs=ID; someone else's sighting gets its own pin there)
 let mapFocus = 0;
 const mapLink = o => session && profile?.inat_login && Array.isArray(o.geojson?.coordinates) ? `#/tree?view=map&obs=${+o.id}` : "";
@@ -1199,14 +1199,12 @@ async function mountLifeMap(el, login, research, onLeaf){
     $("#lm-chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k]}</small></button>`).join("")
       + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
     keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
-      const leafId = o.taxon ? (o.taxon.min_species_taxon_id || o.taxon.id) : 0;
       const mk = LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
-        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leafId ? `<button class="btn small lm-leaf" type="button" data-leaf="${leafId}">Leaf</button>` : ""}</div></div>`, {maxWidth: 220}).addTo(layer);
+        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a></div></div>`, {maxWidth: 220}).addTo(layer);
       if (focus && o.id === focus && !focusMk) { focusMk = mk; fitted = true; }
       pts.push([lat, lng]); });
     $("#lm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 1990 ? " (newest 2,000)" : ""}`;
     if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 120], paddingBottomRight: [30, 30], maxZoom: 12}); } };
-  el.addEventListener("click", e => { const b = e.target.closest(".lm-leaf"); if (b) { map.closePopup(); onLeaf(+b.dataset.leaf); } });
   $("#lm-chips").onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; const g = b.dataset.g;
     if (g === "*") MAP_GROUPS.forEach(x => st.groups.add(x[0])); else if (st.groups.size === MAP_GROUPS.length) { st.groups.clear(); st.groups.add(g); }
     else if (st.groups.has(g)) { st.groups.delete(g); if (!st.groups.size) MAP_GROUPS.forEach(x => st.groups.add(x[0])); } else st.groups.add(g); paint(); };
