@@ -1543,7 +1543,7 @@ function mountJournal(box, opt){
     if (opt.caughtUp && !opt.paged && !caught) { const i = obs.findIndex(o => Date.parse(o.created_at) <= opt.caughtUp);
       if (i >= 0) { caught = true;   // split this batch around the "caught up" line (it goes between sheets, never inside one)
         if (i > 0) await addObs(obs.slice(0, i));
-        posts.insertAdjacentHTML("beforeend", `<div class="caught-up" role="note" style="--tear:${tear()}"><span class="cu-tick" aria-hidden="true">✓</span><b>You're all caught up</b><small>${posts.querySelector("[data-obs]") ? "You've seen everything new since your last visit." : "Nothing new since your last visit."} Older posts below.</small></div>`);
+        posts.insertAdjacentHTML("beforeend", `<div class="caught-up" role="note"><b>✓ You're all caught up</b> <small>· ${posts.querySelector("[data-obs]") ? "older posts below" : "nothing new since last time"}</small></div>`);
         return addObs(obs.slice(i)); } }
     if (!opt.sheets) posts.insertAdjacentHTML("beforeend", obs.map(post).join(""));
     else obs.forEach(o => { const login = String(o.user?.login || "").toLowerCase(), last = posts.lastElementChild;

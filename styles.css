@@ -982,11 +982,12 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 .lg-d > .lg-dact{flex:none;flex-direction:column;gap:6px;align-items:stretch}
 .lg-dact .btn{justify-content:center}
 
-/* Dec 27: Peer Review "You're all caught up" line (between sheets) */
-.caught-up{display:flex;flex-direction:column;align-items:center;gap:2px;margin:26px auto;text-align:center;max-width:100%;color:var(--ink);background:var(--page);clip-path:var(--tear);width:max-content;padding:20px 30px}
-.caught-up .cu-tick{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--forest);color:var(--forest);font-weight:800;font-size:17px;margin-bottom:4px}
-.caught-up b{font-family:Caveat,cursive;font-size:28px;font-weight:600;line-height:1.1}
-.caught-up small{color:var(--muted);font-size:13px}
+/* Peer Review: "You're all caught up", written in rust on the background between the posts (no paper scrap) */
+.caught-up{margin:4px auto 16px;text-align:center;color:#b4472f;font:600 21px/1.2 Caveat,"Segoe Print","Bradley Hand",cursive}
+.caught-up b{font:inherit}
+.caught-up small{font:inherit;font-size:17px;opacity:.85}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .caught-up{color:#e07a60}}
+:root[data-theme="dark"] .caught-up{color:#e07a60}
 
 /* Dec 27: Peer Review Journal | Map switch, and the sightings map */
 .pr-tabs{margin:6px 0 2px}
@@ -1251,7 +1252,11 @@ body.map-open{overflow:hidden}
 .lb-facts dd a.e-where{color:inherit;text-decoration:underline dotted rgba(180,71,47,.55);text-underline-offset:3px}
 .lb-facts dd a.e-where:hover{color:var(--forest)}
 /* location links are green (like New Leaf), so they read as links */
-.e-facts dd a.e-where,.e-facts dd a.e-where span,.lb-facts dd a.e-where{color:#2e7d32;text-decoration-color:rgba(46,125,50,.6)}
-.e-facts dd a.e-where:hover span,.lb-facts dd a.e-where:hover{color:#1b5e20}
+.lb-facts dd a.e-where{color:#2e7d32;text-decoration-color:rgba(46,125,50,.6)}
+.lb-facts dd a.e-where:hover{color:#1b5e20}
+/* on posts the location is rust, no underline */
+.e-facts dd a.e-where{text-decoration:none}
+.e-facts dd a.e-where,.e-facts dd a.e-where span{color:#b4472f}
+.e-facts dd a.e-where:hover span{color:#8e3522}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .lb-facts dd a.e-where{color:#7fd683;text-decoration-color:rgba(127,214,131,.6)}}
 :root[data-theme="dark"] .lb-facts dd a.e-where{color:#7fd683;text-decoration-color:rgba(127,214,131,.6)}
