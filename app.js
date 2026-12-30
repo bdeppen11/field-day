@@ -3484,7 +3484,7 @@ function openLeaf(s, from, p, color, login, research, anc){
     try {
       const o = p ? (await inat("/observations/" + p.o, {})).results?.[0] : (await inat("/observations", {...base, order: "desc"})).results?.[0];
       set("date", when(o) + (o && o.quality_grade === "research" ? ` <span class="lb-rg" title="Research grade">✓</span>` : ""));
-      set("place", o ? (o.place_guess ? esc(townState(where(o.place_guess)) || o.place_guess) : o.obscured || o.geoprivacy ? "Location hidden" : "Not given") : "Unknown");
+      set("place", o ? (o.place_guess ? (mapLink(o) ? `<a class="e-where" href="${mapLink(o)}" title="See it on your map">${esc(townState(where(o.place_guess)) || o.place_guess)}</a>` : esc(townState(where(o.place_guess)) || o.place_guess)) : o.obscured || o.geoprivacy ? "Location hidden" : "Not given") : "Unknown");   // (Where opens your map, zoomed to this sighting)
       if (o) { const pj = box.querySelector('[data-f="post"]'); pj.href = "#/post/" + o.id; pj.hidden = false; }
     } catch(e) { ["date", "place"].forEach(k => { const el = box.querySelector(`[data-f="${k}"]`); if (el && el.textContent === "…") el.textContent = "Couldn't load"; }); }
   })();

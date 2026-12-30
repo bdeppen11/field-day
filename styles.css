@@ -1247,3 +1247,6 @@ body.map-open{overflow:hidden}
 .pm-pop .btn.lm-leaf{width:30px;height:30px;padding:0;border-radius:50%;display:inline-grid;place-items:center;color:#b4472f;background:#fff;border:1px solid #d9cdb0}
 .pm-pop .btn.lm-leaf svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
 .pm-pop .btn.lm-leaf:hover{background:#b4472f;border-color:#b4472f;color:#fffbf1}
+/* the leaf page's Where links to your map too */
+.lb-facts dd a.e-where{color:inherit;text-decoration:underline dotted rgba(180,71,47,.55);text-underline-offset:3px}
+.lb-facts dd a.e-where:hover{color:var(--forest)}
