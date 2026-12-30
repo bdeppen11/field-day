@@ -1358,7 +1358,8 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .pbook .jb-cover.pc{padding:22px 54px 16px 40px;gap:10px;justify-content:flex-start}
 .pc-top{position:relative;z-index:1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"av name name" "av at acts" "av counts counts" "bio bio bio";align-items:start;align-content:start;column-gap:12px;row-gap:1px}
 .pc-top:not(:has([data-act="share"])) .pc-at{align-self:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pc-top:not(:has([data-act="share"])) .pc-counts{margin-top:4px}
+.pc-top:not(:has([data-act="share"])) .pc-counts{grid-area:auto;grid-row:3;grid-column:2/4;margin-top:30px}
+.pc-top:not(:has([data-act="share"])) .pc-acts{grid-area:auto;grid-row:2/4;grid-column:3;align-self:center}
 .pc-top:has([data-act="share"]){grid-template-columns:auto minmax(0,1fr);grid-template-areas:"av name" "av at" "av counts" "bio bio" "acts acts"}
 .pc-top:has([data-act="share"]) .pc-counts{margin-top:2px}
 .pc-c+.pc-c::before{content:" · "}
