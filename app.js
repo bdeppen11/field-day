@@ -287,53 +287,55 @@ async function myLeagues(){
   return (rows || []).map(r => r.league).filter(Boolean).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
-// ---- Cover: three photos: favorite animal (left), the person's profile photo (middle; an older uploaded cover photo only if they have none), favorite plant (right)
-// Stored as profiles.cover {animal, me, plant}: animal/plant {o: observation id, u: photo url, sp: species name}; me {u: avatars/<id>-cover.jpg}.
-// (An older "fav" slot may still be in the data; it's no longer shown.)
-const COVER = [["animal", "Favorite Animal"], ["me", "Profile Photo"], ["plant", "Favorite Plant"]];
-// the journal's cover: a closed notebook (their name on a paper label, up to three photos taped on); tap it to open the journal at the newest entry
-function coverHTML(c, o){
-  c = c || {}; o = o || {};
-  if (o.avatar) c = {...c, me: {u: String(o.avatar).split("#")[0], sp: ""}};   // the middle photo is always the profile photo (the circle one)
-  const edit = !!o.edit, has = COVER.some(([k]) => c[k] && c[k].u);
-  const tiles = COVER.filter(([k]) => edit || (c[k] && c[k].u)).map(([k, label]) => { const t = c[k];
-    return t && t.u ? `<figure class="cv-tile${k === "me" ? " cv-me" : ""}"><span class="tape" aria-hidden="true"></span><img alt="${esc(k === "me" ? o.title || "Me" : t.sp)}" src="${esc(t.u)}" loading="lazy"><figcaption><small>${label}</small>${t.sp ? `<b>${esc(t.sp)}</b>` : ""}</figcaption>${edit && k !== "me" ? `<button class="cv-pick" type="button" data-k="${k}">Change</button>` : ""}</figure>`
-      : k === "me" ? `<div class="cv-tile cv-empty cv-auto"><small>Your profile photo goes here</small></div>`
-      : `<button class="cv-tile cv-empty" type="button" data-k="${k}"><span>+</span><small>${label}</small></button>`; }).join("");
-  const foot = edit ? `<button class="btn small primary jb-done" type="button">Done</button>`
-    : o.locked ? `<span class="jb-lock">${esc(o.locked)}</span>`
-    : o.own ? `<button class="jb-edit" type="button">${has ? "Edit Cover" : "Add Cover Photos"}</button>` : "";
-  // the name, embroidered into the leather (long names are squeezed to fit)
-  const nm = String(o.title || ""), emb = `<svg class="jb-emb" viewBox="0 0 380 66" role="img" aria-label="${esc(nm)}"><defs><pattern id="emb-th" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="3.2" height="3.2" fill="#f1dcaa"/><rect width="1.1" height="3.2" fill="#c7a466"/></pattern></defs>${["emb-sh", "emb-fill", "emb-st"].map(c => `<text class="${c}" x="190" y="50" text-anchor="middle"${nm.length > 15 ? ` textLength="366" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(nm)}</text>`).join("")}</svg>`;
-  return `<div class="jb-cover${edit ? " edit" : ""}${o.locked ? " locked" : ""}"${edit || o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
+// ---- The profile is the journal's cover (Dec 30): the leather cover carries the person (photo, embroidered name, @username, bio,
+// followers · following) with their buttons on the right, and below it their tree of life stitched into the leather in off-white
+// thread: every limb as a running stitch, every species a little loop (or a dot on big trees). Tap the cover to open the journal.
+// the name, embroidered into the leather (long names are squeezed to fit)
+const embName = nm => `<svg class="jb-emb pc-name" viewBox="0 0 380 66" role="img" aria-label="${esc(nm)}"><defs><pattern id="emb-th" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="3.2" height="3.2" fill="#f1dcaa"/><rect width="1.1" height="3.2" fill="#c7a466"/></pattern></defs>${["emb-sh", "emb-fill", "emb-st"].map(c => `<text class="${c}" x="4" y="50" text-anchor="start"${nm.length > 13 ? ` textLength="370" lengthAdjust="spacingAndGlyphs"` : ""}>${esc(nm)}</text>`).join("")}</svg>`;
+function coverHTML(o){
+  o = o || {}; const nm = String(o.title || "");
+  const art = o.stitch === undefined ? `<p class="pc-wait">Stitching the tree…</p>` : o.stitch || `<p class="pc-wait">No sightings yet. The tree is stitched as they come in.</p>`;
+  const see = !o.locked && o.stitch && o.treeHref ? `<a class="pc-see" href="${o.treeHref}">See the tree ›</a>` : "";
+  return `<div class="jb-cover pc${o.locked ? " locked" : ""}"${o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
     <span class="jb-band" aria-hidden="true"></span>
-    ${emb}
-    ${tiles ? `<div class="cover">${tiles}</div>` : ""}
-    <div class="jb-foot">${foot}</div></div>`;
+    <div class="pc-top">
+      <div class="pc-id"><div class="pc-av">${avatarHTML(o.avatar || null, nm, "avatar")}</div>
+        <div class="pc-txt">${embName(nm)}${o.sub ? `<small class="pc-at">${esc(o.sub)}</small>` : ""}${o.bio ? `<p class="pc-bio">${esc(o.bio)}</p>` : ""}<span class="pc-counts">${o.counts || ""}</span></div></div>
+      <div class="pc-acts">${o.acts ? o.acts() : ""}</div>
+    </div>
+    <div class="pc-tree"><div class="pc-art">${art}</div>${o.locked ? `<p class="jb-lock pc-lock">${esc(o.locked)}</p>` : see}</div>
+  </div>`;
 }
-// the middle cover photo: any picture of you from your phone or computer (saved as avatars/<your id>-cover.jpg)
-function pickCover(slot, label, login, onPick){
-  document.querySelector(".cv-modal")?.remove();
-  const m = document.createElement("div"); m.className = "cv-modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Choose your " + label.toLowerCase());
-  m.innerHTML = `<div class="cv-card"><button class="btn small cv-close" type="button" aria-label="Close">×</button>
-    <h2 style="font-size:22px">Choose Your ${esc(label)}</h2><input class="cv-q" type="search" placeholder="Search your sightings: robin, oak, fox…" autocomplete="off">
-    <div class="cv-grid"><div class="empty">Loading…</div></div></div>`;
-  document.body.appendChild(m);
-  const close = () => { m.remove(); document.removeEventListener("keydown", onKey); }, onKey = e => { if (e.key === "Escape") close(); };
-  document.addEventListener("keydown", onKey); m.querySelector(".cv-close").onclick = close; m.addEventListener("click", e => { if (e.target === m) close(); });
-  const ICON = {animal: "Animalia,Aves,Amphibia,Reptilia,Mammalia,Actinopterygii,Mollusca,Arachnida,Insecta", plant: "Plantae"};
-  const nm = o => cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown");
-  let seq = 0, list = [];
-  const load = async q => { const my = ++seq, grid = m.querySelector(".cv-grid");
-    try { const p = {user_id: login, photos: "true", per_page: 48, order_by: "votes"}; if (ICON[slot]) p.iconic_taxa = ICON[slot]; if (q) p.q = q;
-      const d = await inat("/observations", p); if (my !== seq) return; list = (d.results || []).filter(o => o.photos && o.photos[0]);
-      grid.innerHTML = list.length ? list.map((o, i) => `<button type="button" class="cv-opt" data-i="${i}" title="${esc(nm(o))}"><img alt="" loading="lazy" src="${esc(String(o.photos[0].url).replace("/square.", "/small."))}"><span>${esc(nm(o))}</span></button>`).join("")
-        : `<div class="empty">No ${slot === "plant" ? "plant " : slot === "animal" ? "animal " : ""}sightings with photos${q ? " match" : " yet"}.</div>`;
-    } catch(e) { grid.innerHTML = `<div class="err">Couldn't reach iNaturalist.</div>`; } };
-  let t; m.querySelector(".cv-q").oninput = e => { clearTimeout(t); t = setTimeout(() => load(e.target.value.trim()), 300); };
-  m.querySelector(".cv-grid").onclick = e => { const b = e.target.closest(".cv-opt"); if (!b) return; const o = list[+b.dataset.i];
-    onPick({o: o.id, u: String(o.photos[0].url).replace("/square.", "/medium."), sp: nm(o)}); close(); };
-  load("");
+// someone's tree, sketched in thread: drawn once off-screen by the real tree code, then only its limbs and leaf spots are kept
+// (remembered on this device for 6 hours; uses the tree data this browser already keeps)
+async function stitchTree(login){
+  const key = "fd.stitch.v2:" + String(login).toLowerCase(), hit = store.get(key);
+  if (hit && hit.svg != null && Date.now() - hit.t < 6 * 36e5) return hit.svg;
+  let species = null; const lk = "life:" + String(login).toLowerCase();
+  try { if (await txDB()) { const c = (await txGet([lk]))[lk]; if (c && Array.isArray(c.species)) species = c.species; } } catch(e) {}
+  if (!species) { const d = await lifeList(login, false); if (!d) return ""; species = d.species; }
+  if (!species.length) { store.set(key, {t: Date.now(), svg: ""}); return ""; }
+  const details = await taxonDetails(species.map(s => s.id)), tree = buildTree(species, details);
+  const host = document.createElement("div"); host.style.cssText = "position:fixed;left:-12000px;top:0;width:600px;visibility:hidden;pointer-events:none";
+  document.body.appendChild(host); let svg = "";
+  try { treeViz(host, tree, {isNew: () => false, photoOf: () => null, colorOf: () => "#888", onLeaf: () => {}});
+    const src = host.querySelector("svg.tv-svg"), g = src && src.querySelector(":scope > g"); if (!src || !g) return "";
+    const f = v => (+v).toFixed(1), bb = [".tv-out", ".tv-leaves"].map(c => { try { return src.querySelector(c).getBBox(); } catch(e) { return null; } }).filter(b => b && b.width);
+    if (!bb.length) return "";
+    const x0 = Math.min(...bb.map(b => b.x)), y0 = Math.min(...bb.map(b => b.y)), x1 = Math.max(...bb.map(b => b.x + b.width)), y1 = Math.max(...bb.map(b => b.y + b.height)), pad = (x1 - x0) * .03;
+    const vb = [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad].map(f).join(" ");   // (just the tree, so it fills the cover)
+    const limbs = [...src.querySelectorAll(".tv-out path")].map(p => `<path d="${p.getAttribute("d")}"/>`).join("");
+    const ground = [...src.querySelectorAll(".tv-barkline > path:not([data-s]):not(.tv-trunkbark)")].map(p => `<path d="${p.getAttribute("d")}"/>`).join("");
+    const leaves = [...src.querySelectorAll(".tv-leaf")], big = leaves.length > 350, step = Math.max(1, Math.ceil(leaves.length / 1500));
+    let spots = "";
+    leaves.forEach((l, i) => { if (i % step) return; let b; try { b = l.getBBox(); } catch(e) { return; } const m = l.transform.baseVal.consolidate()?.matrix; if (!m) return;
+      const cx = b.x + b.width / 2, cy = b.y + b.height / 2, x = m.a * cx + m.c * cy + m.e, y = m.b * cx + m.d * cy + m.f, r = Math.max(b.width, b.height) * Math.hypot(m.a, m.b) * .22;
+      spots += big ? `<circle class="st-dot" cx="${f(x)}" cy="${f(y)}" r="${f(r * .8)}"/>` : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}"/>`; });
+    svg = `<svg class="pc-stitch" viewBox="${vb}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Their tree of life, stitched">
+      <g class="st-limb">${limbs}${ground}</g><g class="st-leaf">${spots}</g></svg>`;
+  } catch(e) { svg = ""; } finally { host.remove(); }
+  try { store.set(key, {t: Date.now(), svg}); } catch(e) {}
+  return svg;
 }
 // a profile's journal: closed on its cover until tapped; then it opens on the newest entry, laid out exactly like Peer Review
 // The journal's Index: every one of someone's sightings with a photo (newest 2,000), A–Z by species, with a search box
@@ -369,13 +371,14 @@ async function journalIndex(panel, login){
   qi.oninput = count; count(); qi.focus({preventScroll: true});
 }
 function mountBook(box, o){
-  const opts = () => ({title: o.title, sub: o.sub, own: o.own, locked: o.locked, avatar: o.avatar});
   // the closed cover is exactly the size of a journal page: the page size is measured when the journal opens and remembered
   const JBK = "fd.jbpage.v2", sizeCover = () => { const cv = box.querySelector(".jb-cover:not(.edit)"); if (!cv) return;
     // (remembered per page width; before a journal has been opened at this width, estimated from the usual page: about 0.7 × width + 300px)
     const m = store.get(JBK) || {}, W = Math.round(cv.getBoundingClientRect().width); if (!W) return;
     cv.style.height = (m[W] || Math.round(0.703 * W + 302)) + "px"; };
-  const shut = () => { box.className = "jbook"; box.innerHTML = coverHTML(o.cover, opts()); sizeCover();
+  const paintArt = () => { const el = box.querySelector(".pc-tree"); if (!el || o.stitch === undefined) return; const t = document.createElement("div"); t.innerHTML = coverHTML(o); el.replaceWith(t.querySelector(".pc-tree")); };
+  if (o.login && o.stitch === undefined) stitchTree(o.login).then(svg => { o.stitch = svg || ""; if (document.body.contains(box) && !box.classList.contains("open")) paintArt(); }, () => { o.stitch = ""; paintArt(); });
+  const shut = () => { box.className = "jbook pbook"; box.innerHTML = coverHTML(o); sizeCover();
     stage = null; stageReady = false; wantOpen = false; clearTimeout(prepT); prepT = setTimeout(prepare, 250); };   // start building the newest page right away
   window.addEventListener("resize", () => { if (document.body.contains(box)) sizeCover(); });
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
@@ -412,26 +415,24 @@ function mountBook(box, o){
       glossary(false); J.go(Math.max(1, J.pages() - +row.dataset.i)); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
     if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
     if (t.closest(".jb-close")) { shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
-    if (t.closest(".jb-edit")) { stage = null; stageReady = false; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); return; }
-    if (t.closest(".jb-done")) { shut(); return; }
-    const k = t.closest(".jb-cover button[data-k]"); if (k) { if (o.pick) o.pick(k.dataset.k, c => { o.cover = c; box.innerHTML = coverHTML(o.cover, {...opts(), edit: true}); }); return; }
-    if (t.closest(".jb-cover") && !t.closest(".jb-cover.edit")) open(); });
-  box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".jb-cover:not(.edit)")) { e.preventDefault(); open(); } });
+    if (t.closest(".pc-acts, .pc-see, .pc-counts a, a, button, input")) return;   // (the buttons and links on the cover do their own thing)
+    if (t.closest(".jb-cover")) open(); });
+  box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".jb-cover")) { e.preventDefault(); open(); } });
   // double-tap the far left of an open page to flip back, the far right to flip forward (the middle still double-taps to chirp)
   box.addEventListener("dblclick", e => { if (!J || !box.classList.contains("open")) return; const sh = e.target.closest(".journal .sheet"); if (!sh) return;
     const r = sh.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, d = x < .2 ? -1 : x > .8 ? 1 : 0; if (!d) return;
     e.preventDefault(); e.stopPropagation(); window.getSelection()?.removeAllRanges(); J.turn(d); }, true);
   shut();
-  return {set: patch => { Object.assign(o, patch); if (!box.classList.contains("open") || o.locked) shut(); }};
+  return {set: patch => { Object.assign(o, patch); if (!box.classList.contains("open") || o.locked) shut(); }, open};
 }
 async function viewMe(params){
   if (!requireAuth("me")) return;
   const next = params.get("next");
   let photo = profile?.avatar_url || null;
-  view.innerHTML = `<div class="card">
-      <div class="row-wrap" style="justify-content:space-between"><h2>Your Profile</h2><button class="btn small" id="signout" type="button">Sign Out</button></div>
-      <div class="me-view" id="p-view"></div>
-      <form id="pForm" hidden>
+  // the page is your journal: its cover is your profile (Edit opens the form above it)
+  view.innerHTML = `<div class="card me-edit" id="p-card" hidden>
+      <div class="row-wrap" style="justify-content:space-between"><h2>Edit Profile</h2><button class="btn small" id="signout" type="button">Sign Out</button></div>
+      <form id="pForm">
         <div class="me-top">
           <div class="me-photo"><div id="p-av">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
             <div class="me-links"><label class="me-up" for="p-file">${photo ? "Change Photo" : "Add Photo"}<input id="p-file" type="file" accept="image/*" hidden></label>
@@ -451,43 +452,40 @@ async function viewMe(params){
             <div class="me-adj-ctl"><label for="p-zoom" class="me-zoom"><span>Zoom</span><input id="p-zoom" type="range" min="1" max="5" step="0.01" value="1"></label>
               <div class="row-wrap"><button class="btn small primary" type="button" id="p-adj-save">Save</button><button class="btn small" type="button" id="p-adj-reset">Reset</button><button class="btn small" type="button" id="p-adj-cancel">Cancel</button></div></div></div>
         </div>
+        <div class="priv-row" id="p-priv"${profile?.inat_login ? "" : " hidden"}><b class="priv-l">Profile</b><div class="seg" role="radiogroup" aria-label="Who can open your journal and explore your tree">
+          <button type="button" role="radio" data-p="0" aria-checked="${!profile?.private}">Public</button><button type="button" role="radio" data-p="1" aria-checked="${!!profile?.private}">Private</button></div>
+          <span class="hint" id="p-privhint">${profile?.private ? "Only people who follow you can open your journal and explore your tree." : "Anyone can open your journal and explore your tree."}</span></div>
         <div class="err" id="p-err" hidden></div>
         <div class="row-wrap"><button class="btn primary" type="submit">Save Profile</button><button class="btn" type="button" id="p-cancel">Done</button><span class="muted" id="p-status"></span></div>
         <div class="danger-zone"><button class="linkish danger" type="button" id="p-delete">Delete Account</button><span class="hint">Removes your kwero account for good. Your iNaturalist account isn't touched.</span></div>
       </form>
     </div>
-    ${profile?.inat_login ? `<section class="lhead me-j"><h2>Journal</h2></section><section class="jbook" id="me-journal"></section>` : ""}`;   // (your leagues live on the Leagues tab)
-  // your profile as others see it, with one Edit button; editing opens the form (photo, name, username, bio)
-  const paintCover = () => {};
-  sb.rpc("is_admin").then(({ data }) => { if (data && !$("#ad-link")) $("#signout")?.insertAdjacentHTML("beforebegin", `<a class="btn small" id="ad-link" href="#/admin">Admin</a>`); }, () => {});
-  const drawView = () => { paintCover(false); $("#p-view").innerHTML = `<div class="me-v-photo">${avatarHTML(photo, profile?.display_name, "avatar me-av")}</div>
-      <div class="me-v-text"><h3 class="me-v-name">${esc(profile?.display_name || "Your name")}</h3>${profile?.inat_login ? `<div class="me-v-at">@${esc(profile.inat_login)} on iNaturalist${profile.inat_verified ? verifiedMark : ""}</div>` : `<div class="me-v-at">No iNaturalist username linked yet</div>`}
-        ${profile?.bio ? `<p class="me-v-bio">${esc(profile.bio)}</p>` : `<p class="me-v-bio muted">No bio yet.</p>`}
-        ${profile?.inat_login ? `<a class="t-counts me-counts" href="#/me/following" id="p-counts">Followers · Following</a>` : ""}
-        ${profile?.inat_login ? `<div class="priv-row"><div class="seg" role="radiogroup" aria-label="Who can explore your tree">
-          <button type="button" role="radio" data-p="0" aria-checked="${!profile?.private}">Public</button><button type="button" role="radio" data-p="1" aria-checked="${!!profile?.private}">Private</button></div>
-          <span class="hint" id="p-privhint">${profile?.private ? "Only people who follow you can explore your tree. Everyone else sees it blurred." : "Anyone can explore your tree and list."}</span></div>` : ""}
-        <div class="row-wrap"><button class="btn small primary" type="button" id="p-edit">Edit</button></div></div>`;
-    $("#p-edit").onclick = () => editMode(true); paintDM(); loadDMCount();
-    // public / private, saved as soon as you pick one
-    $("#p-view").querySelectorAll(".seg [data-p]").forEach(b => b.onclick = async () => { const priv = b.dataset.p === "1"; if (!!profile?.private === priv) return;
-      const { error } = await sb.from("profiles").update({private: priv}).eq("id", session.user.id);
-      if (error) return toast("Couldn't save: " + error.message);
-      await loadProfile(); drawView(); toast(priv ? "Your profile is private" : "Your profile is public"); });
-    if (profile?.inat_login) trackCounts(profile.inat_login, session.user.id).then(c => { const el = $("#p-counts"); if (el) el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following`; }, () => {}); };
-  const editMode = on => { $("#p-view").hidden = on; $("#pForm").hidden = !on; if (on) paintCover(true);
-    if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = ""; }
+    ${profile?.inat_login ? `<section class="jbook pbook" id="me-journal"></section>` : ""}`;   // (your leagues live on the Leagues tab)
+  let myBook = null, isAdmin = false, counts = "";
+  const coverInfo = () => ({title: profile?.display_name || profile?.inat_login || "", avatar: photo, bio: profile?.bio || "", counts,
+    sub: profile?.inat_login ? "@" + profile.inat_login + (profile.inat_verified ? " ✓" : "") : ""});
+  const drawView = () => { if (myBook) myBook.set(coverInfo()); paintDM(); loadDMCount(); };
+  const editMode = on => { $("#p-card").hidden = !on;
+    if (on) { $("#p-name").value = profile?.display_name || ""; $("#p-inat").value = profile?.inat_login || ""; $("#p-bio").value = profile?.bio || ""; $("#p-err").hidden = true; $("#p-status").textContent = "";
+      $("#p-card").scrollIntoView({block: "start", behavior: "smooth"}); }
     else { $("#p-adjbox").hidden = true; drawView(); } };
+  if (profile?.inat_login) {
+    myBook = mountBook($("#me-journal"), {login: profile.inat_login, ...coverInfo(), own: true, editable: true, treeHref: "#/tree",
+      acts: () => `<button class="btn small pc-btn" type="button" data-act="edit">Edit</button>${isAdmin ? `<a class="btn small pc-btn" href="#/admin">Admin</a>` : ""}`,
+      names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]])});
+    $("#me-journal").addEventListener("click", e => { if (e.target.closest('[data-act="edit"]')) editMode(true); });
+    trackCounts(profile.inat_login, session.user.id).then(c => { counts = `<a href="#/me/following"><b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following</a>`; drawView(); }, () => {});
+    sb.rpc("is_admin").then(({ data }) => { if (data) { isAdmin = true; drawView(); } }, () => {});
+  }
+  // public / private (in the edit form), saved as soon as you pick one
+  $("#p-priv").querySelectorAll(".seg [data-p]").forEach(b => b.onclick = async () => { const priv = b.dataset.p === "1"; if (!!profile?.private === priv) return;
+    const { error } = await sb.from("profiles").update({private: priv}).eq("id", session.user.id);
+    if (error) return toast("Couldn't save: " + error.message);
+    await loadProfile(); $("#p-priv").querySelectorAll("[data-p]").forEach(x => x.setAttribute("aria-checked", (x.dataset.p === "1") === priv));
+    $("#p-privhint").textContent = priv ? "Only people who follow you can open your journal and explore your tree." : "Anyone can open your journal and explore your tree.";
+    toast(priv ? "Your profile is private" : "Your profile is public"); });
   drawView(); if (!profile?.inat_login || next) editMode(true);   // new accounts (or a "link your username first" redirect) start in the form
   $("#p-cancel").onclick = () => { if (!$("#p-adjbox").hidden) $("#p-adj-cancel").click(); editMode(false); };
-  let myBook = null;
-  if (profile?.inat_login) myBook = mountBook($("#me-journal"), {login: profile.inat_login, cover: profile.cover, avatar: profile.avatar_url, title: profile.display_name || profile.inat_login, sub: (profile.display_name || "").toLowerCase() !== profile.inat_login.toLowerCase() ? "@" + profile.inat_login : "", own: true, editable: true,
-    names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]]),
-    pick: (k, done) => { const save = async t => { const cv = {...(profile?.cover || {}), [k]: t};
-        const { error } = await sb.from("profiles").update({cover: cv}).eq("id", session.user.id);
-        if (error) return toast(/cover/.test(error.message) ? "Cover photos aren't switched on yet (run cover.sql in Supabase)." : error.message);
-        await loadProfile(); done(profile?.cover || cv); toast("Cover updated"); };
-      pickCover(k, COVER.find(x => x[0] === k)[1], profile.inat_login, save); }});
 
   if (!profile?.inat_login) $("#p-status").textContent = "Link your iNaturalist username so your sightings count.";
   inatApp().then(id => { const b = $("#p-inat-go"); if (!b || !id) return; b.hidden = false; b.onclick = () => startInat(next || "me"); });
@@ -569,6 +567,50 @@ async function viewMe(params){
     if (next) location.hash = "#/" + next;
   };
 }
+
+// Someone else's profile (#/tree/LOGIN): the whole page is their journal; the cover is their profile, with Follow / Message /
+// Share / Report or Block on its right, and their tree stitched below. "See the tree" opens their full tree (if their
+// profile is public or you follow them); a private journal stays shut for people who don't follow them.
+async function viewProfile(login){
+  view.innerHTML = `${backLink("#/review", "Back", true)}<section class="jbook pbook" id="t-journal"><div class="empty">Loading…</div></section>`;
+  const box = $("#t-journal");
+  let u = null; try { u = await findInatUser(login); } catch(e) {}
+  const p = sb ? await profileByLogin(login).catch(() => null) : null;
+  if (!document.body.contains(box)) return;
+  if (!u && !p) { box.innerHTML = `<div class="card"><h2>No iNaturalist User Named @${esc(login)}</h2><p class="muted" style="margin:0">Check the username on their iNaturalist profile.</p></div>`; return; }
+  const L = (u && u.login) || (p && p.inat_login) || login, me = session ? session.user.id : null, isMe = p && me && p.id === me;
+  if (isMe) { location.replace("#/me"); return; }
+  let following = false, counts = "";
+  const st = {login: L, title: (p && p.display_name) || (u && u.name) || "@" + L, avatar: (p && p.avatar_url) || (u && u.icon_url) || null, bio: (p && p.bio) || "",
+    sub: "@" + L + (p && p.inat_verified ? " ✓" : ""), treeHref: "#/tree/" + encodeURIComponent(L) + "?open=1",
+    names: new Map([[L.toLowerCase(), {login: L, name: (p && p.display_name) || L, avatar: (p && p.avatar_url) || (u && u.icon_url)}]]),
+    acts: () => `${session ? `<button class="btn small pc-btn${following ? "" : " primary"}" type="button" data-act="follow">${following ? "Following ✓" : "Follow"}</button>`
+        : `<a class="btn small pc-btn primary" href="#/login?next=${encodeURIComponent("tree/" + L)}">Follow</a>`}
+      ${p && session ? `<a class="btn small pc-btn" href="#/dm/${encodeURIComponent(L)}">Message</a>` : ""}
+      <button class="btn small pc-btn" type="button" data-act="share">Share</button>
+      ${p && session ? `<button class="pc-mod" type="button" data-act="mod">Report or Block</button>` : ""}`};
+  const lockText = () => p && p.private && !following ? `Private journal. ${session ? "Follow" : "Sign in and follow"} @${L} to open it.` : "";
+  const loadCounts = async () => { try { const c = await trackCounts(L, p && p.id);
+    counts = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}` + (c.tracking != null ? ` · <b>${c.tracking.toLocaleString()}</b> following` : ""); book.set({counts}); } catch(e) {} };
+  if (session) try { following = await isTracking(L); } catch(e) {}
+  if (!document.body.contains(box)) return;
+  box.innerHTML = "";
+  const book = mountBook(box, {...st, locked: lockText(), counts});
+  loadCounts();
+  box.addEventListener("click", async e => { const a = e.target.closest("[data-act]")?.dataset.act; if (!a) return;
+    if (a === "share") copy(location.origin + "/t/" + encodeURIComponent(L), "Profile link copied", `@${L} on kwero`);
+    else if (a === "mod" && p) moderate({id: p.id, name: p.display_name || L, kind: "profile", ref: L, after: () => viewProfile(login)});
+    else if (a === "follow") { const b = e.target.closest("button"); b.disabled = true; const { error } = following ? await untrack(L) : await track(L);
+      if (error) { toast(error.message); b.disabled = false; return; }
+      if (!following) toast("Following @" + L + ". Their sightings will show up in Peer Review.");
+      following = !following; book.set({locked: lockText()}); loadCounts(); } });
+}
+// leaving someone's full tree (opened from their profile with "See the tree", or from a leaf button) goes back to their profile
+function backFromTree(){ const m = location.hash.match(/^#\/tree\/([^?]+)\?(.*)$/); if (!m || !/(^|&)(open=1|leaf=)/.test(m[2])) return;
+  if (navDepth > 0) history.back(); else location.hash = "#/tree/" + m[1]; }
+document.addEventListener("click", e => { const pt = document.querySelector("#pt.open"); if (!pt) return;
+  if (e.target.closest(".pt-close") || e.target === pt) setTimeout(backFromTree, 0); }, true);   // (capture: before the tree closes itself)
+document.addEventListener("keydown", e => { if (e.key === "Escape" && document.querySelector("#pt.open") && !document.querySelector(".leafbox")) setTimeout(backFromTree, 0); });
 
 function whatCounts(L){
   const inc = (L.taxa||[]).map(t=>t.name).join(" + ") || "All life";
@@ -4005,7 +4047,10 @@ async function route(){
     else if (parts[0]==="admin") await viewAdmin(params);
     else if (parts[0]==="dm") await (parts[1] ? viewThread(decodeURIComponent(parts[1]), params) : viewInbox());
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
-    else if (parts[0]==="tree") { if (!parts[1] && params.get("obs")) mapFocus = +params.get("obs") || 0; await viewTree(parts[1] ? decodeURIComponent(parts[1]) : profile?.inat_login, params); }
+    else if (parts[0]==="tree") { if (!parts[1] && params.get("obs")) mapFocus = +params.get("obs") || 0;
+      const who = parts[1] ? decodeURIComponent(parts[1]) : "", mineT = who && profile?.inat_login && who.toLowerCase() === profile.inat_login.toLowerCase();
+      if (who && !mineT && !params.get("leaf") && params.get("open") !== "1" && params.get("rg") !== "1") await viewProfile(who);   // someone's profile = their journal
+      else await viewTree(who || profile?.inat_login, params); }
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
     else if (parts[0]==="l" && parts[1]) await viewLeague(parts[1].toLowerCase());
     else if (session) { location.replace(TABS[tabOrder()[0]].href()); return; }
