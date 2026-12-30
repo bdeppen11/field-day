@@ -1354,7 +1354,7 @@ function mountJournal(box, opt){
     byObs.set(o.id, {o, mine, login, inatDesc: plainText(o.description), note: null});
     // the leaf button (top right, beside Message) opens this species on their tree; the leaf card links on to iNaturalist
     const leafA = t.id && (t.rank_level || 99) <= 10 ? `<a class="post-tree" href="#/tree/${encodeURIComponent(login)}?leaf=${t.min_species_taxon_id || t.id}" title="See this leaf on ${esc(name)}'s tree" aria-label="See this leaf on ${esc(name)}'s tree">${leafIcon}</a>` : "";
-    const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${leafA}${meId && login.toLowerCase() !== String(profile?.inat_login || "").toLowerCase() ? `<a class="e-dm" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}" title="Message ${esc(name)} about this sighting" aria-label="Message ${esc(name)} about this sighting">${dmIcon}</a>` : ""}</div>`;
+    const head = `<div class="e-head"><a class="e-who" href="#/tree/${encodeURIComponent(login)}" title="See ${esc(name)}'s tree">${av}<span class="e-name">${esc(name)}</span>${name.toLowerCase() !== login.toLowerCase() ? `<span class="e-at">@${esc(login)}</span>` : ""}</a>${leafA}${meId ? `<button type="button" class="e-dm" data-share="${o.id}" title="Send this sighting" aria-label="Send this sighting">${dmIcon}</button>` : ""}</div>`;
     const photo = ph ? `<div class="e-stack" data-n="${n}" data-i="0" tabindex="0" aria-label="${esc(sp)}: photo 1 of ${n}. Swipe or use the arrow keys for more."><figure class="post-ph e-photo"><span class="tape t1" aria-hidden="true"></span><span class="tape t2" aria-hidden="true"></span><img alt="${esc(sp)}" draggable="false"${dim && dim.width && dim.height ? ` style="aspect-ratio:${+dim.width}/${+dim.height}"` : ""} loading="lazy" src="${esc(String(ph.url).replace("/square.", "/large."))}">${n > 1 ? `<span class="post-n">1/${n}</span>` : ""}<span class="post-pop" aria-hidden="true">${eyeIcon}</span>${stamp}</figure><div class="e-swipe" hidden></div></div>` : "", side = !!opt.sheets;   // Peer Review: words on the left, the photo bigger on the right
     const own = !!profile?.inat_login && login.toLowerCase() === profile.inat_login.toLowerCase();   // no chirping your own sightings
     return `<article class="post entry${side ? " e-split" : ""}" data-obs="${o.id}"${own ? ` data-own="1"` : ""}>${side ? "" : head}
@@ -3767,10 +3767,82 @@ async function loadDMCount(){ if (!session || !sb) return 0;
   const [a, b] = await Promise.all([unread(), unread().gt("created_at", new Date(store.get(dmSeenKey()) || 0).toISOString())]);
   dmUnread = a.error ? 0 : a.count || 0; dmNew = b.error ? 0 : Math.min(b.count || 0, dmUnread); paintDM(); return dmUnread; }
 function paintDM(){ paintBell(); }   // (unread messages show on the bell)
-async function needObs(ids){ const need = [...new Set(ids.map(Number))].filter(id => id && !obsInfo.has(id)); if (!need.length) return;
-  try { const d = await inat("/observations", {id: need.join(","), per_page: 200}); need.forEach(id => obsInfo.set(id, {login: ""}));
-    (d.results || []).forEach(o => obsInfo.set(o.id, {login: String(o.user?.login || "").toLowerCase(), by: o.user?.login || "", sp: cap(o.taxon?.preferred_common_name || o.taxon?.name || "sighting"),
-      ph: o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : null})); } catch(e) {} }
+// a sighting's details for message cards (photo, names, date, place, who posted it); fetched once per sighting
+async function needObs(ids){ const need = [...new Set(ids.map(Number))].filter(id => id && !obsInfo.get(id)?.full); if (!need.length) return;
+  try { const d = await inat("/observations", {id: need.join(","), per_page: 200}); need.forEach(id => obsInfo.set(id, {login: "", full: true}));
+    (d.results || []).forEach(o => obsInfo.set(o.id, {full: true, login: String(o.user?.login || "").toLowerCase(), by: o.user?.login || "", byName: o.user?.name || "", sp: cap(o.taxon?.preferred_common_name || o.taxon?.name || "sighting"),
+      sci: o.taxon?.preferred_common_name ? o.taxon?.name || "" : "", ph: o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : null,
+      big: o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/medium.") : null, day: String(o.observed_on || "").slice(0, 10),
+      place: o.place_guess ? townState(where(o.place_guess)) : "", rg: o.quality_grade === "research"})); } catch(e) {} }
+// a shared sighting, drawn like a small journal entry: who posted it, the species in handwriting, when · where, the photo taped on a ruled page
+const obsCard = (id, link = true) => { const o = obsInfo.get(+id) || {}, tag = link ? "a" : "div";
+  const day = o.day ? new Date(o.day + "T12:00:00").toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"}) : "";
+  return `<${tag} class="dm-card"${link ? ` href="#/post/${+id}"` : ""}>${o.by ? `<span class="dmc-by">${esc(o.byName || o.by)}</span>` : ""}
+    <b class="dmc-sp">${esc(o.sp || "A sighting")}</b>${o.sci ? `<i class="dmc-sci">${esc(o.sci)}</i>` : ""}
+    ${day || o.place ? `<span class="dmc-meta">${esc([day, o.place].filter(Boolean).join(" · "))}</span>` : ""}
+    ${o.big ? `<span class="dmc-print"><i class="tape" aria-hidden="true"></i><img alt="" src="${esc(o.big)}">${o.rg ? `<span class="dmc-rg">Research grade</span>` : ""}</span>` : ""}</${tag}>`; };
+
+// Send a sighting to anyone on kwero (the paper-plane button on posts): pick one or more people, add a message if you like
+async function shareObs(obsId){
+  if (!session) { location.hash = "#/login"; return; }
+  const me = session.user.id; document.querySelector(".sh-modal")?.remove();
+  const box = document.createElement("div"); box.className = "cv-modal sh-modal";
+  box.innerHTML = `<div class="cv-card sh-card" role="dialog" aria-modal="true" aria-label="Send this sighting">
+      <button class="btn small cv-close" type="button" data-x aria-label="Close">×</button><h2>Send</h2>
+      <div class="sh-prev" id="sh-prev"></div>
+      <input class="sh-q" id="sh-q" type="search" placeholder="Search people on kwero" autocomplete="off" autocapitalize="off" aria-label="Search people">
+      <div class="sh-list" id="sh-list"><div class="empty">Loading…</div></div>
+      <form class="sh-send" id="sh-send"><input id="sh-msg" maxlength="2000" placeholder="Add a message…" autocomplete="off" aria-label="Message"><button class="btn primary" type="submit" disabled>Send</button></form></div>`;
+  document.body.appendChild(box); document.body.classList.add("pt-lock");
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const close = () => { box.remove(); document.body.classList.remove("pt-lock"); removeEventListener("hashchange", close); removeEventListener("keydown", onKey); };
+  addEventListener("hashchange", close); addEventListener("keydown", onKey);
+  box.addEventListener("click", e => { if (e.target === box || e.target.closest("[data-x]")) close(); });
+  needObs([obsId]).then(() => { const pv = box.querySelector("#sh-prev"); if (pv) pv.innerHTML = obsCard(obsId, false); });
+  const pick = new Map(), people = new Map(), list = box.querySelector("#sh-list"), btn = box.querySelector("#sh-send button");
+  const cols = "id, display_name, inat_login, avatar_url";
+  const row = p => { const nm = p.display_name || p.inat_login || "Someone";
+    return `<button type="button" class="sh-p${pick.has(p.id) ? " on" : ""}" data-id="${esc(p.id)}" aria-pressed="${pick.has(p.id)}">${avatarHTML(p.avatar_url, nm, "avatar")}<span><b>${esc(nm)}</b>${p.inat_login ? `<small>@${esc(p.inat_login)}</small>` : ""}</span><i class="sh-tick" aria-hidden="true"></i></button>`; };
+  const paint = arr => { arr = arr.filter(p => p && p.id !== me && !blocked.has(p.id)); list.innerHTML = arr.length ? arr.map(row).join("") : `<div class="empty">No one found on kwero.</div>`; };
+  const paintBtn = () => { btn.disabled = !pick.size; btn.textContent = pick.size > 1 ? `Send to ${pick.size}` : "Send"; };
+  // suggestions: people you've messaged lately, then people you follow who are on kwero, then the poster
+  let sugg = [];
+  try { const [M, F] = await Promise.all([sb.from("messages").select("sender, recipient").or(`sender.eq.${me},recipient.eq.${me}`).order("created_at", {ascending: false}).limit(300),
+      sb.from("friends").select("inat_login").eq("owner", me).limit(200)]);
+    const ids = []; (M.data || []).forEach(m => { const o = m.sender === me ? m.recipient : m.sender; if (!ids.includes(o)) ids.push(o); });
+    const logins = [...new Set((F.data || []).map(r => String(r.inat_login || "").toLowerCase()).filter(l => /^[a-z0-9_-]+$/.test(l)))].slice(0, 150);
+    await needObs([obsId]); const poster = obsInfo.get(+obsId)?.login;
+    if (poster && /^[a-z0-9_-]+$/.test(poster) && !logins.includes(poster)) logins.push(poster);
+    const [A, B] = await Promise.all([ids.length ? sb.from("profiles").select(cols).in("id", ids.slice(0, 60)) : {data: []},
+      logins.length ? sb.from("profiles").select(cols).or(logins.map(l => `inat_login.ilike.${l}`).join(",")).limit(200) : {data: []}]);
+    (A.data || []).concat(B.data || []).forEach(p => people.set(p.id, p));
+    const seen = new Set(); sugg = ids.map(id => people.get(id)).concat((B.data || []).sort((a, b) => (a.display_name || a.inat_login || "").localeCompare(b.display_name || b.inat_login || "")))
+      .filter(p => p && !seen.has(p.id) && seen.add(p.id));
+  } catch(e) {}
+  if (!document.body.contains(box)) return;
+  paint(sugg); if (!sugg.length) list.innerHTML = `<div class="empty">Search for someone on kwero by name or username.</div>`;
+  let qT = 0; box.querySelector("#sh-q").addEventListener("input", e => { clearTimeout(qT); const q = e.target.value.trim().replace(/^@/, "").replace(/[%,()*]/g, "");
+    if (!q) return paint(sugg);
+    qT = setTimeout(async () => { const { data } = await sb.from("profiles").select(cols).or(`display_name.ilike.%${q}%,inat_login.ilike.%${q}%`).limit(25);
+      if (!document.body.contains(box) || e.target.value.trim().replace(/^@/, "").replace(/[%,()*]/g, "") !== q) return;
+      (data || []).forEach(p => people.set(p.id, p)); paint(data || []); }, 250); });
+  list.addEventListener("click", e => { const b = e.target.closest(".sh-p"); if (!b) return; const id = b.dataset.id;
+    if (pick.has(id)) pick.delete(id); else pick.set(id, people.get(id)); b.classList.toggle("on", pick.has(id)); b.setAttribute("aria-pressed", pick.has(id)); paintBtn(); });
+  box.querySelector("#sh-send").onsubmit = async e => { e.preventDefault(); if (!pick.size) return; btn.disabled = true; btn.textContent = "Sending…";
+    const text = box.querySelector("#sh-msg").value.trim(); let ok = 0, last = null;
+    for (const [id, p] of pick) { let r = await sb.from("messages").insert({recipient: id, obs_id: +obsId, body: text}).select().single();
+      if (r.error && !text && /check/i.test(r.error.message)) r = await sb.from("messages").insert({recipient: id, obs_id: +obsId, body: "Shared a sighting"}).select().single();   // (before dm_extras.sql: a message needs words)
+      if (!r.error) { ok++; last = p; dmPing(id); } }
+    close();
+    toast(!ok ? "Couldn't send it." : ok === 1 ? `Sent to ${(last && (last.display_name || last.inat_login)) || "1 person"}` : `Sent to ${ok} people`); };
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (!b) return; e.preventDefault(); shareObs(+b.dataset.share); });
+
+// Realtime (Supabase broadcast, no data stored): "is typing…" and an instant nudge to fetch a new message
+const dmPair = (a, b) => "dm-" + [a, b].sort().join("-");
+function dmPing(other){ try { if (!session) return; const ch = sb.channel(dmPair(session.user.id, other)); ch.subscribe(s => { if (s === "SUBSCRIBED") { ch.send({type: "broadcast", event: "msg", payload: {}}); setTimeout(() => sb.removeChannel(ch), 1500); } }); } catch(e) {} }
+let dmExtras = null;   // dm_extras.sql run? (replies, hearts, sending a sighting with no words)
+
 async function viewInbox(){
   if (!requireAuth("dm")) return;
   view.innerHTML = `<section class="lhead"><h1>Messages</h1></section>
@@ -3787,15 +3859,20 @@ async function dmList(box, compact){
   const convo = new Map(); (data || []).forEach(m => { const other = m.sender === me ? m.recipient : m.sender; let c = convo.get(other);
     if (!c) convo.set(other, c = {other, last: m, unread: 0}); if (m.recipient === me && !m.read_at) c.unread++; });
   blocked.forEach(id => convo.delete(id));   // conversations with people you blocked are hidden
-  if (!convo.size) { box.innerHTML = `<div class="empty">No messages yet. Message someone from their profile, or from one of their posts in Peer Review.</div>`; return; }
+  if (!convo.size) { box.innerHTML = `<div class="empty">No messages yet. Message someone from their profile, or send a sighting with the paper plane on any post.</div>`; return; }
   const { data: P } = await sb.from("profiles").select("*").in("id", [...convo.keys()]); const pm = new Map((P || []).map(p => [p.id, p]));
   if (!document.body.contains(box)) return;
-  box.innerHTML = [...convo.values()].slice(0, compact ? 8 : 500).map(c => { const p = pm.get(c.other) || {}, nm = p.display_name || p.inat_login || "Someone", mine = c.last.sender === me, b = String(c.last.body || "");
+  box.innerHTML = [...convo.values()].slice(0, compact ? 8 : 500).map(c => { const p = pm.get(c.other) || {}, nm = p.display_name || p.inat_login || "Someone", mine = c.last.sender === me;
+    const b = String(c.last.body || "").trim() && !(c.last.obs_id && c.last.body === "Shared a sighting") ? String(c.last.body) : c.last.obs_id ? (mine ? "Sent a sighting" : "Sent you a sighting") : "";
     const href = "#/dm/" + encodeURIComponent(p.inat_login || c.other), snip = esc(b.length > 90 ? b.slice(0, 88) + "…" : b), dot = c.unread ? `<span class="dm-dot">${c.unread}</span>` : "";
-    return compact ? `<a class="note dm-note${c.unread ? " new" : ""}" href="${href}"><span class="note-av">${avatarHTML(p.avatar_url, nm, "mini-av")}</span><span class="note-t"><b>${esc(nm)}</b><span class="dm-snip">${mine ? "You: " : ""}${snip}</span><small>${ago(c.last.created_at)}</small></span>${dot}</a>`
+    const you = mine && !/^Sent a sighting$/.test(b) ? "You: " : "";
+    return compact ? `<a class="note dm-note${c.unread ? " new" : ""}" href="${href}"><span class="note-av">${avatarHTML(p.avatar_url, nm, "mini-av")}</span><span class="note-t"><b>${esc(nm)}</b><span class="dm-snip">${you}${snip}</span><small>${ago(c.last.created_at)}</small></span>${dot}</a>`
       : `<a class="item dm-row${c.unread ? " new" : ""}" href="${href}">${avatarHTML(p.avatar_url, nm, "avatar")}
-      <div class="dm-t"><div class="dm-h"><b>${esc(nm)}</b><small>${ago(c.last.created_at)}</small></div><p>${mine ? "You: " : ""}${snip}</p></div>${dot}</a>`; }).join("");
+      <div class="dm-t"><div class="dm-h"><b>${esc(nm)}</b><small>${ago(c.last.created_at)}</small></div><p>${you}${snip}</p></div>${dot}</a>`; }).join("");
 }
+
+// A conversation: messages grouped by day and by sender, shared sightings as little journal entries, "Seen", "typing…",
+// tap a message for Reply / Like / Copy / Unsend (double-tap likes it). Replies and likes need dm_extras.sql.
 async function viewThread(who, params){
   if (!requireAuth("dm/" + encodeURIComponent(who))) return;
   const head = `<section class="lhead">${backLink("#/dm", "Messages")}</section>`;
@@ -3805,42 +3882,92 @@ async function viewThread(who, params){
   if (!p) { view.innerHTML = head + `<div class="card dm-thread"><p style="margin:0">@${esc(who)} isn't on kwero yet, so you can't message them here. You can still follow them and comment on their sightings.</p></div>`; return; }
   const me = session.user.id; if (p.id === me) { location.hash = "#/dm"; return; }
   if (!blocked.size) await loadProfile();   // (fresh list of who you blocked)
-  const nm = p.display_name || p.inat_login || "Someone"; let about = +params.get("obs") || null;
+  const nm = p.display_name || p.inat_login || "Someone", first1 = nm.split(" ")[0]; let about = +params.get("obs") || null, replyTo = null;
   view.innerHTML = head + `<section class="card dm-thread">
       <a class="dm-who" href="${p.inat_login ? "#/tree/" + encodeURIComponent(p.inat_login) : "#/dm"}">${avatarHTML(p.avatar_url, nm, "avatar")}<span><b>${esc(nm)}</b>${p.inat_login ? `<small>@${esc(p.inat_login)}</small>` : ""}</span></a>
       <button class="btn small dm-mod" type="button" id="dm-mod">Report or Block</button>
       <ol class="dm-msgs" id="dm-msgs"><li class="empty">Loading…</li></ol>
+      <div class="dm-typing" id="dm-typing" aria-live="polite"></div>
       <div class="dm-about" id="dm-about" hidden></div>
+      <div class="dm-reply" id="dm-reply" hidden></div>
       <form class="dm-form" id="dm-form"><textarea id="dm-in" rows="1" maxlength="2000" placeholder="Message ${esc(nm)}…" aria-label="Message"></textarea><button class="btn primary" type="submit">Send</button></form></section>`;
-  const list = $("#dm-msgs"), form = $("#dm-form"), inp = $("#dm-in"), seen = new Set();
+  const list = $("#dm-msgs"), form = $("#dm-form"), inp = $("#dm-in"), msgs = new Map();
   $("#dm-mod").onclick = () => moderate({id: p.id, name: nm, kind: "message", ref: p.inat_login || p.id, after: () => viewThread(who, params)});
   if (blocked.has(p.id)) form.outerHTML = `<p class="muted dm-blocked">You blocked ${esc(nm)}. To message them again, unblock them under Report or Block.</p>`;
   const pair = `and(sender.eq.${me},recipient.eq.${p.id}),and(sender.eq.${p.id},recipient.eq.${me})`;
-  const bubble = m => { const o = m.obs_id ? obsInfo.get(+m.obs_id) : null;
-    return `<li class="dm-m${m.sender === me ? " me" : ""}">${m.obs_id ? `<a class="dm-obs" href="#/post/${+m.obs_id}">${o && o.ph ? `<img alt="" src="${esc(o.ph)}">` : ""}<span>${esc((o && o.sp) || "A sighting")}${o && o.by ? `<small>@${esc(o.by)}</small>` : ""}</span></a>` : ""}<p>${esc(m.body)}</p><small>${ago(m.created_at)}</small></li>`; };
-  const add = async rows => { rows = rows.filter(m => !seen.has(m.id)); if (!rows.length) return; rows.forEach(m => seen.add(m.id));
-    await needObs(rows.map(m => m.obs_id).filter(Boolean)); if (!document.body.contains(list)) return;
-    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-    list.querySelector(".empty")?.remove(); list.insertAdjacentHTML("beforeend", rows.map(bubble).join(""));
-    if (atEnd || rows.some(m => m.sender === me)) list.scrollTop = list.scrollHeight; };
+  const linkify = s => esc(s).replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)'"]/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+  const words = m => { const b = String(m.body || ""); return m.obs_id && b === "Shared a sighting" ? "" : b.trim() ? b : ""; };
+  const dayOf = t => { const d = new Date(t); d.setHours(12, 0, 0, 0); return d; };
+  const dayName = t => { const d = dayOf(t), n = dayOf(Date.now()), k = Math.round((n - d) / 864e5);
+    return k === 0 ? "Today" : k === 1 ? "Yesterday" : k < 7 ? d.toLocaleDateString(undefined, {weekday: "long"}) : d.toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric", year: d.getFullYear() === n.getFullYear() ? undefined : "numeric"}); };
+  const clock = t => new Date(t).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"});
+  const hearts = m => (m.heart_sender ? 1 : 0) + (m.heart_recipient ? 1 : 0), myHeart = m => m.sender === me ? !!m.heart_sender : !!m.heart_recipient;
+  const render = () => { if (!document.body.contains(list)) return; const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80, open = list.querySelector(".dm-m.act")?.dataset.id;
+    const arr = [...msgs.values()].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    if (!arr.length) { list.innerHTML = `<li class="empty">No messages yet. Say hi!</li>`; return; }
+    const lastMine = [...arr].reverse().find(m => m.sender === me); let out = "", prevDay = "";
+    arr.forEach((m, i) => { const dn = dayName(m.created_at); if (dn !== prevDay) { out += `<li class="dm-day">${esc(dn)}</li>`; prevDay = dn; }
+      const prev = arr[i - 1], next = arr[i + 1], gap = (a, b) => Math.abs(Date.parse(a.created_at) - Date.parse(b.created_at)) > 6e5;
+      const startRun = !prev || prev.sender !== m.sender || gap(prev, m) || dayName(prev.created_at) !== dn, endRun = !next || next.sender !== m.sender || gap(m, next) || dayName(next.created_at) !== dn;
+      const w = words(m), rt = m.reply_to ? msgs.get(m.reply_to) : null, h = hearts(m);
+      const quote = m.reply_to ? `<span class="dm-q">${rt ? `<b>${rt.sender === me ? "You" : esc(first1)}</b> ${esc((words(rt) || (rt.obs_id ? "a sighting" : "")).slice(0, 90))}` : "Original message unsent"}</span>` : "";
+      out += `<li class="dm-m${m.sender === me ? " me" : ""}${startRun ? " start" : ""}${endRun ? " end" : ""}${m.id === open ? " act" : ""}" data-id="${esc(m.id)}">${quote}
+        ${m.obs_id ? obsCard(m.obs_id) : ""}${w ? `<p title="${esc(clock(m.created_at))}">${linkify(w)}</p>` : ""}${h ? `<span class="dm-heart${myHeart(m) ? " mine" : ""}" aria-label="${h} like${h > 1 ? "s" : ""}">♥${h > 1 ? " 2" : ""}</span>` : ""}
+        <span class="dm-acts"><button type="button" data-a="reply"${dmExtras ? "" : " hidden"}>Reply</button><button type="button" data-a="heart"${dmExtras ? "" : " hidden"}>${myHeart(m) ? "Unlike" : "Like"}</button>${w ? `<button type="button" data-a="copy">Copy</button>` : ""}${m.sender === me ? `<button type="button" data-a="unsend">Unsend</button>` : `<button type="button" data-a="report">Report</button>`}</span>
+        ${endRun ? `<small>${esc(clock(m.created_at))}${m === lastMine ? (m.read_at ? ` · Seen` : ` · Sent`) : ""}</small>` : m === lastMine ? `<small>${m.read_at ? "Seen" : "Sent"}</small>` : ""}</li>`; });
+    list.innerHTML = out; if (atEnd) list.scrollTop = list.scrollHeight; };
   const markRead = async () => { const { error } = await sb.from("messages").update({read_at: new Date().toISOString()}).eq("recipient", me).eq("sender", p.id).is("read_at", null); if (!error) loadDMCount(); };
   let first = true;
-  const load = async () => { const { data, error } = await sb.from("messages").select("*").or(pair).order("created_at", {ascending: false}).limit(first ? 300 : 40);
+  // each check re-reads the newest messages: picks up new ones, "Seen", likes, and ones the other person unsent
+  const load = async () => { const { data, error } = await sb.from("messages").select("*").or(pair).order("created_at", {ascending: false}).limit(first ? 300 : 60);
     if (error) { if (first) list.innerHTML = `<li class="empty">${dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : esc(error.message)}</li>`; first = false; return; }
-    const rows = (data || []).slice().reverse();
-    if (first && !rows.length) list.innerHTML = `<li class="empty">No messages yet. Say hi!</li>`;
-    first = false; await add(rows); if (rows.some(m => m.recipient === me && !m.read_at)) markRead(); };
+    const rows = data || [], wasFirst = first; first = false;
+    if (dmExtras === null) { if (rows.length) dmExtras = "reply_to" in rows[0]; else { const t = await sb.from("messages").select("reply_to").limit(1); dmExtras = !t.error; } }
+    const oldest = rows.length ? Date.parse(rows[rows.length - 1].created_at) : Infinity, ids = new Set(rows.map(r => r.id));
+    let changed = wasFirst; [...msgs.keys()].forEach(id => { const m = msgs.get(id); if (Date.parse(m.created_at) >= oldest && !ids.has(id)) { msgs.delete(id); changed = true; } });   // (unsent by the other person)
+    rows.forEach(r => { const o = msgs.get(r.id); if (!o || o.read_at !== r.read_at || o.heart_sender !== r.heart_sender || o.heart_recipient !== r.heart_recipient) changed = true; msgs.set(r.id, r); });
+    await needObs(rows.map(m => m.obs_id).filter(Boolean)); if (changed || wasFirst) render();
+    if (wasFirst) list.scrollTop = list.scrollHeight;
+    if (rows.some(m => m.recipient === me && !m.read_at)) markRead(); };
   const paintAbout = async () => { const el = $("#dm-about"); if (!el) return; if (!about) { el.hidden = true; el.innerHTML = ""; return; }
-    await needObs([about]); const o = obsInfo.get(about) || {};
-    el.hidden = false; el.innerHTML = `<span>About</span><a class="dm-obs" href="#/post/${about}">${o.ph ? `<img alt="" src="${esc(o.ph)}">` : ""}<span>${esc(o.sp || "this sighting")}${o.by ? `<small>@${esc(o.by)}</small>` : ""}</span></a><button type="button" aria-label="Don't attach this sighting" title="Don't attach this sighting">×</button>`;
+    await needObs([about]); el.hidden = false; el.innerHTML = `<span>Sending</span>${obsCard(about, false)}<button type="button" aria-label="Don't attach this sighting" title="Don't attach this sighting">×</button>`;
     el.querySelector("button").onclick = () => { about = null; paintAbout(); }; };
-  form.onsubmit = async e => { e.preventDefault(); const text = inp.value.trim(); if (!text) return; const btn = form.querySelector("button"); btn.disabled = true;
-    const row = {recipient: p.id, body: text}; if (about) row.obs_id = about;
-    const { data, error } = await sb.from("messages").insert(row).select().single(); btn.disabled = false;
+  const paintReply = () => { const el = $("#dm-reply"); if (!el) return; const r = replyTo && msgs.get(replyTo); if (!r) { replyTo = null; el.hidden = true; el.innerHTML = ""; return; }
+    el.hidden = false; el.innerHTML = `<span>Replying to <b>${r.sender === me ? "yourself" : esc(first1)}</b>: ${esc((words(r) || "a sighting").slice(0, 80))}</span><button type="button" aria-label="Cancel reply">×</button>`;
+    el.querySelector("button").onclick = () => { replyTo = null; paintReply(); }; };
+  // realtime: typing… and instant delivery (nothing stored; the 6-second check still runs as a fallback)
+  let ch = null, typT = 0, lastTyp = 0;
+  try { ch = sb.channel(dmPair(me, p.id), {config: {broadcast: {self: false}}});
+    ch.on("broadcast", {event: "typing"}, () => { const t = $("#dm-typing"); if (!t) return; t.textContent = `${first1} is typing…`; clearTimeout(typT); typT = setTimeout(() => { t.textContent = ""; }, 4000); })
+      .on("broadcast", {event: "msg"}, () => { const t = $("#dm-typing"); if (t) t.textContent = ""; load(); }).subscribe(); } catch(e) { ch = null; }
+  const leave = () => { if (ch) try { sb.removeChannel(ch); } catch(e) {} removeEventListener("hashchange", leave); };
+  addEventListener("hashchange", leave);
+  const send = async row => { let r = await sb.from("messages").insert(row).select().single();
+    if (r.error && /reply_to/i.test(r.error.message)) { delete row.reply_to; r = await sb.from("messages").insert(row).select().single(); }
+    if (r.error && !row.body && row.obs_id && /check/i.test(r.error.message)) { row.body = "Shared a sighting"; r = await sb.from("messages").insert(row).select().single(); }
+    return r; };
+  form.onsubmit = async e => { e.preventDefault(); const text = inp.value.trim(); if (!text && !about) return; const btn = form.querySelector("button"); btn.disabled = true;
+    const row = {recipient: p.id, body: text}; if (about) row.obs_id = about; if (replyTo && dmExtras) row.reply_to = replyTo;
+    const { data, error } = await send(row); btn.disabled = false;
     if (error) return toast(dmMissing(error) ? "Messages aren't switched on yet (run messages.sql in Supabase)." : /row-level security/i.test(error.message) ? "This message couldn't be sent." : error.message);
-    inp.value = ""; inp.style.height = ""; about = null; paintAbout(); await add([data]); inp.focus(); };
+    inp.value = ""; inp.style.height = ""; about = null; replyTo = null; paintAbout(); paintReply(); msgs.set(data.id, data); render(); list.scrollTop = list.scrollHeight;
+    if (ch) try { ch.send({type: "broadcast", event: "msg", payload: {}}); } catch(e) {} inp.focus(); };
   inp.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
-  inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(160, inp.scrollHeight) + "px"; });
+  inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(160, inp.scrollHeight) + "px";
+    if (ch && Date.now() - lastTyp > 2000 && inp.value.trim()) { lastTyp = Date.now(); try { ch.send({type: "broadcast", event: "typing", payload: {}}); } catch(e) {} } });
+  // tap a message for its actions; double-tap to like it
+  const heart = async id => { const m = msgs.get(id); if (!m || !dmExtras) return; const col = m.sender === me ? "heart_sender" : "heart_recipient", val = !m[col];
+    m[col] = val; render(); const { error } = await sb.from("messages").update({[col]: val}).eq("id", id); if (error) { m[col] = !val; render(); toast("Couldn't like it."); } else if (ch) try { ch.send({type: "broadcast", event: "msg", payload: {}}); } catch(e) {} };
+  list.addEventListener("click", async e => { if (e.target.closest("a")) return; const li = e.target.closest(".dm-m"); if (!li) return; const id = li.dataset.id, m = msgs.get(id), a = e.target.closest("[data-a]")?.dataset.a;
+    if (!a) { const on = li.classList.contains("act"); list.querySelectorAll(".dm-m.act").forEach(x => x.classList.remove("act")); if (!on) li.classList.add("act"); return; }
+    li.classList.remove("act");
+    if (a === "reply") { replyTo = id; paintReply(); inp.focus(); }
+    else if (a === "heart") heart(id);
+    else if (a === "copy") { try { await navigator.clipboard.writeText(words(m)); toast("Copied"); } catch(x) {} }
+    else if (a === "report") moderate({id: p.id, name: nm, kind: "message", ref: id, after: () => viewThread(who, params)});
+    else if (a === "unsend") { const { error } = await sb.from("messages").delete().eq("id", id).eq("sender", me); if (error) return toast("Couldn't unsend it.");
+      msgs.delete(id); render(); toast("Unsent"); if (ch) try { ch.send({type: "broadcast", event: "msg", payload: {}}); } catch(x) {} } });
+  list.addEventListener("dblclick", e => { const li = e.target.closest(".dm-m"); if (!li || e.target.closest("a, button")) return; e.preventDefault(); window.getSelection()?.removeAllRanges(); li.classList.remove("act"); heart(li.dataset.id); });
   await load(); paintAbout(); if (about) inp.focus();
   const tick = setInterval(() => { if (!document.body.contains(list)) return clearInterval(tick); if (!document.hidden) load(); }, 6000);
 }
