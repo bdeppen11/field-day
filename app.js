@@ -399,6 +399,12 @@ async function journalGallery(panel, login){
   n.textContent = items.length ? `${items.length.toLocaleString()} photo${items.length === 1 ? "" : "s"}` : "";
   if (!items.length) grid.outerHTML = `<p class="muted">No photos yet.</p>`;
 }
+// where a sighting sits in someone's journal (0 = the newest page), counted the way the journal orders its pages
+async function entryIndex(login, id){ try {
+  const ob = (await inat("/observations/" + id, {})).results?.[0], day = ob && String(ob.observed_on || "").slice(0, 10); if (!day) return null;
+  const base = {user_id: login, photos: "true", verifiable: "true"}, nx = new Date(day + "T12:00:00Z"); nx.setUTCDate(nx.getUTCDate() + 1);
+  const [after, same] = await Promise.all([inat("/observations", {...base, d1: nx.toISOString().slice(0, 10), per_page: 0}), inat("/observations", {...base, observed_on: day, order_by: "observed_on", order: "desc", per_page: 200})]);
+  const i = (same.results || []).findIndex(r => r.id === id); return i < 0 ? null : (after.total_results || 0) + i; } catch(e) { return null; } }
 function mountBook(box, o){
   // the closed cover is exactly the size of a journal page: the page size is measured when the journal opens and remembered
   const JBK = "fd.jbpage.v2", sizeCover = () => { const cv = box.querySelector(".jb-cover:not(.edit)"); if (!cv) return;
@@ -486,7 +492,12 @@ function mountBook(box, o){
     const r = sh.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, d = x < .2 ? -1 : x > .8 ? 1 : 0; if (!d) return;
     e.preventDefault(); e.stopPropagation(); window.getSelection()?.removeAllRanges(); J.turn(d); }, true);
   shut();
-  return {set: patch => { Object.assign(o, patch); if (!box.classList.contains("open") || o.locked) shut(); }, open};
+  // open the journal at one sighting's page (from a map pin's Journal Entry); false if it isn't in this journal or it's locked
+  const openAt = async id => { if (o.locked) return false; const ix = await entryIndex(o.login, id); if (ix == null || o.locked || !document.body.contains(box)) return false;
+    open(); for (let i = 0; i < 150 && !(box.classList.contains("open") && J && J.pages()); i++) await sleep(100);
+    if (!J || !J.pages()) return false; const pg = Math.max(1, J.pages() - ix); if (pg !== J.pages()) J.go(pg);
+    if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return true; };
+  return {set: patch => { Object.assign(o, patch); if (!box.classList.contains("open") || o.locked) shut(); }, open, openAt};
 }
 async function viewMe(params){
   if (!requireAuth("me")) return;
@@ -537,6 +548,7 @@ async function viewMe(params){
       acts: () => `<button class="btn small pc-btn pc-ico" type="button" data-act="edit" aria-label="Edit profile" title="Edit profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>${isAdmin ? `<a class="btn small pc-btn pc-ico" href="#/admin" aria-label="Admin" title="Admin"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg></a>` : ""}`,
       names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]])});
     $("#me-journal").addEventListener("click", e => { if (e.target.closest('[data-act="edit"]')) editMode(true); });
+    { const ent = +params.get("entry"); if (ent) myBook.openAt(ent).then(ok => { if (!ok && location.hash.includes("entry=" + ent)) location.replace("#/post/" + ent); }); }
     trackCounts(profile.inat_login, session.user.id).then(c => { counts = `<a href="#/me/following"><span class="pc-c"><b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}</span><span class="pc-c"><b>${(c.tracking || 0).toLocaleString()}</b> following</span></a>`; drawView(); }, () => {});
     sb.rpc("is_admin").then(({ data }) => { if (data) { isAdmin = true; drawView(); } }, () => {});
   }
@@ -634,7 +646,7 @@ async function viewMe(params){
 // Someone else's profile (#/tree/LOGIN): the whole page is their journal; the cover is their profile, with Follow / Message /
 // Share / Report or Block on its right, and their tree stitched below. "See the tree" opens their full tree (if their
 // profile is public or you follow them); a private journal stays shut for people who don't follow them.
-async function viewProfile(login){
+async function viewProfile(login, params){
   view.innerHTML = `${backLink("#/review", "Back", true)}<section class="jbook pbook" id="t-journal"><div class="empty">Loading…</div></section>`;
   const box = $("#t-journal");
   let u = null; try { u = await findInatUser(login); } catch(e) {}
@@ -660,6 +672,7 @@ async function viewProfile(login){
   box.innerHTML = "";
   const book = mountBook(box, {...st, locked: lockText(), counts});
   loadCounts();
+  { const ent = +(params && params.get("entry")); if (ent) book.openAt(ent).then(ok => { if (!ok && location.hash.includes("entry=" + ent)) location.replace("#/post/" + ent); }); }
   box.addEventListener("click", async e => { const a = e.target.closest("[data-act]")?.dataset.act; if (!a) return;
     if (a === "share") copy(location.origin + "/t/" + encodeURIComponent(L), "Profile link copied", `@${L} on kwero`);
     else if (a === "mod" && p) moderate({id: p.id, name: p.display_name || L, kind: "profile", ref: L, after: () => viewProfile(login)});
@@ -1323,7 +1336,7 @@ function mountSightingsMap(el, opt){
     const canDm = login && l !== me && (people?.kwero.has(l) || extra?.kwero), leafId = o.taxon?.min_species_taxon_id || ((o.taxon?.rank_level || 99) <= 10 ? o.taxon?.id : 0);
     const leaf = leafId && login ? `<a class="btn small lm-leaf" href="${l === me ? "#/tree" : "#/tree/" + encodeURIComponent(login)}?leaf=${leafId}" data-leaf="${leafId}" data-login="${esc(l)}" title="See this leaf on the tree" aria-label="See this leaf on the tree">${leafIcon}</a>` : "";
     return `<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(nameOf(l))} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
-        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leaf}${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`; };
+        <div class="row-wrap"><a class="btn small primary" href="${login ? (l === me ? "#/me" : "#/tree/" + encodeURIComponent(login)) + "?entry=" + o.id : "#/post/" + o.id}">Journal Entry</a>${leaf}${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`; };
   // Big lists (more sightings than pins can hold): iNaturalist draws every one of them as dots on map tiles, filtered the same way,
   // and tapping a dot opens the same popup (the dot is found in iNaturalist's matching UTFGrid tile).
   const inatQ = () => { const p = {user_id: logins.join(","), verifiable: "true"}; if (st.rg) p.quality_grade = "research";
@@ -4145,7 +4158,7 @@ async function route(){
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
     else if (parts[0]==="tree") {
       const who = parts[1] ? decodeURIComponent(parts[1]) : "", mineT = who && profile?.inat_login && who.toLowerCase() === profile.inat_login.toLowerCase();
-      if (who && !mineT && !params.get("leaf") && params.get("open") !== "1" && params.get("rg") !== "1") await viewProfile(who);   // someone's profile = their journal
+      if (who && !mineT && !params.get("leaf") && params.get("open") !== "1" && params.get("rg") !== "1") await viewProfile(who, params);   // someone's profile = their journal
       else await viewTree(who || profile?.inat_login, params); }
     else if (parts[0]==="l" && parts[1] && parts[2]==="edit") await viewEdit(parts[1].toLowerCase());
     else if (parts[0]==="l" && parts[1]) await viewLeague(parts[1].toLowerCase());
