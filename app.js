@@ -373,6 +373,32 @@ async function journalIndex(panel, login){
     n.textContent = v ? `${k.toLocaleString()} of ${rows.length.toLocaleString()} sightings` : `${rows.length.toLocaleString()} sightings with photos${rows.length >= 2000 ? " (the newest 2,000)" : ""}. Tap one to open it.`; };
   qi.oninput = count; count(); qi.focus({preventScroll: true});
 }
+// The journal's Gallery: every photo from someone's sightings (newest first, up to 4 a sighting, newest 2,000 sightings),
+// three across like Instagram. Tapping a photo shows it big (mountBook's lightbox); the list is kept for this visit.
+const galCache = new Map();
+async function journalGallery(panel, login){
+  if (panel.dataset.ready) return; panel.dataset.ready = 1;
+  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Gallery</h3><p class="gl-sub">Every photo in this journal, newest first. Tap one to see it bigger.</p></div><p class="hint ji-n">Loading the gallery…</p><div class="gal-grid"></div>`;
+  const grid = panel.querySelector(".gal-grid"), n = panel.querySelector(".ji-n"), items = panel._items = [];
+  const add = list => { let h = ""; list.forEach(it => { h += `<button class="gal-t" type="button" data-k="${it.k}" aria-label="${esc(it.n)}"><img loading="lazy" alt="" src="${esc(it.s)}"></button>`; }); grid.insertAdjacentHTML("beforeend", h); };
+  const key = login.toLowerCase(), hit = galCache.get(key);
+  if (hit && Date.now() - hit.t < 6 * 36e5) { hit.items.forEach(it => items.push(it)); add(items); }
+  else { let obs = 0, total = 0;
+    try { for (let page = 1; page === 1 || ((page - 1) * 200 < total && page <= 10); page++) {
+        // (the same sightings, in the same order, as the journal's pages: sighting i here is journal page total − i)
+        const j = await inat("/observations", {user_id: login, photos: "true", verifiable: "true", order_by: "observed_on", order: "desc", per_page: 200, page});
+        total = j.total_results || 0; const fresh = [];
+        (j.results || []).forEach(x => { const ix = obs++, nm = cap(x.taxon?.preferred_common_name || x.taxon?.name || "Unknown");
+          (x.photos || []).slice(0, 4).forEach(p => { if (!p.url) return; const u = String(p.url);
+            const it = {k: items.length, id: x.id, ix, n: nm, d: x.observed_on || "", s: u.replace("/square.", "/small."), b: u.replace("/square.", "/large.")}; items.push(it); fresh.push(it); }); });
+        if (!document.body.contains(panel)) return;
+        add(fresh); n.textContent = `Loading the gallery… ${obs.toLocaleString()} of ${total.toLocaleString()} sightings`;
+        if (page * 200 < total && page < 10) await sleep(1000); }
+      galCache.set(key, {t: Date.now(), items: items.slice()}); } catch(e) {} }
+  if (!document.body.contains(panel)) return;
+  n.textContent = items.length ? `${items.length.toLocaleString()} photo${items.length === 1 ? "" : "s"}` : "";
+  if (!items.length) grid.outerHTML = `<p class="muted">No photos yet.</p>`;
+}
 function mountBook(box, o){
   // the closed cover is exactly the size of a journal page: the page size is measured when the journal opens and remembered
   const JBK = "fd.jbpage.v2", sizeCover = () => { const cv = box.querySelector(".jb-cover:not(.edit)"); if (!cv) return;
@@ -385,10 +411,33 @@ function mountBook(box, o){
     stage = null; stageReady = false; wantOpen = false; clearTimeout(prepT); prepT = setTimeout(prepare, 250); };   // start building the newest page right away
   window.addEventListener("resize", () => { if (document.body.contains(box)) sizeCover(); });
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
-  const glossary = on => { const p = box.querySelector(".jb-index"), j = box.querySelector(".journal"), b = box.querySelector(".jb-idx"); if (!p) return;
-    p.hidden = !on; if (j) j.hidden = on; b.setAttribute("aria-expanded", on); b.textContent = on ? "‹ Back to the Pages" : "Glossary";
-    const bar = b.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!on) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); }
-    if (on) { journalIndex(p, o.login); p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } };   // (after the glossary has drawn itself)
+  // the Gallery is the journal's photo album, shown the same way (mode: null = the pages, "gloss" or "gal")
+  const side = mode => { const gp = box.querySelector(".jb-index:not(.jb-gal-p)"), ga = box.querySelector(".jb-gal-p"), j = box.querySelector(".journal"), bi = box.querySelector(".jb-idx"), bg = box.querySelector(".jb-gal"); if (!gp || !bi) return;
+    gp.hidden = mode !== "gloss"; if (ga) ga.hidden = mode !== "gal"; if (j) j.hidden = !!mode;
+    bi.setAttribute("aria-expanded", mode === "gloss"); bi.textContent = mode === "gloss" ? "‹ Back to the Pages" : "Glossary"; bi.hidden = mode === "gal";
+    if (bg) { bg.setAttribute("aria-expanded", mode === "gal"); bg.textContent = mode === "gal" ? "‹ Back to the Pages" : "Gallery"; bg.hidden = mode === "gloss"; }
+    const bar = bi.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!mode) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); return; }
+    const p = mode === "gal" ? ga : gp; if (mode === "gal") journalGallery(ga, o.login); else journalIndex(gp, o.login);
+    p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); };   // (after the panel has drawn itself)
+  const glossary = on => side(on ? "gloss" : null);
+  // a gallery photo, big: ‹ › (or the arrow keys) step through the photos, × / Esc / the dark background close it,
+  // and "Journal page ›" closes it and turns the journal to that sighting's page
+  let lb = null;
+  const lbClose = () => { if (lb) { lb.remove(); lb = null; document.removeEventListener("keydown", lbKey); } };
+  const lbKey = e => { if (e.key === "Escape") lbClose(); else if (e.key === "ArrowLeft") lbShow(lb._k - 1); else if (e.key === "ArrowRight") lbShow(lb._k + 1); };
+  const lbShow = k => { const items = box.querySelector(".jb-gal-p")?._items || []; if (!items.length) return; k = (k + items.length) % items.length; const it = items[k];
+    if (!lb) { lb = document.createElement("div"); lb.className = "gal-lb"; lb.setAttribute("role", "dialog"); lb.setAttribute("aria-label", "Photo");
+      lb.innerHTML = `<button class="gal-x" type="button" aria-label="Close">×</button><button class="gal-nav gal-prev" type="button" aria-label="Previous photo">‹</button><figure class="gal-fig"><img alt=""><figcaption><span class="gal-cap"></span><a class="gal-go" href="#">Journal page ›</a></figcaption></figure><button class="gal-nav gal-next" type="button" aria-label="Next photo">›</button>`;
+      lb.addEventListener("click", e => { const t = e.target;
+        if (t.closest(".gal-prev")) return lbShow(lb._k - 1); if (t.closest(".gal-next")) return lbShow(lb._k + 1);
+        const go = t.closest(".gal-go"); if (go) { const cur = items[lb._k] || (box.querySelector(".jb-gal-p")?._items || [])[lb._k];
+          if (cur && J && J.pages()) { e.preventDefault(); lbClose(); side(null); J.go(Math.max(1, J.pages() - cur.ix)); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); } else lbClose(); return; }
+        if (t.closest(".gal-x") || !t.closest(".gal-fig")) lbClose(); });
+      document.body.appendChild(lb); document.addEventListener("keydown", lbKey); }
+    lb._k = k; const img = lb.querySelector("img"); img.src = it.b; img.alt = it.n;
+    lb.querySelector(".gal-cap").innerHTML = `<b>${esc(it.n)}</b>${it.d ? ` · ${esc(new Date(it.d + "T12:00:00").toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}))}` : ""}`;
+    lb.querySelector(".gal-go").href = "#/post/" + it.id; };
+  window.addEventListener("hashchange", lbClose);
   let J = null;   // the open journal (turn to a page with J.go)
   // The newest page is built ahead of time, out of sight behind the cover, as soon as the cover shows. Tapping the cover then
   // opens the journal at once (or the moment the page is ready, if it's still loading). No blank page, no screen jump.
@@ -398,7 +447,7 @@ function mountBook(box, o){
     setTimeout(() => { const sh = box.querySelector(".journal .sheet"); if (!sh) return; const r = sh.getBoundingClientRect(); if (r.width && r.height) { const m = store.get(JBK) || {}; m[Math.round(r.width)] = Math.round(r.height); store.set(JBK, m); } }, 900); };
   const prepare = () => { clearTimeout(prepT); if (o.locked || stage || box.classList.contains("open") || !document.body.contains(box) || !box.querySelector(".jb-cover:not(.edit)")) return;
     const st = stage = document.createElement("div"); st.className = "jb-stage";
-    st.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><section class="feed-col journal"></section>`;
+    st.innerHTML = `<div class="jb-bar"><button class="btn small jb-close" type="button">‹ Close Journal</button><button class="btn small jb-gal" type="button" aria-expanded="false">Gallery</button><button class="btn small jb-idx" type="button" aria-expanded="false">Glossary</button></div><div class="jb-index jb-gloss" hidden></div><div class="jb-index jb-gloss jb-gal-p" hidden></div><section class="feed-col journal"></section>`;
     box.appendChild(st);
     let waiting = false;
     const isReady = () => { if (stage !== st) return; stageReady = true; if (wantOpen) swap(); };
@@ -416,8 +465,10 @@ function mountBook(box, o){
     // a glossary row turns the journal to that sighting's page (instead of opening it on its own page)
     const row = t.closest(".jb-index .ji-row"); if (row && row.dataset.i != null && J && J.pages()) { e.preventDefault();
       glossary(false); J.go(Math.max(1, J.pages() - +row.dataset.i)); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
-    if (t.closest(".jb-idx")) { glossary(box.querySelector(".jb-index").hidden); return; }
-    if (t.closest(".jb-close")) { shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
+    if (t.closest(".jb-idx")) { side(box.querySelector(".jb-index:not(.jb-gal-p)").hidden ? "gloss" : null); return; }
+    if (t.closest(".jb-gal")) { side(box.querySelector(".jb-gal-p").hidden ? "gal" : null); return; }
+    const tile = t.closest(".gal-t"); if (tile) { lbShow(+tile.dataset.k); return; }
+    if (t.closest(".jb-close")) { lbClose(); shut(); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); return; }
     if (t.closest(".pc-acts, .pc-see, .pc-counts a, a, button, input")) return;   // (the buttons and links on the cover do their own thing)
     if (t.closest(".jb-cover")) open(); });
   box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".jb-cover")) { e.preventDefault(); open(); } });
