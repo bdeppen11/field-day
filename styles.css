@@ -1043,7 +1043,6 @@ body.map-open{overflow:hidden}
 .pm-panel .tab[aria-pressed="true"]{background:#b4472f;border-color:#b4472f;color:#fff}
 .pm-panel .hint{color:#5a5145}
 .pm-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.pm-ft{border:0;background:none;color:#b4472f;font:700 13px/1 var(--body);cursor:pointer;padding:4px 2px}
 .pm-panel select{background:#fffdf7;color:#2a2620;border-color:#d9cdb0}
 .pm-panel .check{color:#2a2620}
 .pm-panel .pm-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}

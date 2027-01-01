@@ -1291,8 +1291,8 @@ function mountSightingsMap(el, opt){
   // the controls float on the map (so the map can fill the page, and they come along in full screen)
   const panel = `<div class="pm-panel${store.get("fd.mapMin.v1") ? " min" : ""}"><button class="pm-min" type="button" data-f="min" aria-label="Hide the filters" title="Hide">−</button><button class="pm-open" type="button" data-f="open" aria-label="Show the filters"><span aria-hidden="true">☰</span><span data-f="sum">Filters</span></button>
       <label class="pm-row pm-wl"><span>Showing</span><select class="pm-who" data-f="who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></label>
-      <div class="pm-row"><span class="hint" data-f="n" aria-live="polite">Loading…</span><button class="pm-ft" type="button" data-f="ft" aria-expanded="false">Filters ▾</button></div>
-      <div class="pm-filters" data-f="fbody" hidden><select data-f="days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
+      <div class="pm-row"><span class="hint" data-f="n" aria-live="polite">Loading…</span></div>
+      <div class="pm-filters" data-f="fbody"><select data-f="days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
         <label class="check"><input type="checkbox" data-f="rg"${st.rg ? " checked" : ""}> Research grade only</label></div>
       <div class="pm-chips" data-f="chips" aria-label="Groups"></div></div>`;
   if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return null; }
@@ -1304,7 +1304,6 @@ function mountSightingsMap(el, opt){
     a.addEventListener("click", () => { const b = map.getBounds(); a.href = "https://www.inaturalist.org/observations?" + new URLSearchParams({subview: "map", swlat: b.getSouth().toFixed(4), swlng: b.getWest().toFixed(4), nelat: b.getNorth().toFixed(4), nelng: b.getEast().toFixed(4)}); });
     return a; }}))({position: "topright"}).addTo(map);
   const f = k => q(`[data-f="${k}"]`);
-  f("ft").onclick = e => { const b = e.currentTarget, on = f("fbody").hidden; f("fbody").hidden = !on; b.setAttribute("aria-expanded", on); b.textContent = on ? "Filters ▴" : "Filters ▾"; };
   // − folds the panel down to one small button (remembered on this device); tapping it opens the panel again
   const setMin = on => { q(".pm-panel").classList.toggle("min", on); store.set("fd.mapMin.v1", on ? 1 : 0); };
   f("min").onclick = () => setMin(true); f("open").onclick = () => setMin(false);
