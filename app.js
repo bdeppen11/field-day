@@ -474,7 +474,7 @@ async function viewMe(params){
     else { $("#p-adjbox").hidden = true; drawView(); } };
   if (profile?.inat_login) {
     myBook = mountBook($("#me-journal"), {login: profile.inat_login, ...coverInfo(), own: true, editable: true, treeHref: "#/tree",
-      acts: () => `<button class="btn small pc-btn" type="button" data-act="edit">Edit</button>${isAdmin ? `<a class="btn small pc-btn" href="#/admin">Admin</a>` : ""}`,
+      acts: () => `<button class="btn small pc-btn pc-ico" type="button" data-act="edit" aria-label="Edit profile" title="Edit profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>${isAdmin ? `<a class="btn small pc-btn pc-ico" href="#/admin" aria-label="Admin" title="Admin"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg></a>` : ""}`,
       names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]])});
     $("#me-journal").addEventListener("click", e => { if (e.target.closest('[data-act="edit"]')) editMode(true); });
     trackCounts(profile.inat_login, session.user.id).then(c => { counts = `<a href="#/me/following"><b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following</a>`; drawView(); }, () => {});
