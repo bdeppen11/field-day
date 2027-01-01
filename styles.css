@@ -1443,4 +1443,6 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .treeviz.tvp .tv-tools .row-wrap{flex-wrap:nowrap;flex:none;gap:6px}
 .treeviz.tvp #tv-all{font-size:17px;line-height:1}
 
-.pm-panel .pm-who{width:100%;font-weight:600}
+.pm-panel .pm-wl{display:flex;align-items:center;gap:8px;margin:0}
+.pm-panel .pm-wl span{font:600 12px/1 var(--body);text-transform:uppercase;letter-spacing:.06em;color:#5a5145;flex:none}
+.pm-panel .pm-who{flex:1;min-width:0;width:auto;font-weight:600;padding:6px 10px;font-size:14px}

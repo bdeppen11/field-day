@@ -1341,7 +1341,7 @@ async function viewReviewMap(){
     </section>`;
   // the controls float on the map (so the map can fill the page, and they come along in full screen)
   const panel = `<div class="pm-panel">
-      <div class="pm-row"><select id="pm-who" class="pm-who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></div>
+      <label class="pm-row pm-wl"><span>Showing</span><select id="pm-who" class="pm-who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></label>
       <div class="pm-row"><span class="hint" id="pm-n" aria-live="polite">Loading…</span><button class="pm-ft" type="button" id="pm-ft" aria-expanded="false">Filters ▾</button></div>
       <div class="pm-filters" id="pm-fbody" hidden><select id="pm-days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
         <label class="check"><input type="checkbox" id="pm-rg"> Research grade only</label></div>
