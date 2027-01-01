@@ -1458,3 +1458,7 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .pm-over:has(.pm-panel.min){width:auto}
 .map-inat{display:block;background:#fff;border:2px solid rgba(0,0,0,.2);border-radius:6px;padding:7px 10px;font:700 12.5px/1 var(--body);color:#2a2620!important;text-decoration:none}
 .map-inat:hover{color:#b4472f!important}
+
+.prof-tree.open .pt-head:has(#t-mode){justify-content:space-between}
+.prof-tree .t-mapbox{width:100%;max-width:540px;margin:0 auto}
+.prof-tree:not(.open) .t-mapbox{display:none}

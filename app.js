@@ -1311,6 +1311,7 @@ function mountSightingsMap(el, opt){
   map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map);
   // the map fills the rest of the screen, down to the tab bar (⤢ makes it truly full screen)
   const fitH = () => { if (!document.body.contains(el)) return window.removeEventListener("resize", fitH); if (el.classList.contains("map-full") || !el.offsetParent) return;
+    if (opt.height) { el.style.height = opt.height() + "px"; return map.invalidateSize(); }   // (inside someone's tree page: the page's height)
     const tb = document.querySelector(".tabbar"), bot = tb && tb.offsetHeight ? tb.offsetHeight : 0;
     el.style.height = Math.max(340, Math.round(innerHeight - (el.getBoundingClientRect().top + window.scrollY) - bot - 10)) + "px"; map.invalidateSize(); };
   window.addEventListener("resize", fitH); setTimeout(fitH, 30); setTimeout(fitH, 400);
@@ -3692,11 +3693,13 @@ async function viewTree(login, params){
   // (the List page is gone: the journal's Index finds any sighting by name)
   const regBox = tree.count ? "" : `<section class="card register" id="tree"><div class="empty">No ${research ? "research-grade " : "verifiable "}sightings yet. Time to get outside.</div></section>`;
   const credit = `<p class="muted" style="font-size:12px;text-align:center">Sightings and photos from <a href="https://www.inaturalist.org/people/${esc(u.login)}" target="_blank" rel="noopener">iNaturalist</a> (their own sightings).</p>`;
-  const tabs = "";
+  // Tree | Map: on your Tree tab, and at the top of someone else's tree page (their map shows just their sightings)
+  const tabs = tree.count || mine ? `<div class="tabs" id="t-mode" role="tablist" aria-label="Tree or map"><button class="tab" type="button" data-m="tree" aria-pressed="true">Tree</button><button class="tab" type="button" data-m="map" aria-pressed="false">Map</button></div>` : "";
+  const mapBox = `<section class="pm t-mapbox" id="t-map" hidden><div class="pm-map" id="tm-map" aria-label="Map of ${mine ? "your" : "their"} sightings"></div></section>`;
   view.innerHTML = mine ? `
     <section class="lhead">
-      <div class="row-wrap" style="justify-content:space-between"><div class="tabs" id="t-mode" role="tablist" aria-label="Tree or map"><button class="tab" type="button" data-m="tree" aria-pressed="true">Tree</button><button class="tab" type="button" data-m="map" aria-pressed="false">Map</button></div><button class="btn small" id="t-share" type="button">Share Tree</button></div>
-    </section>${treeBox}${regBox}<section class="card grow" id="t-grow" hidden></section><section class="pm t-mapbox" id="t-map" hidden><div class="pm-map" id="tm-map" aria-label="Map of your sightings"></div></section>${credit}`
+      <div class="row-wrap" style="justify-content:space-between">${tabs}<button class="btn small" id="t-share" type="button">Share Tree</button></div>
+    </section>${treeBox}${regBox}<section class="card grow" id="t-grow" hidden></section>${mapBox}${credit}`
     // someone else's profile: a narrow card (photo on top, then name, bio, counts, Follow) with their tree beside it.
     // The tree there is a preview; tap it (if their profile is public, or you follow them) to open it big, with the
     // research-grade switch, zoom and their List.
@@ -3712,7 +3715,7 @@ async function viewTree(login, params){
       <div class="prof-tree${tree.count ? "" : " none"}" id="pt">
         <div class="pt-in" role="dialog" aria-label="@${esc(u.login)}'s tree">
           <div class="pt-head">${tabs}<button class="btn small pt-close" type="button" aria-label="Close">×</button></div>
-          ${treeBox}${regBox}${credit}
+          ${treeBox}${tree.count ? mapBox : ""}${regBox}${credit}
           ${tree.count ? `<button class="pt-cover" type="button" disabled><span>Loading…</span></button>` : ""}
         </div>
       </div>
@@ -3721,19 +3724,21 @@ async function viewTree(login, params){
   const treeEl = $("#tree");
   if ($("#t-rg")) $("#t-rg").onclick = () => { const q = [research ? "" : "rg=1", mine ? "" : "open=1"].filter(Boolean).join("&"); location.hash = "#/tree/" + encodeURIComponent(u.login) + (q ? "?" + q : ""); };
   $("#t-share").onclick = () => copy(shareUrl, "Tree link copied", mine ? "My tree of life on kwero" : `@${u.login}'s tree of life on kwero`);
-  // your Tree tab: Tree | Map (?view=map opens on the map)
-  if (mine && $("#t-mode")) { let lm = null, growWas = null;
-    const setMode = m => { $("#t-mode").querySelectorAll("[data-m]").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
+  // Tree | Map (?view=map opens on the map)
+  let setMode = null;
+  if ($("#t-mode")) { let lm = null, growWas = null;
+    setMode = m => { $("#t-mode").querySelectorAll("[data-m]").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
       const tv = $("#tv-card"), reg = $("#tree"), gr = $("#t-grow"), mp = $("#t-map"); if (growWas === null && gr) growWas = gr.hidden;
       [tv, reg].forEach(x => { if (x) x.hidden = m === "map"; }); if (gr) gr.hidden = m === "map" ? true : growWas; mp.hidden = m !== "map";
-      const sh = $("#t-share"); if (sh) sh.hidden = m === "map";
-      history.replaceState(null, "", "#/tree" + (m === "map" ? "?view=map" + (research ? "&rg=1" : "") : (research ? "?rg=1" : "")));
+      const sh = $("#t-share"); if (sh && mine) sh.hidden = m === "map";
+      const q = [mine ? "" : "open=1", m === "map" ? "view=map" : "", research ? "rg=1" : ""].filter(Boolean).join("&");
+      history.replaceState(null, "", (mine ? "#/tree" : "#/tree/" + encodeURIComponent(u.login)) + (q ? "?" + q : ""));
       if (m !== "map") setTimeout(fitPage, 0);
-      if (m === "map") { if (!lm && LF) lm = mountSightingsMap($("#tm-map"), {who: u.login, obs: +params.get("obs") || 0, rg: research, onLeaf: (id, l) => { if (l !== u.login.toLowerCase()) { location.hash = "#/tree/" + encodeURIComponent(l) + "?leaf=" + id; return; }
-          const s = data.species.find(x => x.id === id); if (!s) return toast("That species isn't on your tree" + (research ? " (research grade only)" : "")); openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); }});
+      if (m === "map") { if (!lm && LF) lm = mountSightingsMap($("#tm-map"), {who: u.login, obs: +params.get("obs") || 0, rg: research, height: mine ? null : pageH, onLeaf: (id, l) => { if (l !== u.login.toLowerCase()) { location.hash = "#/tree/" + encodeURIComponent(l) + "?leaf=" + id; return; }
+          const s = data.species.find(x => x.id === id); if (!s) return toast("That species isn't on " + (mine ? "your" : "this") + " tree" + (research ? " (research grade only)" : "")); openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); }});
         else if (lm) lm.fit(); } };
     $("#t-mode").onclick = e => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); };
-    if (params.get("view") === "map") setTimeout(() => setMode("map"), 0); }
+    if (mine && params.get("view") === "map") setTimeout(() => setMode("map"), 0); }
   if (!mine) {   // the preview opens big only if their profile is public or you follow them
     const pt = $("#pt"), cover = pt.querySelector(".pt-cover");
     // their journal: closed on its cover (their three photos) until tapped; a private profile's opens only for people who follow them
@@ -3743,7 +3748,7 @@ async function viewTree(login, params){
       if (book) { book.set({locked, cover: p && p.cover, avatar: p && p.avatar_url}); return; }
       book = mountBook(j, {login: u.login, cover: p && p.cover, avatar: p && p.avatar_url, title: (p && p.display_name) || "@" + u.login, sub: p && p.display_name && p.display_name.toLowerCase() !== u.login.toLowerCase() ? "@" + u.login : "", locked,
         names: new Map([[u.login.toLowerCase(), {login: u.login, name: (p && p.display_name) || u.login, avatar: (p && p.avatar_url) || u.icon_url}]])}); };
-    const close = () => { pt.classList.remove("open"); document.body.classList.remove("pt-lock"); unfitPage(); const t = pt.querySelector('[data-view="tree"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); viz && viz.reset(); };
+    const close = () => { if (setMode && $("#t-map") && !$("#t-map").hidden) setMode("tree"); pt.classList.remove("open"); document.body.classList.remove("pt-lock"); unfitPage(); const t = pt.querySelector('[data-view="tree"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); viz && viz.reset(); };
     const open = () => { pt.classList.add("open"); document.body.classList.add("pt-lock"); pt.querySelector(".pt-close").focus({preventScroll: true}); fitPage(); };
     pt.querySelector(".pt-close").onclick = close;
     pt.addEventListener("click", e => { if (e.target === pt) close(); });
@@ -3753,7 +3758,7 @@ async function viewTree(login, params){
       showTheirs(st.p, !st.private || st.following); const dmb = $("#t-dm"); if (dmb) dmb.innerHTML = session && st.p && st.p.id !== session.user.id ? `<a class="btn small" href="#/dm/${encodeURIComponent(u.login)}">Message</a>` : ""; if (!cover) return; const ok = !st.private || st.following;
       cover.disabled = !ok; cover.classList.toggle("locked", !ok); pt.classList.toggle("locked", !ok);
       cover.innerHTML = ok ? `<span>Tap to explore the tree</span>` : `<span>Private profile</span><small>${session ? "Follow" : "Sign in and follow"} @${esc(u.login)} to explore their tree</small>`;
-      if (ok && (params.get("open") === "1" || params.get("leaf")) && !pt.dataset.opened) { pt.dataset.opened = 1; open(); }
+      if (ok && (params.get("open") === "1" || params.get("leaf")) && !pt.dataset.opened) { pt.dataset.opened = 1; open(); if (setMode && params.get("view") === "map") setTimeout(() => setMode("map"), 0); }
       if (ok) showLeaf();
       if (!ok && pt.classList.contains("open")) close(); });
   }
@@ -3772,9 +3777,11 @@ async function viewTree(login, params){
   }) : null;
   store.set(seenKey, data.species.map(s => s.id));
   // the page is the journal page's size (remembered when a journal opens; else estimated), and the picture of the tree is fitted inside it
+  function pageH(){ const box = $("#tv-card") && !$("#tv-card").hidden ? $("#tv-card") : $("#t-map"), W = Math.round(box ? box.getBoundingClientRect().width : 0), m = store.get("fd.jbpage.v2") || {};
+    return W ? (m[W] || Math.round(0.703 * W + 302)) : 480; }
   function fitPage(){ const card = $("#tv-card"), tvEl = $("#tv"); if (!card || !tvEl || card.hidden || (!mine && !$("#pt.open"))) return;
-    const m = store.get("fd.jbpage.v2") || {}, W = Math.round(card.getBoundingClientRect().width); if (!W) return;
-    card.style.height = (m[W] || Math.round(0.703 * W + 302)) + "px";
+    if (!Math.round(card.getBoundingClientRect().width)) return;
+    card.style.height = pageH() + "px";
     const svg = tvEl.querySelector(".tv-svg"); if (!svg) return; const ar = String(svg.style.aspectRatio || "").split("/").map(Number), a = ar[0] && ar[1] ? ar[0] / ar[1] : 1;
     const cr = tvEl.querySelector(".tv-crumbs"), avail = tvEl.clientHeight - (cr ? cr.offsetHeight : 0) - 4;
     svg.style.width = Math.max(120, Math.min(tvEl.clientWidth, avail * a)).toFixed(1) + "px"; }
