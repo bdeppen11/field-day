@@ -1240,7 +1240,7 @@ const pinIcon = (c, approx) => { const k = c + (approx ? ":a" : ""); if (!pinIco
 const mapCache = new Map();   // key → {t, obs}
 let mapPeople = null;          // {t, names: Map(login → {login, name}), kwero: Set of logins on kwero}
 // one small button beside the Peer Review title: Map from the journal, Journal from the map
-const reviewTabs = on => on === "map" ? `<a class="tab pr-switch" href="#/review">Journal</a>` : `<a class="tab pr-switch" href="#/review/map">Map</a>`;
+const reviewTabs = on => on === "map" ? `<a class="tab pr-switch" href="#/review">Feed</a>` : `<a class="tab pr-switch" href="#/review/map">Map</a>`;
 async function mapFollowing(){
   if (mapPeople && Date.now() - mapPeople.t < 600000) return mapPeople;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map(), kwero = new Set();
