@@ -3746,7 +3746,10 @@ async function viewTree(login, params){
       history.replaceState(null, "", (mine ? "#/tree" : "#/tree/" + encodeURIComponent(u.login)) + (q ? "?" + q : ""));
       if (m !== "map") setTimeout(fitPage, 0);
       if (m === "map") { if (!lm && LF) lm = mountSightingsMap($("#tm-map"), {who: u.login, obs: +params.get("obs") || 0, rg: research, height: mine ? null : pageH, onLeaf: (id, l) => { if (l !== u.login.toLowerCase()) { location.hash = "#/tree/" + encodeURIComponent(l) + "?leaf=" + id; return; }
-          const s = data.species.find(x => x.id === id); if (!s) return toast("That species isn't on " + (mine ? "your" : "this") + " tree" + (research ? " (research grade only)" : "")); openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); }});
+          const s = data.species.find(x => x.id === id); if (!s) return toast("That species isn't on " + (mine ? "your" : "this") + " tree" + (research ? " (research grade only)" : ""));
+          // the leaf page always opens over the tree: switch back to it, zoom to the leaf and make it glow, then open the page
+          const page = () => openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc);
+          setMode("tree"); setTimeout(() => { if (viz && viz.showLeaf(id)) setTimeout(page, 1300); else page(); }, 150); }});
         else if (lm) lm.fit(); } };
     $("#t-mode").onclick = e => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); };
     if (mine && params.get("view") === "map") setTimeout(() => setMode("map"), 0); }
