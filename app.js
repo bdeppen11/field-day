@@ -413,11 +413,13 @@ function mountBook(box, o){
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
   // the Gallery is the journal's photo album, shown the same way (mode: null = the pages, "gloss" or "gal")
   const side = mode => { const gp = box.querySelector(".jb-index:not(.jb-gal-p)"), ga = box.querySelector(".jb-gal-p"), j = box.querySelector(".journal"), bi = box.querySelector(".jb-idx"), bg = box.querySelector(".jb-gal"); if (!gp || !bi) return;
+    // (both are exactly the size of a journal page; what doesn't fit scrolls inside the page)
+    const shEl = box.querySelector(".journal .sheet"), ph = shEl && j && !j.hidden ? shEl.getBoundingClientRect().height : 0; if (ph) box._pageH = ph;
     gp.hidden = mode !== "gloss"; if (ga) ga.hidden = mode !== "gal"; if (j) j.hidden = !!mode;
     bi.setAttribute("aria-expanded", mode === "gloss"); bi.textContent = mode === "gloss" ? "‹ Back to the Pages" : "Glossary"; bi.hidden = mode === "gal";
     if (bg) { bg.setAttribute("aria-expanded", mode === "gal"); bg.textContent = mode === "gal" ? "‹ Back to the Pages" : "Gallery"; bg.hidden = mode === "gloss"; }
     const bar = bi.closest(".jb-bar"), sh = box.querySelector(".journal .sheet"); if (!mode) { if (sh) { sh.prepend(bar); sh.classList.add("has-bar"); } else box.prepend(bar); return; }
-    const p = mode === "gal" ? ga : gp; if (mode === "gal") journalGallery(ga, o.login); else journalIndex(gp, o.login);
+    const p = mode === "gal" ? ga : gp; p.style.height = box._pageH ? Math.round(box._pageH) + "px" : ""; if (mode === "gal") journalGallery(ga, o.login); else journalIndex(gp, o.login);
     p.prepend(bar); if (box.getBoundingClientRect().top < 0) box.scrollIntoView({block: "start"}); };   // (after the panel has drawn itself)
   const glossary = on => side(on ? "gloss" : null);
   // a gallery photo, big: ‹ › (or the arrow keys) step through the photos, × / Esc / the dark background close it,

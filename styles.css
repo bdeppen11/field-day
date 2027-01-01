@@ -1169,6 +1169,10 @@ body.map-open{overflow:hidden}
 .gal-x:hover,.gal-nav:hover{background:rgba(255,255,255,.22)}
 .jbook .journal.sheets .sheet.has-bar{padding-top:50px}
 .jbook .jb-gloss{padding-top:52px}
+.jbook .jb-gloss[style*="height"]{display:flex;flex-direction:column;box-sizing:border-box;padding-bottom:16px}
+.jbook .jb-gloss[style*="height"][hidden]{display:none}
+.jbook .jb-gloss[style*="height"] .ji-list,.jbook .jb-gloss[style*="height"] .gal-grid{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.jb-gal-p .gal-grid{align-content:start;grid-auto-rows:max-content}
 .jbook .sheet .j-pager{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:4px;flex-wrap:nowrap;min-height:0;margin:12px -6px 0 -20px;padding:6px 0 0;
   border-top:1.4px dashed rgba(74,66,58,.35);border-radius:0;background:none;box-shadow:none}
 .jbook .sheet .j-pager[hidden]{display:none}
