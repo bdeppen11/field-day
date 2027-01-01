@@ -1254,18 +1254,19 @@ async function mapFollowing(){
 // sightings with a location, all time: one person (newest 2,000) or everyone you follow and you (newest 1,000 per 150 people, 3,000 in all)
 const MAP_FIELDS = "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.id,taxon.rank_level,taxon.min_species_taxon_id,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url";
 async function mapSightings(logins){
-  const one = logins.length === 1, key = logins.map(l => l.toLowerCase()).sort().join(","), hit = mapCache.get(key); if (hit && Date.now() - hit.t < 600000) return hit.obs;
+  const one = logins.length === 1, key = logins.map(l => l.toLowerCase()).sort().join(","), hit = mapCache.get(key); if (hit && Date.now() - hit.t < 600000) return hit;
   const chunks = [];
   for (let i = 0; i < logins.length; i += 150) chunks.push(logins.slice(i, i + 150));
   const fields = MAP_FIELDS;
-  const parts = await pool(chunks, 3, async ch => { const out = [];
+  const parts = await pool(chunks, 3, async ch => { const out = []; let tot = 0;
     for (let page = 1; page <= (one ? 10 : 5); page++) {   // up to 1,000 sightings per batch of people (2,000 for one person)
       const q = new URLSearchParams({user_id: ch.join(","), verifiable: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc", fields});
       const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) throw new Error("iNaturalist returned " + r.status);
-      const d = await r.json(); out.push(...(d.results || [])); if (page * 200 >= (d.total_results || 0)) break; }
-    return out; });
-  const obs = parts.flat().filter(o => o.geojson && Array.isArray(o.geojson.coordinates)).slice(0, 3000);   // hidden locations come without coordinates
-  mapCache.set(key, {t: Date.now(), obs}); return obs;
+      const d = await r.json(); tot = d.total_results || 0; out.push(...(d.results || [])); if (page * 200 >= tot || tot > (one ? 2000 : 1000)) break; }   // (too many: stop at the first page; iNaturalist draws them all)
+    return {out, more: tot > out.length}; });
+  const obs = parts.flatMap(p => p.out).filter(o => o.geojson && Array.isArray(o.geojson.coordinates)).slice(0, 3000);   // hidden locations come without coordinates
+  // more: they have more sightings than the pins hold (the map then lets iNaturalist draw them all)
+  const v = {t: Date.now(), obs, more: parts.some(p => p.more) || parts.reduce((s, p) => s + p.out.length, 0) > 3000}; mapCache.set(key, v); return v;
 }
 // a post's Where opens the map on that person's sightings, zoomed to this one (#/review/map?who=LOGIN&obs=ID)
 const mapLink = o => session && o?.user?.login && Array.isArray(o.geojson?.coordinates) ? `#/review/map?who=${encodeURIComponent(String(o.user.login).toLowerCase())}&obs=${+o.id}` : "";
@@ -1313,10 +1314,45 @@ function mountSightingsMap(el, opt){
     const tb = document.querySelector(".tabbar"), bot = tb && tb.offsetHeight ? tb.offsetHeight : 0;
     el.style.height = Math.max(340, Math.round(innerHeight - (el.getBoundingClientRect().top + window.scrollY) - bot - 10)) + "px"; map.invalidateSize(); };
   window.addEventListener("resize", fitH); setTimeout(fitH, 30); setTimeout(fitH, 400);
-  let people = null, obs = [], fitted = false, extra = null;
+  let people = null, obs = [], fitted = false, extra = null, big = false, tiles = null, logins = [];
+  const grids = new Map(), whoTxt = () => f("who").selectedOptions[0]?.text || "Filters";
   const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
   const nameOf = l => l === me ? (profile?.display_name || l) : people?.names.get(l)?.name || extra?.name || l;
-  const paint = () => { layer.clearLayers();
+  const popHTML = o => { const login = o.user?.login || "", l = login.toLowerCase();
+    const sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
+    const canDm = login && l !== me && (people?.kwero.has(l) || extra?.kwero), leafId = o.taxon?.min_species_taxon_id || ((o.taxon?.rank_level || 99) <= 10 ? o.taxon?.id : 0);
+    const leaf = leafId && login ? `<a class="btn small lm-leaf" href="${l === me ? "#/tree" : "#/tree/" + encodeURIComponent(login)}?leaf=${leafId}" data-leaf="${leafId}" data-login="${esc(l)}" title="See this leaf on the tree" aria-label="See this leaf on the tree">${leafIcon}</a>` : "";
+    return `<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(nameOf(l))} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
+        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leaf}${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`; };
+  // Big lists (more sightings than pins can hold): iNaturalist draws every one of them as dots on map tiles, filtered the same way,
+  // and tapping a dot opens the same popup (the dot is found in iNaturalist's matching UTFGrid tile).
+  const inatQ = () => { const p = {user_id: logins.join(","), verifiable: "true"}; if (st.rg) p.quality_grade = "research";
+    if (st.days) p.d1 = new Date(Date.now() - st.days * 864e5).toISOString().slice(0, 10);
+    if (st.groups.size < MAP_GROUPS.length) p.iconic_taxa = [...Object.keys(ICONIC_GROUP).filter(k => st.groups.has(ICONIC_GROUP[k])), ...(st.groups.has("other") ? ["Chromista", "Protozoa", "unknown"] : [])].join(",");
+    return new URLSearchParams(p).toString(); };
+  const paintBig = () => { const qs = inatQ(); grids.clear();
+    tiles = LF.tileLayer("https://api.inaturalist.org/v1/points/{z}/{x}/{y}.png?" + qs, {maxZoom: 19, zIndex: 20, attribution: "Sightings: iNaturalist"}).addTo(map);
+    f("chips").innerHTML = MAP_GROUPS.map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label}</button>`).join("")
+      + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
+    f("n").textContent = "Counting…";
+    fetch("https://api.inaturalist.org/v1/observations?" + qs + "&per_page=0").then(r => r.json()).then(dd => { if (inatQ() !== qs) return; const n = dd.total_results || 0;
+      f("n").textContent = `${n.toLocaleString()} sighting${n === 1 ? "" : "s"}`; f("sum").textContent = `${whoTxt()} · ${n.toLocaleString()}`; }).catch(() => { f("n").textContent = "Every sighting"; });
+    const fo = focus && obs.find(o => o.id === focus);
+    if (fo) { focus = 0; fitted = true; const [lng, lat] = fo.geojson.coordinates, m = LF.marker([lat, lng], {icon: pinIcon(color(groupOf(fo)), fo.obscured)}).bindPopup(popHTML(fo), {maxWidth: 220}).addTo(layer);
+      setTimeout(() => { fitH(); map.setView([lat, lng], 15, {animate: false}); m.openPopup(); }, 60); }
+    else if (!fitted && obs.length) { fitted = true; map.fitBounds(obs.map(o => [o.geojson.coordinates[1], o.geojson.coordinates[0]]), {paddingTopLeft: [24, 150], paddingBottomRight: [30, 30], maxZoom: 12}); } };
+  map.on("click", async e => { if (!big || !tiles) return;
+    const z = map.getZoom(), n2 = 2 ** z, p = map.project(e.latlng, z), tx = Math.floor(p.x / 256), ty = Math.floor(p.y / 256), qs = inatQ(), k = `${z}/${tx}/${ty}`;
+    let g = grids.get(k); if (!g) { try { g = await (await fetch(`https://api.inaturalist.org/v1/points/${z}/${((tx % n2) + n2) % n2}/${ty}.grid.json?${qs}`)).json(); } catch(err) { return; } grids.set(k, g); }
+    if (!g || !Array.isArray(g.grid) || !g.grid.length) return;
+    const res = 256 / g.grid.length, cx = Math.floor((p.x - tx * 256) / res), cy = Math.floor((p.y - ty * 256) / res); let id = 0;
+    for (let r = 0; r <= 5 && !id; r++) for (let dy = -r; dy <= r && !id; dy++) for (let dx = -r; dx <= r && !id; dx++) {   // the nearest dot within ~20px (iNaturalist's pins are drawn above their point)
+      const row = g.grid[cy + dy]; if (!row) continue; let c = row.charCodeAt(cx + dx); if (!c) continue; if (c >= 93) c--; if (c >= 35) c--; c -= 32;
+      const key = g.keys && g.keys[c]; if (key && g.data && g.data[key]) id = g.data[key].id; }
+    if (!id) return;
+    try { const r = await fetch("https://api.inaturalist.org/v2/observations?" + new URLSearchParams({id: String(id), fields: MAP_FIELDS})), o = r.ok ? (await r.json()).results?.[0] : null; if (!o) return;
+      LF.popup({maxWidth: 220}).setLatLng(Array.isArray(o.geojson?.coordinates) ? [o.geojson.coordinates[1], o.geojson.coordinates[0]] : e.latlng).setContent(popHTML(o)).openOn(map); } catch(err) {} });
+  const paint = () => { layer.clearLayers(); if (tiles) { map.removeLayer(tiles); tiles = null; } if (big) return paintBig();
     const cut = Date.now() - st.days * 864e5 - 864e5 / 2, counts = {}, marks = new Map();
     const keep = obs.filter(o => { const when = Date.parse(o.time_observed_at || o.observed_on || 0); if (st.days && when < cut && o.id !== focus) return false;
       if (st.rg && o.quality_grade !== "research") return false;
@@ -1324,16 +1360,11 @@ function mountSightingsMap(el, opt){
     f("chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k] || 0}</small></button>`).join("")
       + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
     const pts = [];
-    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, c = color(groupOf(o)), login = o.user?.login || "", l = login.toLowerCase();
-      const m = LF.marker([lat, lng], {icon: pinIcon(c, o.obscured), riseOnHover: true});
-      const sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
-      const canDm = login && l !== me && (people?.kwero.has(l) || extra?.kwero), leafId = o.taxon?.min_species_taxon_id || ((o.taxon?.rank_level || 99) <= 10 ? o.taxon?.id : 0);
-      const leaf = leafId && login ? `<a class="btn small lm-leaf" href="${l === me ? "#/tree" : "#/tree/" + encodeURIComponent(login)}?leaf=${leafId}" data-leaf="${leafId}" data-login="${esc(l)}" title="See this leaf on the tree" aria-label="See this leaf on the tree">${leafIcon}</a>` : "";
-      m.bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(nameOf(l))} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
-        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leaf}${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`, {maxWidth: 220});
+    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, c = color(groupOf(o));
+      const m = LF.marker([lat, lng], {icon: pinIcon(c, o.obscured), riseOnHover: true}).bindPopup(popHTML(o), {maxWidth: 220});
       m.addTo(layer); pts.push([lat, lng]); marks.set(o.id, m); });
     f("n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 3000 ? " (latest 3,000)" : ""}`;
-    f("sum").textContent = `${f("who").selectedOptions[0]?.text || "Filters"} · ${keep.length.toLocaleString()}`;
+    f("sum").textContent = `${whoTxt()} · ${keep.length.toLocaleString()}`;
     const fm = focus && marks.get(focus);
     if (fm) { focus = 0; fitted = true; setTimeout(() => { fitH(); map.setView(fm.getLatLng(), 15, {animate: false}); const pp = fm.getPopup(); if (pp) pp.options.autoPanPaddingTopLeft = LF.point(20, 150); fm.openPopup(); }, 60); }
     else if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 150], paddingBottomRight: [30, 30], maxZoom: 12}); } };
@@ -1341,7 +1372,7 @@ function mountSightingsMap(el, opt){
     sel.innerHTML = `<option value="">You &amp; everyone you follow</option>` + (me ? `<option value="${esc(me)}">You</option>` : "")
       + others.map(l => `<option value="${esc(l)}">${esc(nameOf(l))}</option>`).join("") + (extra ? `<option value="${esc(extra.l)}">${esc(extra.name)}</option>` : "");
     sel.value = st.who; f("days").value = String(st.days); };
-  const load = async () => { f("n").textContent = "Loading…"; layer.clearLayers(); obs = []; fitted = false;
+  const load = async () => { f("n").textContent = "Loading…"; layer.clearLayers(); if (tiles) { map.removeLayer(tiles); tiles = null; } obs = []; big = false; fitted = false;
     try {
       if (!people) people = await mapFollowing();
       // a link to someone you don't follow shows just their sightings (they're not added to the list of people you follow)
@@ -1349,8 +1380,8 @@ function mountSightingsMap(el, opt){
         try { const { data: P } = await sb.from("profiles").select("inat_login, display_name").ilike("inat_login", st.who).limit(1);
           if (P && P[0]) { extra.name = P[0].display_name || P[0].inat_login; extra.kwero = true; } } catch(e) {} }
       options();
-      const logins = st.who ? [people.names.get(st.who)?.login || st.who] : [...people.names.values()].map(p => p.login);
-      obs = logins.length ? await mapSightings(logins) : [];
+      logins = st.who ? [people.names.get(st.who)?.login || st.who] : [...people.names.values()].map(p => p.login);
+      const got = logins.length ? await mapSightings(logins) : {obs: [], more: false}; obs = got.obs; big = got.more;
       // the sighting you came from, if it isn't among them: fetch it so it still gets its pin
       if (focus && !obs.some(o => o.id === focus)) { const qs = new URLSearchParams({id: String(focus), fields: MAP_FIELDS});
         const r = await fetch("https://api.inaturalist.org/v2/observations?" + qs, {headers: {Accept: "application/json"}}); const o = r.ok ? (await r.json()).results?.[0] : null;
