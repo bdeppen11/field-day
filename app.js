@@ -1289,7 +1289,7 @@ function mountSightingsMap(el, opt){
   const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: !!opt.rg, who: String(opt.who || "").toLowerCase()};
   if (st.who) st.days = 0;   // one person: all their sightings
   // the controls float on the map (so the map can fill the page, and they come along in full screen)
-  const panel = `<div class="pm-panel">
+  const panel = `<div class="pm-panel${store.get("fd.mapMin.v1") ? " min" : ""}"><button class="pm-min" type="button" data-f="min" aria-label="Hide the filters" title="Hide">−</button><button class="pm-open" type="button" data-f="open" aria-label="Show the filters"><span aria-hidden="true">☰</span><span data-f="sum">Filters</span></button>
       <label class="pm-row pm-wl"><span>Showing</span><select class="pm-who" data-f="who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></label>
       <div class="pm-row"><span class="hint" data-f="n" aria-live="polite">Loading…</span><button class="pm-ft" type="button" data-f="ft" aria-expanded="false">Filters ▾</button></div>
       <div class="pm-filters" data-f="fbody" hidden><select data-f="days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
@@ -1300,6 +1300,9 @@ function mountSightingsMap(el, opt){
   new (LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "pm-over"); d.innerHTML = panel; LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d); return d; }}))({position: "topleft"}).addTo(map);
   const f = k => q(`[data-f="${k}"]`);
   f("ft").onclick = e => { const b = e.currentTarget, on = f("fbody").hidden; f("fbody").hidden = !on; b.setAttribute("aria-expanded", on); b.textContent = on ? "Filters ▴" : "Filters ▾"; };
+  // − folds the panel down to one small button (remembered on this device); tapping it opens the panel again
+  const setMin = on => { q(".pm-panel").classList.toggle("min", on); store.set("fd.mapMin.v1", on ? 1 : 0); };
+  f("min").onclick = () => setMin(true); f("open").onclick = () => setMin(false);
   map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map);
   // the map fills the rest of the screen, down to the tab bar (⤢ makes it truly full screen)
   const fitH = () => { if (!document.body.contains(el)) return window.removeEventListener("resize", fitH); if (el.classList.contains("map-full") || !el.offsetParent) return;
@@ -1326,6 +1329,7 @@ function mountSightingsMap(el, opt){
         <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leaf}${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`, {maxWidth: 220});
       m.addTo(layer); pts.push([lat, lng]); marks.set(o.id, m); });
     f("n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 3000 ? " (latest 3,000)" : ""}`;
+    f("sum").textContent = `${f("who").selectedOptions[0]?.text || "Filters"} · ${keep.length.toLocaleString()}`;
     const fm = focus && marks.get(focus);
     if (fm) { focus = 0; fitted = true; setTimeout(() => { fitH(); map.setView(fm.getLatLng(), 15, {animate: false}); const pp = fm.getPopup(); if (pp) pp.options.autoPanPaddingTopLeft = LF.point(20, 150); fm.openPopup(); }, 60); }
     else if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 150], paddingBottomRight: [30, 30], maxZoom: 12}); } };

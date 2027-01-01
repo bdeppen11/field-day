@@ -1446,3 +1446,13 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .pm-panel .pm-wl{display:flex;align-items:center;gap:8px;margin:0}
 .pm-panel .pm-wl span{font:600 12px/1 var(--body);text-transform:uppercase;letter-spacing:.06em;color:#5a5145;flex:none}
 .pm-panel .pm-who{flex:1;min-width:0;width:auto;font-weight:600;padding:6px 10px;font-size:14px}
+
+/* Jan 1: the map's filter panel folds down to one small button */
+.pm-panel{position:relative}
+.pm-min{position:absolute;top:6px;right:6px;z-index:1;width:24px;height:24px;border-radius:50%;border:1px solid #d9cdb0;background:#fffdf7;color:#5a5145;font:700 15px/1 var(--body);padding:0;cursor:pointer;display:grid;place-items:center}
+.pm-min:hover{color:#b4472f;border-color:#b4472f}
+.pm-open{display:none}
+.pm-panel.min{padding:3px}
+.pm-panel.min > :not(.pm-open){display:none}
+.pm-panel.min .pm-open{display:flex;align-items:center;gap:7px;border:0;background:none;color:#2a2620;font:600 13px/1.2 var(--body);padding:6px 10px;cursor:pointer;white-space:nowrap}
+.pm-over:has(.pm-panel.min){width:auto}
