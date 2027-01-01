@@ -1251,16 +1251,16 @@ async function mapFollowing(){
     (P || []).forEach(p => { const l = String(p.inat_login).toLowerCase(); kwero.add(l); const n = names.get(l); if (n && p.display_name) n.name = p.display_name; }); }
   return mapPeople = {t: Date.now(), names, kwero};
 }
-// sightings with a location: everyone you follow (and you) over the past year, or one person's, all time (newest 2,000)
+// sightings with a location, all time: one person (newest 2,000) or everyone you follow and you (newest 1,000 per 150 people, 3,000 in all)
 const MAP_FIELDS = "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.id,taxon.rank_level,taxon.min_species_taxon_id,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url";
-async function mapSightings(logins, allTime){
-  const key = (allTime ? "all:" : "yr:") + logins.map(l => l.toLowerCase()).sort().join(","), hit = mapCache.get(key); if (hit && Date.now() - hit.t < 600000) return hit.obs;
-  const d1 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), chunks = [];
+async function mapSightings(logins){
+  const one = logins.length === 1, key = logins.map(l => l.toLowerCase()).sort().join(","), hit = mapCache.get(key); if (hit && Date.now() - hit.t < 600000) return hit.obs;
+  const chunks = [];
   for (let i = 0; i < logins.length; i += 150) chunks.push(logins.slice(i, i + 150));
   const fields = MAP_FIELDS;
   const parts = await pool(chunks, 3, async ch => { const out = [];
-    for (let page = 1; page <= (allTime ? 10 : 5); page++) {   // up to 1,000 sightings per batch of people (2,000 for one person)
-      const q = new URLSearchParams({user_id: ch.join(","), verifiable: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc", fields}); if (!allTime) q.set("d1", d1);
+    for (let page = 1; page <= (one ? 10 : 5); page++) {   // up to 1,000 sightings per batch of people (2,000 for one person)
+      const q = new URLSearchParams({user_id: ch.join(","), verifiable: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc", fields});
       const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) throw new Error("iNaturalist returned " + r.status);
       const d = await r.json(); out.push(...(d.results || [])); if (page * 200 >= (d.total_results || 0)) break; }
     return out; });
@@ -1286,8 +1286,7 @@ async function viewReviewMap(){
 function mountSightingsMap(el, opt){
   const me = (profile?.inat_login || "").toLowerCase(), q = s => el.querySelector(s);
   let focus = opt.obs || 0;
-  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: !!opt.rg, who: String(opt.who || "").toLowerCase()};
-  if (st.who) st.days = 0;   // one person: all their sightings
+  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 0, rg: !!opt.rg, who: String(opt.who || "").toLowerCase()};   // every sighting, all time (the When filter narrows it)
   // the controls float on the map (so the map can fill the page, and they come along in full screen)
   const panel = `<div class="pm-panel${store.get("fd.mapMin.v1") ? " min" : ""}"><button class="pm-min" type="button" data-f="min" aria-label="Hide the filters" title="Hide">−</button><button class="pm-open" type="button" data-f="open" aria-label="Show the filters"><span aria-hidden="true">☰</span><span data-f="sum">Filters</span></button>
       <label class="pm-row pm-wl"><span>Showing</span><select class="pm-who" data-f="who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></label>
@@ -1298,6 +1297,11 @@ function mountSightingsMap(el, opt){
   if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return null; }
   const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
   new (LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "pm-over"); d.innerHTML = panel; LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d); return d; }}))({position: "topleft"}).addTo(map);
+  // a small button under Layers: every sighting ever, on iNaturalist's own map, for the area you're looking at
+  new (LF.Control.extend({onAdd(){ const a = LF.DomUtil.create("a", "map-inat"); a.href = "https://www.inaturalist.org/observations?subview=map"; a.target = "_blank"; a.rel = "noopener";
+    a.title = "Every sighting here, on iNaturalist"; a.textContent = "iNaturalist ↗"; LF.DomEvent.disableClickPropagation(a);
+    a.addEventListener("click", () => { const b = map.getBounds(); a.href = "https://www.inaturalist.org/observations?" + new URLSearchParams({subview: "map", swlat: b.getSouth().toFixed(4), swlng: b.getWest().toFixed(4), nelat: b.getNorth().toFixed(4), nelng: b.getEast().toFixed(4)}); });
+    return a; }}))({position: "topright"}).addTo(map);
   const f = k => q(`[data-f="${k}"]`);
   f("ft").onclick = e => { const b = e.currentTarget, on = f("fbody").hidden; f("fbody").hidden = !on; b.setAttribute("aria-expanded", on); b.textContent = on ? "Filters ▴" : "Filters ▾"; };
   // − folds the panel down to one small button (remembered on this device); tapping it opens the panel again
@@ -1346,7 +1350,7 @@ function mountSightingsMap(el, opt){
           if (P && P[0]) { extra.name = P[0].display_name || P[0].inat_login; extra.kwero = true; } } catch(e) {} }
       options();
       const logins = st.who ? [people.names.get(st.who)?.login || st.who] : [...people.names.values()].map(p => p.login);
-      obs = logins.length ? await mapSightings(logins, !!st.who) : [];
+      obs = logins.length ? await mapSightings(logins) : [];
       // the sighting you came from, if it isn't among them: fetch it so it still gets its pin
       if (focus && !obs.some(o => o.id === focus)) { const qs = new URLSearchParams({id: String(focus), fields: MAP_FIELDS});
         const r = await fetch("https://api.inaturalist.org/v2/observations?" + qs, {headers: {Accept: "application/json"}}); const o = r.ok ? (await r.json()).results?.[0] : null;
@@ -1354,8 +1358,8 @@ function mountSightingsMap(el, opt){
     } catch(e) { f("n").textContent = "Couldn't reach iNaturalist."; return; }
     if (!document.body.contains(el)) return;
     paint();
-    if (!obs.length) f("n").textContent = st.who ? "No sightings with a location yet." : (people.names.size > 1 ? "No sightings in the past year." : "No sightings in the past year. Follow people to see theirs."); };
-  f("who").onchange = e => { st.who = e.target.value; st.days = st.who ? 0 : 365; focus = 0;
+    if (!obs.length) f("n").textContent = st.who || people.names.size > 1 ? "No sightings with a location yet." : "No sightings yet. Follow people to see theirs."; };
+  f("who").onchange = e => { st.who = e.target.value; focus = 0;
     if (opt.url) history.replaceState(null, "", "#/review/map" + (st.who ? "?who=" + encodeURIComponent(st.who) : "")); load(); };
   f("chips").onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; const g = b.dataset.g;
     if (g === "*") MAP_GROUPS.forEach(x => st.groups.add(x[0]));
