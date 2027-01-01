@@ -295,7 +295,7 @@ const embName = nm => `<svg class="jb-emb pc-name" viewBox="0 0 380 66" role="im
 function coverHTML(o){
   o = o || {}; const nm = String(o.title || "");
   const art = o.stitch === undefined ? `<p class="pc-wait">Stitching the tree…</p>` : o.stitch || `<p class="pc-wait">No sightings yet. The tree is stitched as they come in.</p>`;
-  const see = !o.locked && o.stitch && o.treeHref ? `<a class="pc-see" href="${o.treeHref}">See the tree ›</a>` : "";
+  const see = "";   // ("See the Tree" is a button above the journal now: mountBook's drawSee)
   return `<div class="jb-cover pc${o.locked ? " locked" : ""}"${o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
     <span class="jb-band" aria-hidden="true"></span>
     <div class="pc-top">
@@ -406,8 +406,12 @@ function mountBook(box, o){
     const m = store.get(JBK) || {}, W = Math.round(cv.getBoundingClientRect().width); if (!W) return;
     cv.style.height = (m[W] || Math.round(0.703 * W + 302)) + "px"; };
   const paintArt = () => { const el = box.querySelector(".pc-tree"); if (!el || o.stitch === undefined) return; const t = document.createElement("div"); t.innerHTML = coverHTML(o); el.replaceWith(t.querySelector(".pc-tree")); };
-  if (o.login && o.stitch === undefined) stitchTree(o.login).then(svg => { o.stitch = svg || ""; if (document.body.contains(box) && !box.classList.contains("open")) paintArt(); }, () => { o.stitch = ""; paintArt(); });
-  const shut = () => { box.className = "jbook pbook"; box.innerHTML = coverHTML(o); sizeCover();
+  // "See the Tree" sits above the journal, top right (the page's ← Back link, if there is one, shares its row)
+  let seeBar = box.previousElementSibling?.classList.contains("pb-top") ? box.previousElementSibling : null;
+  if (!seeBar) { seeBar = document.createElement("div"); seeBar.className = "pb-top"; const bk = box.previousElementSibling; if (bk && bk.matches(".eyebrow.back")) seeBar.appendChild(bk); box.before(seeBar); }
+  const drawSee = () => { seeBar.querySelector(".pb-see")?.remove(); if (!o.locked && o.treeHref && o.stitch !== "") seeBar.insertAdjacentHTML("beforeend", `<a class="btn small pb-see" href="${o.treeHref}">See the Tree</a>`); };
+  if (o.login && o.stitch === undefined) stitchTree(o.login).then(svg => { o.stitch = svg || ""; drawSee(); if (document.body.contains(box) && !box.classList.contains("open")) paintArt(); }, () => { o.stitch = ""; drawSee(); paintArt(); });
+  const shut = () => { box.className = "jbook pbook"; box.innerHTML = coverHTML(o); sizeCover(); drawSee();
     stage = null; stageReady = false; wantOpen = false; clearTimeout(prepT); prepT = setTimeout(prepare, 250); };   // start building the newest page right away
   window.addEventListener("resize", () => { if (document.body.contains(box)) sizeCover(); });
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
