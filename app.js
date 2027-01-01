@@ -3670,9 +3670,11 @@ async function viewTree(login, params){
       html += `<li data-q="${esc(q)}"><button type="button" class="reg-row" data-i="${i}"><span class="reg-n">${s.common ? esc(nameOf(s)) : `<i>${esc(nameOf(s))}</i>`}</span>${s.common && s.common.toLowerCase() !== String(s.sci).toLowerCase() ? `<i>${esc(s.sci)}</i>` : ""}<span class="reg-g" title="${esc(g)}">${esc(g)}</span></button></li>`; });
     return html + (last !== null ? `</ul></div>` : "") + `<p class="muted reg-none" hidden>No species match.</p>`; };
   const shareUrl = location.origin + "/t/" + encodeURIComponent(u.login);   // /t/LOGIN: a link with a picture of the tree in its preview
-  const treeBox = tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
-      <div class="tv-tools"><span></span>
-        <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole Tree</button></span></div>
+  // the tree sits on a page the size of a journal page, with its owner's photo and name at the top left
+  const whoNm = mine ? (profile.display_name || profile.inat_login) : (u.name || "@" + u.login), whoAv = mine ? (profile.avatar_url || u.icon_url) : u.icon_url;
+  const treeBox = tree.count ? `<section class="card treeviz tvp" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
+      <div class="tv-tools"><span class="tv-who" id="tv-who">${avatarHTML(whoAv || null, mine ? whoNm : u.login, "avatar")}<b class="tv-nm" id="tv-nm">${esc(whoNm)}</b></span>
+        <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all" aria-label="Whole tree" title="Whole tree">⤢</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div>
       <button class="tv-rg" type="button" id="t-rg" aria-pressed="${research}" title="${research ? "Showing research-grade sightings only. Tap to show all." : "Show only research-grade sightings"}">✓ Research Grade</button></section>` : "";
   // (the List page is gone: the journal's Index finds any sighting by name)
@@ -3697,7 +3699,7 @@ async function viewTree(login, params){
       </aside>
       <div class="prof-tree${tree.count ? "" : " none"}" id="pt">
         <div class="pt-in" role="dialog" aria-label="@${esc(u.login)}'s tree">
-          <div class="pt-head">${tabs}<b class="pt-title">@${esc(u.login)}'s Tree</b><button class="btn small pt-close" type="button" aria-label="Close">×</button></div>
+          <div class="pt-head">${tabs}<button class="btn small pt-close" type="button" aria-label="Close">×</button></div>
           ${treeBox}${regBox}${credit}
           ${tree.count ? `<button class="pt-cover" type="button" disabled><span>Loading…</span></button>` : ""}
         </div>
@@ -3714,6 +3716,7 @@ async function viewTree(login, params){
       [tv, reg].forEach(x => { if (x) x.hidden = m === "map"; }); if (gr) gr.hidden = m === "map" ? true : growWas; mp.hidden = m !== "map";
       const sh = $("#t-share"); if (sh) sh.hidden = m === "map";
       history.replaceState(null, "", "#/tree" + (m === "map" ? "?view=map" + (research ? "&rg=1" : "") : (research ? "?rg=1" : "")));
+      if (m !== "map") setTimeout(fitPage, 0);
       if (m === "map") { if (!lm && LF) lm = mountLifeMap($("#tm-map"), u.login, research, id => { const s = data.species.find(x => x.id === id);
           if (!s) return toast("That species isn't on your tree" + (research ? " (research grade only)" : "")); openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); });
         else if (lm) lm.then(x => x && x.fit()); } };
@@ -3728,8 +3731,8 @@ async function viewTree(login, params){
       if (book) { book.set({locked, cover: p && p.cover, avatar: p && p.avatar_url}); return; }
       book = mountBook(j, {login: u.login, cover: p && p.cover, avatar: p && p.avatar_url, title: (p && p.display_name) || "@" + u.login, sub: p && p.display_name && p.display_name.toLowerCase() !== u.login.toLowerCase() ? "@" + u.login : "", locked,
         names: new Map([[u.login.toLowerCase(), {login: u.login, name: (p && p.display_name) || u.login, avatar: (p && p.avatar_url) || u.icon_url}]])}); };
-    const close = () => { pt.classList.remove("open"); document.body.classList.remove("pt-lock"); const t = pt.querySelector('[data-view="tree"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); viz && viz.reset(); };
-    const open = () => { pt.classList.add("open"); document.body.classList.add("pt-lock"); pt.querySelector(".pt-close").focus({preventScroll: true}); };
+    const close = () => { pt.classList.remove("open"); document.body.classList.remove("pt-lock"); unfitPage(); const t = pt.querySelector('[data-view="tree"]'); if (t && t.getAttribute("aria-pressed") !== "true") t.click(); viz && viz.reset(); };
+    const open = () => { pt.classList.add("open"); document.body.classList.add("pt-lock"); pt.querySelector(".pt-close").focus({preventScroll: true}); fitPage(); };
     pt.querySelector(".pt-close").onclick = close;
     pt.addEventListener("click", e => { if (e.target === pt) close(); });
     document.addEventListener("keydown", function esc(e){ if (!document.body.contains(pt)) return document.removeEventListener("keydown", esc); if (e.key === "Escape" && pt.classList.contains("open") && !document.querySelector(".leafbox")) close(); });
@@ -3756,6 +3759,16 @@ async function viewTree(login, params){
     onLeaf: (s, from) => openLeaf(s, from, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc)
   }) : null;
   store.set(seenKey, data.species.map(s => s.id));
+  // the page is the journal page's size (remembered when a journal opens; else estimated), and the picture of the tree is fitted inside it
+  function fitPage(){ const card = $("#tv-card"), tvEl = $("#tv"); if (!card || !tvEl || card.hidden || (!mine && !$("#pt.open"))) return;
+    const m = store.get("fd.jbpage.v2") || {}, W = Math.round(card.getBoundingClientRect().width); if (!W) return;
+    card.style.height = (m[W] || Math.round(0.703 * W + 302)) + "px";
+    const svg = tvEl.querySelector(".tv-svg"); if (!svg) return; const ar = String(svg.style.aspectRatio || "").split("/").map(Number), a = ar[0] && ar[1] ? ar[0] / ar[1] : 1;
+    const cr = tvEl.querySelector(".tv-crumbs"), avail = tvEl.clientHeight - (cr ? cr.offsetHeight : 0) - 4;
+    svg.style.width = Math.max(120, Math.min(tvEl.clientWidth, avail * a)).toFixed(1) + "px"; }
+  function unfitPage(){ const card = $("#tv-card"), svg = $("#tv .tv-svg"); if (card) card.style.height = ""; if (svg) svg.style.width = ""; }
+  if (mine) setTimeout(fitPage, 0);
+  window.addEventListener("resize", function rf(){ if (!document.body.contains($("#tv-card") || document.createElement("i"))) return window.removeEventListener("resize", rf); fitPage(); });
   // ?leaf=ID (from a post's leaf button or a New Leaf stamp): zoom to that leaf on the tree and make it glow
   function showLeaf(){ const id = +params.get("leaf"); if (!id || showLeaf.done || !viz) return; showLeaf.done = 1;
     setTimeout(() => { if (!viz.showLeaf(id)) return toast("That species isn't on this tree" + (research ? " (research grade only)" : ""));
@@ -3795,6 +3808,8 @@ async function friendButton(u, onState){
   const p = sb ? await profileByLogin(u.login) : null;
   if (p && p.display_name && $("#t-name")) $("#t-name").textContent = p.display_name;
   if (p && p.avatar_url && $("#t-av")) $("#t-av").innerHTML = avatarHTML(p.avatar_url, p.display_name, "avatar me-av");   // the photo they chose on kwero
+  if (p && p.display_name && $("#tv-nm")) $("#tv-nm").textContent = p.display_name;
+  if (p && p.avatar_url && $("#tv-who .avatar")) $("#tv-who .avatar").outerHTML = avatarHTML(p.avatar_url, p.display_name || u.login, "avatar");
   if (p && p.bio && $("#t-bio")) { $("#t-bio").textContent = p.bio; $("#t-bio").hidden = false; }
   const counts = async () => { try { const c = await trackCounts(u.login, p && p.id), el = $("#t-counts"); if (!el) return;
       el.innerHTML = `<b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}` + (c.tracking != null ? ` · <b>${c.tracking.toLocaleString()}</b> following` : ""); } catch(e) {} };

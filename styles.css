@@ -1427,3 +1427,18 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .me-edit{max-width:540px;width:100%;margin:0 auto 14px}
 .priv-l{font-size:14px}
 @media (max-width:560px){.pbook .jb-cover.pc{padding:16px 26px 12px 22px}.pc-av .avatar{width:90px;height:90px;font-size:34px}.btn.pc-btn{font-size:12px;padding:4px 9px}.pc-mod{font-size:11.5px;padding:4px 6px}.pc-counts{font-size:12px}.pc-art{margin:0 -6px 0 -14px}}
+
+/* Jan 1: a tree is a page the size of a journal page (set by fitPage), with its owner's photo and name at the top left */
+.treeviz.tvp{width:100%;max-width:540px;margin-left:auto;margin-right:auto;display:flex;flex-direction:column;box-sizing:border-box}
+.treeviz.tvp #tv{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.treeviz.tvp .tv-svg{max-height:none;margin:auto}
+.tv-who{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto}
+.tv-who .avatar{width:36px;height:36px;font-size:15px;flex:none}
+.tv-nm{font:600 17px/1.15 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tv-tools{flex-wrap:nowrap}
+.prof-tree.open .pt-in{max-width:572px}
+.prof-tree.open .pt-head{justify-content:flex-end}
+.prof-tree:not(.open) .tv-who{display:none}
+@media (max-width:700px){.prof-tree.open{padding:8px 0}.prof-tree.open .pt-in{padding:10px 16px}}
+.treeviz.tvp .tv-tools .row-wrap{flex-wrap:nowrap;flex:none;gap:6px}
+.treeviz.tvp #tv-all{font-size:17px;line-height:1}
