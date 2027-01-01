@@ -295,12 +295,12 @@ const embName = nm => `<svg class="jb-emb pc-name" viewBox="0 0 380 66" role="im
 function coverHTML(o){
   o = o || {}; const nm = String(o.title || "");
   const art = o.stitch === undefined ? `<p class="pc-wait">Stitching the tree…</p>` : o.stitch || `<p class="pc-wait">No sightings yet. The tree is stitched as they come in.</p>`;
-  const see = "";   // ("See the Tree" is a button above the journal now: mountBook's drawSee)
+  const see = "";   // ("See the tree" is the leaf button right after the name: mountBook's drawSee)
   return `<div class="jb-cover pc${o.locked ? " locked" : ""}"${o.locked ? "" : ` role="button" tabindex="0" aria-label="Open the journal"`}>
     <span class="jb-band" aria-hidden="true"></span>
     <div class="pc-top">
       <div class="pc-id"><div class="pc-av">${avatarHTML(o.avatar || null, nm, "avatar")}</div>
-        <div class="pc-txt">${embName(nm)}${o.sub ? `<small class="pc-at">${esc(o.sub)}</small>` : ""}${o.bio ? `<p class="pc-bio">${esc(o.bio)}</p>` : ""}<span class="pc-counts">${o.counts || ""}</span></div></div>
+        <div class="pc-txt"><div class="pc-nm">${embName(nm)}</div>${o.sub ? `<small class="pc-at">${esc(o.sub)}</small>` : ""}${o.bio ? `<p class="pc-bio">${esc(o.bio)}</p>` : ""}<span class="pc-counts">${o.counts || ""}</span></div></div>
       <div class="pc-acts">${o.acts ? o.acts() : ""}</div>
     </div>
     <div class="pc-tree"><div class="pc-art">${art}</div>${o.locked ? `<p class="jb-lock pc-lock">${esc(o.locked)}</p>` : see}</div>
@@ -406,14 +406,17 @@ function mountBook(box, o){
     const m = store.get(JBK) || {}, W = Math.round(cv.getBoundingClientRect().width); if (!W) return;
     cv.style.height = (m[W] || Math.round(0.703 * W + 302)) + "px"; };
   const paintArt = () => { const el = box.querySelector(".pc-tree"); if (!el || o.stitch === undefined) return; const t = document.createElement("div"); t.innerHTML = coverHTML(o); el.replaceWith(t.querySelector(".pc-tree")); };
-  // "See the Tree" sits above the journal, top right (the page's ← Back link, if there is one, shares its row)
-  let seeBar = box.previousElementSibling?.classList.contains("pb-top") ? box.previousElementSibling : null;
-  if (!seeBar) { seeBar = document.createElement("div"); seeBar.className = "pb-top"; const bk = box.previousElementSibling; if (bk && bk.matches(".eyebrow.back")) seeBar.appendChild(bk); box.before(seeBar); }
-  const drawSee = () => { seeBar.querySelector(".pb-see")?.remove(); if (!o.locked && o.treeHref && o.stitch !== "") seeBar.insertAdjacentHTML("beforeend", `<a class="btn small pb-see" href="${o.treeHref}">See the Tree</a>`); };
-  if (o.login && o.stitch === undefined) stitchTree(o.login).then(svg => { o.stitch = svg || ""; drawSee(); if (document.body.contains(box) && !box.classList.contains("open")) paintArt(); }, () => { o.stitch = ""; drawSee(); paintArt(); });
-  const shut = () => { box.className = "jbook pbook"; box.innerHTML = coverHTML(o); sizeCover(); drawSee();
+  // the embroidered name's picture is cut to the name itself, so the tree's leaf button sits right after the last letter
+  const fitName = () => { const s = box.querySelector(".jb-cover .pc-name"), t = s && s.querySelector(".emb-fill"); if (!t) return;
+    const nmW = s.parentElement.getBoundingClientRect().width; let w = 0; try { w = t.getBBox().width; } catch(e) {}
+    if (!nmW || !w) return; const vw = Math.min(380, w + 12), room = nmW - (s.parentElement.querySelector(".pc-leaf") ? 38 : 0);
+    s.setAttribute("viewBox", `0 0 ${vw.toFixed(1)} 66`); s.style.width = Math.min(Math.min(nmW, 280) * vw / 380, room).toFixed(1) + "px"; };
+  const drawSee = () => { const n = box.querySelector(".jb-cover .pc-nm"); if (!n) return; n.querySelector(".pc-leaf")?.remove();
+    if (!o.locked && o.treeHref && o.stitch !== "") n.insertAdjacentHTML("beforeend", `<a class="pc-leaf" href="${o.treeHref}" title="See the tree" aria-label="See the tree">${leafIcon}</a>`); };
+  if (o.login && o.stitch === undefined) stitchTree(o.login).then(svg => { o.stitch = svg || ""; if (document.body.contains(box) && !box.classList.contains("open")) { paintArt(); drawSee(); } }, () => { o.stitch = ""; paintArt(); drawSee(); });
+  const shut = () => { box.className = "jbook pbook"; box.innerHTML = coverHTML(o); sizeCover(); drawSee(); fitName();
     stage = null; stageReady = false; wantOpen = false; clearTimeout(prepT); prepT = setTimeout(prepare, 250); };   // start building the newest page right away
-  window.addEventListener("resize", () => { if (document.body.contains(box)) sizeCover(); });
+  window.addEventListener("resize", () => { if (document.body.contains(box)) { sizeCover(); fitName(); } });
   // the Glossary is the back of the journal: it takes the pages' place (and the button turns back to the pages)
   // the Gallery is the journal's photo album, shown the same way (mode: null = the pages, "gloss" or "gal")
   const side = mode => { const gp = box.querySelector(".jb-index:not(.jb-gal-p)"), ga = box.querySelector(".jb-gal-p"), j = box.querySelector(".journal"), bi = box.querySelector(".jb-idx"), bg = box.querySelector(".jb-gal"); if (!gp || !bi) return;

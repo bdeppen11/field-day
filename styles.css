@@ -1392,7 +1392,7 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .pc-av{grid-area:av}
 .pc-av .avatar{width:100px;height:100px;font:800 38px/1 var(--display);box-shadow:0 0 0 2px #f1dcaa,0 0 0 4px rgba(0,0,0,.22),0 3px 8px rgba(0,0,0,.35)}
 .pc-txt{display:contents}
-.jb-emb.pc-name{grid-area:name;width:100%;max-width:280px;margin:0 0 -3px}
+.jb-emb.pc-name{flex:0 1 auto;min-width:0;width:100%;max-width:280px;margin:0 0 -3px}
 .pc-at{grid-area:at;font:500 13px/1.3 var(--body);color:rgba(246,234,211,.72)}
 .pc-bio{grid-area:bio;white-space:pre-line;margin:8px 0 0;font:500 14px/1.4 var(--body);color:#f6ead3;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .pc-counts{grid-area:counts;margin-top:1px;white-space:nowrap;font:500 13.5px/1.3 var(--body);color:rgba(246,234,211,.85)}
@@ -1418,10 +1418,10 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 .pc-wait{margin:auto;font:600 22px/1.2 Caveat,"Segoe Print","Bradley Hand",cursive;color:rgba(246,234,211,.7);text-align:center;padding:0 10px}
 .pc-see{position:absolute;right:0;bottom:2px;color:#f1dcaa;font:600 19px/1 Caveat,"Segoe Print","Bradley Hand",cursive;text-decoration:none;border-bottom:1.5px dashed rgba(241,220,170,.6);padding-bottom:1px}
 .pc-see:hover{color:#fff}
-.pb-top{display:flex;align-items:center;gap:10px;width:100%;max-width:540px;box-sizing:border-box;margin:0 auto;min-height:32px}
-.pb-top .eyebrow.back{margin:0}
-.pb-top .pb-see{margin-left:auto}
-.pb-top:empty{display:none}
+.pc-nm{grid-area:name;display:flex;align-items:center;gap:8px;min-width:0}
+.pc-leaf{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;border:1.5px solid rgba(246,234,211,.8);color:#f6ead3;margin-top:4px}
+.pc-leaf svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pc-leaf:hover{color:#fff;border-color:#fff}
 .jb-cover.pc.locked .pc-art{filter:blur(6px);opacity:.55}
 .pc-lock{position:absolute;left:0;right:0;top:40%;margin:0 auto;text-align:center}
 .me-edit{max-width:540px;width:100%;margin:0 auto 14px}
