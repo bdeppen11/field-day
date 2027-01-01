@@ -1252,11 +1252,12 @@ async function mapFollowing(){
   return mapPeople = {t: Date.now(), names, kwero};
 }
 // sightings with a location: everyone you follow (and you) over the past year, or one person's, all time (newest 2,000)
+const MAP_FIELDS = "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.id,taxon.rank_level,taxon.min_species_taxon_id,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url";
 async function mapSightings(logins, allTime){
   const key = (allTime ? "all:" : "yr:") + logins.map(l => l.toLowerCase()).sort().join(","), hit = mapCache.get(key); if (hit && Date.now() - hit.t < 600000) return hit.obs;
   const d1 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), chunks = [];
   for (let i = 0; i < logins.length; i += 150) chunks.push(logins.slice(i, i + 150));
-  const fields = "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url";
+  const fields = MAP_FIELDS;
   const parts = await pool(chunks, 3, async ch => { const out = [];
     for (let page = 1; page <= (allTime ? 10 : 5); page++) {   // up to 1,000 sightings per batch of people (2,000 for one person)
       const q = new URLSearchParams({user_id: ch.join(","), verifiable: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc", fields}); if (!allTime) q.set("d1", d1);
@@ -1266,123 +1267,73 @@ async function mapSightings(logins, allTime){
   const obs = parts.flat().filter(o => o.geojson && Array.isArray(o.geojson.coordinates)).slice(0, 3000);   // hidden locations come without coordinates
   mapCache.set(key, {t: Date.now(), obs}); return obs;
 }
-// ---- Your sightings on a map (your Tree tab › Map): every sighting of yours with a location, as push-pins colored by group.
-// Tap a pin: its journal entry, or its leaf on your tree. Filters: group chips and time. Fetched from iNaturalist (newest 2,000).
-// a post's Where opens your map zoomed to that sighting's pin (#/tree?view=map&obs=ID; someone else's sighting gets its own pin there)
-let mapFocus = 0;
+// a post's Where opens the map on that person's sightings, zoomed to this one (#/review/map?who=LOGIN&obs=ID)
 const mapLink = o => session && o?.user?.login && Array.isArray(o.geojson?.coordinates) ? `#/review/map?who=${encodeURIComponent(String(o.user.login).toLowerCase())}&obs=${+o.id}` : "";
-async function mountLifeMap(el, login, research, onLeaf){
-  const focus = mapFocus; mapFocus = 0; let focusMk = null;
-  const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
-  map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map);
-  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 0};
-  const panel = `<div class="pm-panel"><div class="pm-row"><span class="hint" id="lm-n" aria-live="polite">Loading your sightings…</span>
-      <select id="lm-days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="30">Past month</option></select></div>
-    <div class="pm-chips" id="lm-chips" aria-label="Groups: tap to show or hide"></div></div>`;
-  new (LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "pm-over"); d.innerHTML = panel; LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d); return d; }}))({position: "topleft"}).addTo(map);
-  const fitH = () => { if (!document.body.contains(el)) return window.removeEventListener("resize", fitH); if (el.classList.contains("map-full") || !el.offsetParent) return;
-    const tb = document.querySelector(".tabbar"), bot = tb && tb.offsetHeight ? tb.offsetHeight : 0;
-    el.style.height = Math.max(340, Math.round(innerHeight - (el.getBoundingClientRect().top + window.scrollY) - bot - 10)) + "px"; map.invalidateSize(); };
-  window.addEventListener("resize", fitH); setTimeout(fitH, 30);
-  let obs = [];
-  try { for (let page = 1, total = Infinity; (page - 1) * 200 < total && page <= 10; page++) {
-      const q = new URLSearchParams({user_login: login, per_page: "200", page: String(page), order_by: "observed_on", order: "desc",
-        fields: "id,observed_on,obscured,geojson,quality_grade,taxon.id,taxon.min_species_taxon_id,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url"});
-      if (research) q.set("quality_grade", "research"); else q.set("verifiable", "true");
-      const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) break;
-      const j = await r.json(); total = j.total_results || 0; obs.push(...(j.results || []).filter(o => o.geojson && Array.isArray(o.geojson.coordinates)));
-      const n = $("#lm-n"); if (n) n.textContent = `Loading your sightings… ${obs.length.toLocaleString()}`; if (!document.body.contains(el)) return;
-      if (page * 200 < total) await sleep(1000); } }
-  catch(e) { const n = $("#lm-n"); if (n) n.textContent = "Couldn't reach iNaturalist."; return; }
-  const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
-  let fitted = false;
-  // the sighting you came from, if it isn't one of the pins (someone else's, or not in this list): fetch it and give it its own pin
-  if (focus && !obs.some(o => o.id === focus)) { try {
-      const q = new URLSearchParams({id: String(focus), fields: "id,observed_on,obscured,geojson,taxon.id,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url,user.login,user.name"});
-      const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); const o = r.ok ? (await r.json()).results?.[0] : null;
-      if (o && Array.isArray(o.geojson?.coordinates) && document.body.contains(el)) { const [lng, lat] = o.geojson.coordinates, sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"),
-          photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "", who = o.user?.name || (o.user?.login ? "@" + o.user.login : "");
-        focusMk = LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true, zIndexOffset: 1000}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${who ? esc(who) + " · " : ""}${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
-          <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a></div></div>`, {maxWidth: 220}).addTo(map); fitted = true; } } catch(e) {} }
-  const paint = () => { layer.clearLayers(); const cut = st.days ? Date.now() - st.days * 864e5 : 0, counts = {}, pts = [];
-    const keep = obs.filter(o => { if (cut && Date.parse((o.observed_on || "") + "T12:00:00") < cut) return false; const g = groupOf(o); counts[g] = (counts[g] || 0) + 1; return st.groups.has(g); });
-    $("#lm-chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k]}</small></button>`).join("")
-      + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
-    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
-      const leafId = o.taxon ? (o.taxon.min_species_taxon_id || o.taxon.id) : 0;
-      const mk = LF.marker([lat, lng], {icon: pinIcon(color(groupOf(o)), o.obscured), riseOnHover: true}).bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
-        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leafId ? `<button class="btn small lm-leaf" type="button" data-leaf="${leafId}" title="See this leaf on your tree" aria-label="See this leaf on your tree">${leafIcon}</button>` : ""}</div></div>`, {maxWidth: 220}).addTo(layer);
-      if (focus && o.id === focus && !focusMk) { focusMk = mk; fitted = true; }
-      pts.push([lat, lng]); });
-    $("#lm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 1990 ? " (newest 2,000)" : ""}`;
-    if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 120], paddingBottomRight: [30, 30], maxZoom: 12}); } };
-  el.addEventListener("click", e => { const b = e.target.closest(".lm-leaf"); if (b) { map.closePopup(); onLeaf(+b.dataset.leaf); } });
-  $("#lm-chips").onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; const g = b.dataset.g;
-    if (g === "*") MAP_GROUPS.forEach(x => st.groups.add(x[0])); else if (st.groups.size === MAP_GROUPS.length) { st.groups.clear(); st.groups.add(g); }
-    else if (st.groups.has(g)) { st.groups.delete(g); if (!st.groups.size) MAP_GROUPS.forEach(x => st.groups.add(x[0])); } else st.groups.add(g); paint(); };
-  $("#lm-days").onchange = e => { st.days = +e.target.value; paint(); };
-  paint();
-  if (focusMk) { const mk = focusMk; setTimeout(() => { fitH(); map.setView(mk.getLatLng(), 15, {animate: false}); const pp = mk.getPopup(); if (pp) pp.options.autoPanPaddingTopLeft = LF.point(20, 140); mk.openPopup(); }, 60);   // (the popup opens clear of the floating panel)
-    if (!obs.some(o => o.id === focus)) toast("Not one of your sightings: it has its own pin"); }
-  else if (focus) toast("That sighting's location isn't on your map");
-  return {fit: () => { fitH(); map.invalidateSize(); }};
-}
 async function viewReviewMap(){
   if (!session) return viewExplain("review");
   handFont();
-  const hp = new URLSearchParams(location.hash.split("?")[1] || ""), me = (profile?.inat_login || "").toLowerCase();
-  let focus = +hp.get("obs") || 0;
-  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: false, who: String(hp.get("who") || "").toLowerCase()};
-  if (st.who) st.days = 0;   // one person: all their sightings
+  const hp = new URLSearchParams(location.hash.split("?")[1] || "");
   view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1>${reviewTabs("map")}</section>
     <section class="pm">
       <div class="pm-map" id="pm-map" aria-label="Map of sightings"></div>
       <p class="hint" style="margin:0">Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species.</p>
     </section>`;
+  mountSightingsMap($("#pm-map"), {who: hp.get("who"), obs: +hp.get("obs") || 0, url: true});
+}
+// The one map (Peer Review › Map, and Map on your Tree tab): push-pins colored by group. Whose: you & everyone you follow
+// (past year), you, or one person (all their sightings). Filters: time, research grade, group chips. Tap a pin: its journal
+// entry, its leaf, and Message. opt: {who, obs (zoom to it), rg, url (keep the address in step), onLeaf(taxonId, login)}
+function mountSightingsMap(el, opt){
+  const me = (profile?.inat_login || "").toLowerCase(), q = s => el.querySelector(s);
+  let focus = opt.obs || 0;
+  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: !!opt.rg, who: String(opt.who || "").toLowerCase()};
+  if (st.who) st.days = 0;   // one person: all their sightings
   // the controls float on the map (so the map can fill the page, and they come along in full screen)
   const panel = `<div class="pm-panel">
-      <label class="pm-row pm-wl"><span>Showing</span><select id="pm-who" class="pm-who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></label>
-      <div class="pm-row"><span class="hint" id="pm-n" aria-live="polite">Loading…</span><button class="pm-ft" type="button" id="pm-ft" aria-expanded="false">Filters ▾</button></div>
-      <div class="pm-filters" id="pm-fbody" hidden><select id="pm-days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
-        <label class="check"><input type="checkbox" id="pm-rg"> Research grade only</label></div>
-      <div class="pm-chips" id="pm-chips" aria-label="Groups"></div></div>`;
-  const el = $("#pm-map"); if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return; }
+      <label class="pm-row pm-wl"><span>Showing</span><select class="pm-who" data-f="who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></label>
+      <div class="pm-row"><span class="hint" data-f="n" aria-live="polite">Loading…</span><button class="pm-ft" type="button" data-f="ft" aria-expanded="false">Filters ▾</button></div>
+      <div class="pm-filters" data-f="fbody" hidden><select data-f="days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
+        <label class="check"><input type="checkbox" data-f="rg"${st.rg ? " checked" : ""}> Research grade only</label></div>
+      <div class="pm-chips" data-f="chips" aria-label="Groups"></div></div>`;
+  if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return null; }
   const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
   new (LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "pm-over"); d.innerHTML = panel; LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d); return d; }}))({position: "topleft"}).addTo(map);
-  $("#pm-ft").onclick = e => { const b = e.currentTarget, on = $("#pm-fbody").hidden; $("#pm-fbody").hidden = !on; b.setAttribute("aria-expanded", on); b.textContent = on ? "Filters ▴" : "Filters ▾"; };
+  const f = k => q(`[data-f="${k}"]`);
+  f("ft").onclick = e => { const b = e.currentTarget, on = f("fbody").hidden; f("fbody").hidden = !on; b.setAttribute("aria-expanded", on); b.textContent = on ? "Filters ▴" : "Filters ▾"; };
   map.setView([39, -95], 3); const layer = LF.layerGroup().addTo(map);
   // the map fills the rest of the screen, down to the tab bar (⤢ makes it truly full screen)
-  const fitH = () => { if (!document.body.contains(el)) return window.removeEventListener("resize", fitH); if (el.classList.contains("map-full")) return;
+  const fitH = () => { if (!document.body.contains(el)) return window.removeEventListener("resize", fitH); if (el.classList.contains("map-full") || !el.offsetParent) return;
     const tb = document.querySelector(".tabbar"), bot = tb && tb.offsetHeight ? tb.offsetHeight : 0;
     el.style.height = Math.max(340, Math.round(innerHeight - (el.getBoundingClientRect().top + window.scrollY) - bot - 10)) + "px"; map.invalidateSize(); };
   window.addEventListener("resize", fitH); setTimeout(fitH, 30); setTimeout(fitH, 400);
   let people = null, obs = [], fitted = false, extra = null;
   const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
-  const nameOf = l => people?.names.get(l)?.name || extra?.name || l;
+  const nameOf = l => l === me ? (profile?.display_name || l) : people?.names.get(l)?.name || extra?.name || l;
   const paint = () => { layer.clearLayers();
     const cut = Date.now() - st.days * 864e5 - 864e5 / 2, counts = {}, marks = new Map();
     const keep = obs.filter(o => { const when = Date.parse(o.time_observed_at || o.observed_on || 0); if (st.days && when < cut && o.id !== focus) return false;
       if (st.rg && o.quality_grade !== "research") return false;
       const g = groupOf(o); counts[g] = (counts[g] || 0) + 1; return st.groups.has(g) || o.id === focus; });
-    $("#pm-chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k] || 0}</small></button>`).join("")
+    f("chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k] || 0}</small></button>`).join("")
       + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
     const pts = [];
-    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, c = color(groupOf(o)), login = o.user?.login || "";
+    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, c = color(groupOf(o)), login = o.user?.login || "", l = login.toLowerCase();
       const m = LF.marker([lat, lng], {icon: pinIcon(c, o.obscured), riseOnHover: true});
       const sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
-      const canDm = login && login.toLowerCase() !== me && (people?.kwero.has(login.toLowerCase()) || extra?.kwero);
-      m.bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(nameOf(login.toLowerCase()))} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
-        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`, {maxWidth: 220});
+      const canDm = login && l !== me && (people?.kwero.has(l) || extra?.kwero), leafId = o.taxon?.min_species_taxon_id || ((o.taxon?.rank_level || 99) <= 10 ? o.taxon?.id : 0);
+      const leaf = leafId && login ? `<a class="btn small lm-leaf" href="${l === me ? "#/tree" : "#/tree/" + encodeURIComponent(login)}?leaf=${leafId}" data-leaf="${leafId}" data-login="${esc(l)}" title="See this leaf on the tree" aria-label="See this leaf on the tree">${leafIcon}</a>` : "";
+      m.bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(nameOf(l))} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
+        <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${leaf}${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`, {maxWidth: 220});
       m.addTo(layer); pts.push([lat, lng]); marks.set(o.id, m); });
-    $("#pm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 3000 ? " (latest 3,000)" : ""}`;
+    f("n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 3000 ? " (latest 3,000)" : ""}`;
     const fm = focus && marks.get(focus);
     if (fm) { focus = 0; fitted = true; setTimeout(() => { fitH(); map.setView(fm.getLatLng(), 15, {animate: false}); const pp = fm.getPopup(); if (pp) pp.options.autoPanPaddingTopLeft = LF.point(20, 150); fm.openPopup(); }, 60); }
     else if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 150], paddingBottomRight: [30, 30], maxZoom: 12}); } };
-  const options = () => { const sel = $("#pm-who"), others = [...people.names.keys()].filter(l => l !== me).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const options = () => { const sel = f("who"), others = [...people.names.keys()].filter(l => l !== me).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
     sel.innerHTML = `<option value="">You &amp; everyone you follow</option>` + (me ? `<option value="${esc(me)}">You</option>` : "")
       + others.map(l => `<option value="${esc(l)}">${esc(nameOf(l))}</option>`).join("") + (extra ? `<option value="${esc(extra.l)}">${esc(extra.name)}</option>` : "");
-    sel.value = st.who; $("#pm-days").value = String(st.days); };
-  const load = async () => { $("#pm-n").textContent = "Loading…"; layer.clearLayers(); obs = []; fitted = false;
+    sel.value = st.who; f("days").value = String(st.days); };
+  const load = async () => { f("n").textContent = "Loading…"; layer.clearLayers(); obs = []; fitted = false;
     try {
       if (!people) people = await mapFollowing();
       // a link to someone you don't follow shows just their sightings (they're not added to the list of people you follow)
@@ -1393,23 +1344,26 @@ async function viewReviewMap(){
       const logins = st.who ? [people.names.get(st.who)?.login || st.who] : [...people.names.values()].map(p => p.login);
       obs = logins.length ? await mapSightings(logins, !!st.who) : [];
       // the sighting you came from, if it isn't among them: fetch it so it still gets its pin
-      if (focus && !obs.some(o => o.id === focus)) { const q = new URLSearchParams({id: String(focus), fields: "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url"});
-        const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); const o = r.ok ? (await r.json()).results?.[0] : null;
+      if (focus && !obs.some(o => o.id === focus)) { const qs = new URLSearchParams({id: String(focus), fields: MAP_FIELDS});
+        const r = await fetch("https://api.inaturalist.org/v2/observations?" + qs, {headers: {Accept: "application/json"}}); const o = r.ok ? (await r.json()).results?.[0] : null;
         if (o && Array.isArray(o.geojson?.coordinates)) obs = [o, ...obs]; }
-    } catch(e) { $("#pm-n").textContent = "Couldn't reach iNaturalist."; return; }
+    } catch(e) { f("n").textContent = "Couldn't reach iNaturalist."; return; }
     if (!document.body.contains(el)) return;
     paint();
-    if (!obs.length) $("#pm-n").textContent = st.who ? "No sightings with a location yet." : (people.names.size > 1 ? "No sightings in the past year." : "No sightings in the past year. Follow people to see theirs."); };
-  $("#pm-who").onchange = e => { st.who = e.target.value; st.days = st.who ? 0 : 365; focus = 0;
-    history.replaceState(null, "", "#/review/map" + (st.who ? "?who=" + encodeURIComponent(st.who) : "")); load(); };
-  $("#pm-chips").onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; const g = b.dataset.g;
+    if (!obs.length) f("n").textContent = st.who ? "No sightings with a location yet." : (people.names.size > 1 ? "No sightings in the past year." : "No sightings in the past year. Follow people to see theirs."); };
+  f("who").onchange = e => { st.who = e.target.value; st.days = st.who ? 0 : 365; focus = 0;
+    if (opt.url) history.replaceState(null, "", "#/review/map" + (st.who ? "?who=" + encodeURIComponent(st.who) : "")); load(); };
+  f("chips").onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; const g = b.dataset.g;
     if (g === "*") MAP_GROUPS.forEach(x => st.groups.add(x[0]));
     else if (st.groups.size === MAP_GROUPS.length) { st.groups.clear(); st.groups.add(g); }   // first tap: show only that group
     else if (st.groups.has(g)) { st.groups.delete(g); if (!st.groups.size) MAP_GROUPS.forEach(x => st.groups.add(x[0])); } else st.groups.add(g);
     paint(); };
-  $("#pm-days").onchange = e => { st.days = +e.target.value; paint(); };
-  $("#pm-rg").onchange = e => { st.rg = e.target.checked; paint(); };
+  f("days").onchange = e => { st.days = +e.target.value; paint(); };
+  f("rg").onchange = e => { st.rg = e.target.checked; paint(); };
+  // the leaf button: on your own Tree tab it opens the leaf page right there; elsewhere it follows its link to the tree
+  if (opt.onLeaf) el.addEventListener("click", e => { const b = e.target.closest(".lm-leaf"); if (!b) return; e.preventDefault(); map.closePopup(); opt.onLeaf(+b.dataset.leaf, b.dataset.login); });
   load();
+  return {fit: fitH};
 }
 async function viewStream(){
   if (!session) return viewExplain("review");
@@ -3736,9 +3690,9 @@ async function viewTree(login, params){
       const sh = $("#t-share"); if (sh) sh.hidden = m === "map";
       history.replaceState(null, "", "#/tree" + (m === "map" ? "?view=map" + (research ? "&rg=1" : "") : (research ? "?rg=1" : "")));
       if (m !== "map") setTimeout(fitPage, 0);
-      if (m === "map") { if (!lm && LF) lm = mountLifeMap($("#tm-map"), u.login, research, id => { const s = data.species.find(x => x.id === id);
-          if (!s) return toast("That species isn't on your tree" + (research ? " (research grade only)" : "")); openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); });
-        else if (lm) lm.then(x => x && x.fit()); } };
+      if (m === "map") { if (!lm && LF) lm = mountSightingsMap($("#tm-map"), {who: u.login, obs: +params.get("obs") || 0, rg: research, onLeaf: (id, l) => { if (l !== u.login.toLowerCase()) { location.hash = "#/tree/" + encodeURIComponent(l) + "?leaf=" + id; return; }
+          const s = data.species.find(x => x.id === id); if (!s) return toast("That species isn't on your tree" + (research ? " (research grade only)" : "")); openLeaf(s, null, photos[s.id], leafColor(s), u.login, research, details[s.id]?.anc); }});
+        else if (lm) lm.fit(); } };
     $("#t-mode").onclick = e => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m); };
     if (params.get("view") === "map") setTimeout(() => setMode("map"), 0); }
   if (!mine) {   // the preview opens big only if their profile is public or you follow them
@@ -4144,7 +4098,7 @@ async function route(){
     else if (parts[0]==="admin") await viewAdmin(params);
     else if (parts[0]==="dm") await (parts[1] ? viewThread(decodeURIComponent(parts[1]), params) : viewInbox());
     else if (parts[0]==="post" && parts[1]) await viewPost(+parts[1]);
-    else if (parts[0]==="tree") { if (!parts[1] && params.get("obs")) mapFocus = +params.get("obs") || 0;
+    else if (parts[0]==="tree") {
       const who = parts[1] ? decodeURIComponent(parts[1]) : "", mineT = who && profile?.inat_login && who.toLowerCase() === profile.inat_login.toLowerCase();
       if (who && !mineT && !params.get("leaf") && params.get("open") !== "1" && params.get("rg") !== "1") await viewProfile(who);   // someone's profile = their journal
       else await viewTree(who || profile?.inat_login, params); }
