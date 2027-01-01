@@ -548,7 +548,7 @@ async function viewMe(params){
       acts: () => `<button class="btn small pc-btn pc-ico" type="button" data-act="edit" aria-label="Edit profile" title="Edit profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>${isAdmin ? `<a class="btn small pc-btn pc-ico" href="#/admin" aria-label="Admin" title="Admin"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg></a>` : ""}`,
       names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]])});
     $("#me-journal").addEventListener("click", e => { if (e.target.closest('[data-act="edit"]')) editMode(true); });
-    { const ent = +params.get("entry"); if (ent) myBook.openAt(ent).then(ok => { if (!ok && location.hash.includes("entry=" + ent)) location.replace("#/post/" + ent); }); }
+    { const ent = +params.get("entry"); if (ent) myBook.openAt(ent); }
     trackCounts(profile.inat_login, session.user.id).then(c => { counts = `<a href="#/me/following"><span class="pc-c"><b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}</span><span class="pc-c"><b>${(c.tracking || 0).toLocaleString()}</b> following</span></a>`; drawView(); }, () => {});
     sb.rpc("is_admin").then(({ data }) => { if (data) { isAdmin = true; drawView(); } }, () => {});
   }
@@ -672,7 +672,7 @@ async function viewProfile(login, params){
   box.innerHTML = "";
   const book = mountBook(box, {...st, locked: lockText(), counts});
   loadCounts();
-  { const ent = +(params && params.get("entry")); if (ent) book.openAt(ent).then(ok => { if (!ok && location.hash.includes("entry=" + ent)) location.replace("#/post/" + ent); }); }
+  { const ent = +(params && params.get("entry")); if (ent) book.openAt(ent); }   // (a private journal just stays on its cover)
   box.addEventListener("click", async e => { const a = e.target.closest("[data-act]")?.dataset.act; if (!a) return;
     if (a === "share") copy(location.origin + "/t/" + encodeURIComponent(L), "Profile link copied", `@${L} on kwero`);
     else if (a === "mod" && p) moderate({id: p.id, name: p.display_name || L, kind: "profile", ref: L, after: () => viewProfile(login)});
@@ -1146,16 +1146,15 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") $("#notes-po
 setInterval(() => { if (session && !document.hidden) { loadNotes(); loadDMCount(); } }, 120000);
 
 // one sighting on its own page (where a notification leads): the same journal entry, with its chirps and comments
+// a sighting has one home: its page in its owner's field journal, on their profile. #/post/ID links (notifications, leaf pages,
+// shared sightings…) go there, with the journal opened to that page.
 async function viewPost(id){
-  handFont();
-  view.innerHTML = `<section class="lhead s-head hand-head">${backLink("#/review", "Back", true)}<h1 class="hand-title">Sighting</h1></section><section class="feed-col journal" id="one"><div class="empty">Loading…</div></section>`;
+  view.innerHTML = `<div class="empty">Loading…</div>`;
   let o = null; try { o = (await inat("/observations", {id, per_page: 1})).results?.[0]; } catch(e) {}
-  const box = $("#one"); if (!box) return;
-  if (!o) { box.innerHTML = `<div class="err">Couldn't find that sighting on iNaturalist.</div>`; return; }
-  const login = o.user.login, p = sb ? await profileByLogin(login) : null, mine = (profile?.inat_login || "").toLowerCase() === login.toLowerCase();
-  mountJournal(box, {logins: [login], ids: [id], since: null, sheets: true,
-    names: new Map([[login.toLowerCase(), {login, name: p?.display_name || o.user.name || login, avatar: p?.avatar_url || null, me: mine}]]),
-    end: () => `<a href="${esc(o.uri || "https://www.inaturalist.org/observations/" + o.id)}" target="_blank" rel="noopener">Open on iNaturalist ↗</a> · <a href="#/review">← Peer Review</a>`});
+  if (!location.hash.startsWith("#/post/" + id)) return;
+  if (!o || !o.user?.login) { view.innerHTML = `${backLink("#/review", "Back", true)}<div class="err">Couldn't find that sighting on iNaturalist.</div>`; return; }
+  const login = o.user.login, mine = (profile?.inat_login || "").toLowerCase() === login.toLowerCase();
+  location.replace((mine && session ? "#/me" : "#/tree/" + encodeURIComponent(login)) + "?entry=" + id);
 }
 
 // ---------- Feed tab ----------
