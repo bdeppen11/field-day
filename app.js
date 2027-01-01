@@ -477,7 +477,7 @@ async function viewMe(params){
       acts: () => `<button class="btn small pc-btn pc-ico" type="button" data-act="edit" aria-label="Edit profile" title="Edit profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>${isAdmin ? `<a class="btn small pc-btn pc-ico" href="#/admin" aria-label="Admin" title="Admin"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></svg></a>` : ""}`,
       names: new Map([[profile.inat_login.toLowerCase(), {login: profile.inat_login, name: profile.display_name || profile.inat_login, avatar: photo, me: true}]])});
     $("#me-journal").addEventListener("click", e => { if (e.target.closest('[data-act="edit"]')) editMode(true); });
-    trackCounts(profile.inat_login, session.user.id).then(c => { counts = `<a href="#/me/following"><b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"} · <b>${(c.tracking || 0).toLocaleString()}</b> following</a>`; drawView(); }, () => {});
+    trackCounts(profile.inat_login, session.user.id).then(c => { counts = `<a href="#/me/following"><span class="pc-c"><b>${c.trackers.toLocaleString()}</b> follower${c.trackers === 1 ? "" : "s"}</span><span class="pc-c"><b>${(c.tracking || 0).toLocaleString()}</b> following</span></a>`; drawView(); }, () => {});
     sb.rpc("is_admin").then(({ data }) => { if (data) { isAdmin = true; drawView(); } }, () => {});
   }
   // public / private (in the edit form), saved as soon as you pick one
@@ -587,10 +587,10 @@ async function viewProfile(login){
   const st = {login: L, title: (p && p.display_name) || (u && u.name) || "@" + L, avatar: (p && p.avatar_url) || (u && u.icon_url) || null, bio: (p && p.bio) || "",
     sub: "@" + L + (p && p.inat_verified ? " ✓" : ""), treeHref: "#/tree/" + encodeURIComponent(L) + "?open=1",
     names: new Map([[L.toLowerCase(), {login: L, name: (p && p.display_name) || L, avatar: (p && p.avatar_url) || (u && u.icon_url)}]]),
-    acts: () => `${session ? `<button class="btn small pc-btn${following ? "" : " primary"}" type="button" data-act="follow">${following ? "Following ✓" : "Follow"}</button>`
-        : `<a class="btn small pc-btn primary" href="#/login?next=${encodeURIComponent("tree/" + L)}">Follow</a>`}
-      ${p && session ? `<a class="btn small pc-btn" href="#/dm/${encodeURIComponent(L)}">Message</a>` : ""}
-      <button class="btn small pc-btn" type="button" data-act="share">Share</button>
+    acts: () => `${session ? `<button class="btn small pc-btn pc-ico${following ? "" : " primary"}" type="button" data-act="follow" aria-label="${following ? "Following (tap to unfollow)" : "Follow"}" title="${following ? "Following (tap to unfollow)" : "Follow"}">${following ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M16 11l2 2 4-4"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M19 8v6M16 11h6"/></svg>'}</button>`
+        : `<a class="btn small pc-btn pc-ico primary" href="#/login?next=${encodeURIComponent("tree/" + L)}" aria-label="Follow" title="Follow"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M19 8v6M16 11h6"/></svg></a>`}
+      ${p && session ? `<a class="btn small pc-btn pc-ico" href="#/dm/${encodeURIComponent(L)}" aria-label="Message" title="Message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg></a>` : ""}
+      <button class="btn small pc-btn pc-ico" type="button" data-act="share" aria-label="Share profile" title="Share profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
       ${p && session ? `<button class="pc-mod" type="button" data-act="mod">Report or Block</button>` : ""}`};
   const lockText = () => p && p.private && !following ? `Private journal. ${session ? "Follow" : "Sign in and follow"} @${L} to open it.` : "";
   const loadCounts = async () => { try { const c = await trackCounts(L, p && p.id);
