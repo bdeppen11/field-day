@@ -346,7 +346,7 @@ async function stitchTree(login){
 async function journalIndex(panel, login){
   if (panel.dataset.ready) { panel.querySelector(".ji-q")?.focus({preventScroll: true}); return; }
   panel.dataset.ready = 1;
-  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Glossary</h3><p class="gl-sub">Every sighting in this journal, A to Z. Tap one to turn to its page.</p></div>
+  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Glossary</h3></div>
     <label class="gl-search"><span aria-hidden="true">⌕</span><input class="ji-q" type="search" placeholder="Look up a species, scientific name, place or date…" aria-label="Search the glossary" autocomplete="off"></label><p class="hint ji-n">Loading the glossary…</p><div class="ji-list"></div>`;
   const key = "fd.jindex.v2:" + login.toLowerCase(), hit = store.get(key); let rows = hit && Date.now() - hit.t < 6 * 36e5 ? hit.r : null;
   if (!rows) { rows = [];
@@ -370,7 +370,7 @@ async function journalIndex(panel, login){
   const count = () => { const v = norm(qi.value.trim()); let k = 0;
     list.querySelectorAll(".ji-row").forEach(a => { const on = !v || a.dataset.q.includes(v); a.hidden = !on; if (on) k++; });
     list.querySelectorAll(".ji-l").forEach(h => { let x = h.nextElementSibling, any = false; while (x && !x.matches(".ji-l")) { if (!x.hidden) any = true; x = x.nextElementSibling; } h.hidden = !any; });
-    n.textContent = v ? `${k.toLocaleString()} of ${rows.length.toLocaleString()} sightings` : `${rows.length.toLocaleString()} sightings with photos${rows.length >= 2000 ? " (the newest 2,000)" : ""}. Tap one to open it.`; };
+    n.textContent = v ? `${k.toLocaleString()} of ${rows.length.toLocaleString()} sightings` : `${rows.length.toLocaleString()} sightings with photos${rows.length >= 2000 ? " (the newest 2,000)" : ""}`; };
   qi.oninput = count; count(); qi.focus({preventScroll: true});
 }
 // The journal's Gallery: every photo from someone's sightings (newest first, up to 4 a sighting, newest 2,000 sightings),
@@ -378,7 +378,7 @@ async function journalIndex(panel, login){
 const galCache = new Map();
 async function journalGallery(panel, login){
   if (panel.dataset.ready) return; panel.dataset.ready = 1;
-  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Gallery</h3><p class="gl-sub">Every photo in this journal, newest first. Tap one to see it bigger.</p></div><p class="hint ji-n">Loading the gallery…</p><div class="gal-grid"></div>`;
+  panel.innerHTML = `<div class="gl-head"><h3 class="gl-title">Gallery</h3></div><p class="hint ji-n">Loading the gallery…</p><div class="gal-grid"></div>`;
   const grid = panel.querySelector(".gal-grid"), n = panel.querySelector(".ji-n"), items = panel._items = [];
   const add = list => { let h = ""; list.forEach(it => { h += `<button class="gal-t" type="button" data-k="${it.k}" aria-label="${esc(it.n)}"><img loading="lazy" alt="" src="${esc(it.s)}"></button>`; }); grid.insertAdjacentHTML("beforeend", h); };
   const key = login.toLowerCase(), hit = galCache.get(key);
@@ -501,7 +501,7 @@ async function viewMe(params){
           </div>
         </div>
         <div class="me-adj" id="p-adjbox" hidden>
-          <div class="me-adj-h"><b>Adjust your photo</b><span class="hint">Drag to move it. Zoom with the slider (or scroll / pinch).</span></div>
+          <div class="me-adj-h"><b>Adjust your photo</b></div>
           <div class="me-adj-row"><div class="me-adj-stage" id="p-stage"></div>
             <div class="me-adj-ctl"><label for="p-zoom" class="me-zoom"><span>Zoom</span><input id="p-zoom" type="range" min="1" max="5" step="0.01" value="1"></label>
               <div class="row-wrap"><button class="btn small primary" type="button" id="p-adj-save">Save</button><button class="btn small" type="button" id="p-adj-reset">Reset</button><button class="btn small" type="button" id="p-adj-cancel">Cancel</button></div></div></div>
@@ -593,7 +593,7 @@ async function viewMe(params){
   $("#p-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; $("#p-status").textContent = "Saving photo…";
     try { const blob = await fitJpeg(f), path = session.user.id + ".jpg";
       const { error } = await sb.storage.from("avatars").upload(path, blob, {upsert: true, contentType: "image/jpeg", cacheControl: "300"}); if (error) throw error;
-      await setPhoto(withFit(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now(), {z: 1, x: 50, y: 50})); $("#p-status").textContent = "Photo saved. Drag and zoom to frame it.";
+      await setPhoto(withFit(sb.storage.from("avatars").getPublicUrl(path).data.publicUrl + "?v=" + Date.now(), {z: 1, x: 50, y: 50})); $("#p-status").textContent = "Photo saved.";
       openAdjust(); }
     catch(x) { $("#p-status").textContent = ""; const err = $("#p-err"); err.textContent = "Couldn't save your photo: " + errMsg(x); err.hidden = false; } };
   $("#p-rm").onclick = async () => { try { await sb.storage.from("avatars").remove([session.user.id + ".jpg"]); await setPhoto(null); $("#p-status").textContent = "Photo removed."; }
@@ -998,7 +998,7 @@ async function viewDaily(){
 async function viewLeagues(past){
   await dpLoadQueue();
   const dpP = dpFor(dpDay());
-  view.innerHTML = `<a class="dp-card" href="#/daily"><small>Daily Challenge · today</small><b>${esc(dpP.name)}</b><span>${esc(dpP.modeName)} · everyone plays · tap to see the board</span></a>
+  view.innerHTML = `<a class="dp-card" href="#/daily"><small>Daily Challenge · today</small><b>${esc(dpP.name)}</b><span>${esc(dpP.modeName)} · everyone plays</span></a>
     <section class="lg-acts">
       <a class="lg-act" href="#/join"><b>Join a League</b><small>Browse public leagues, or enter a private one</small></a>
       <a class="lg-act primary" href="#/new"><b>Start a League</b><small>Choose what counts and invite your friends</small></a></section>
@@ -1322,7 +1322,7 @@ async function viewReviewMap(){
   view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1>${reviewTabs("map")}</section>
     <section class="pm">
       <div class="pm-map" id="pm-map" aria-label="Map of sightings"></div>
-      <p class="hint" style="margin:0">Each pin is a sighting from the past year (tap it). Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species; hidden locations aren't shown. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
+      <p class="hint" style="margin:0">Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
     </section>`;
   // the controls float on the map (so the map can fill the page, and they come along in full screen)
   const panel = `<div class="pm-panel">
@@ -3662,7 +3662,7 @@ async function viewTree(login, params){
     return html + (last !== null ? `</ul></div>` : "") + `<p class="muted reg-none" hidden>No species match.</p>`; };
   const shareUrl = location.origin + "/t/" + encodeURIComponent(u.login);   // /t/LOGIN: a link with a picture of the tree in its preview
   const treeBox = tree.count ? `<section class="card treeviz" id="tv-card"${viewMode === "tree" ? "" : " hidden"}>
-      <div class="tv-tools"><span class="hint">Tap a branch to zoom in, a leaf to open its journal entry. Drag to move.</span>
+      <div class="tv-tools"><span></span>
         <span class="row-wrap"><button class="btn small" type="button" id="tv-out" aria-label="Zoom out">−</button><button class="btn small" type="button" id="tv-in" aria-label="Zoom in">+</button><button class="btn small" type="button" id="tv-all">Whole Tree</button></span></div>
       <div id="tv"></div><div id="tv-pop"></div>
       <button class="tv-rg" type="button" id="t-rg" aria-pressed="${research}" title="${research ? "Showing research-grade sightings only. Tap to show all." : "Show only research-grade sightings"}">✓ Research Grade</button></section>` : "";
