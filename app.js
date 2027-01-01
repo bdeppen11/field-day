@@ -1234,39 +1234,43 @@ const pinIcons = new Map();
 const pinIcon = (c, approx) => { const k = c + (approx ? ":a" : ""); if (!pinIcons.has(k)) pinIcons.set(k, LF.divIcon({className: "pm-pin" + (approx ? " approx" : ""), iconSize: [24, 36], iconAnchor: [12, 35], popupAnchor: [0, -30],
   html: `<svg viewBox="0 0 24 36" width="24" height="36" aria-hidden="true"><path d="M12 19.5 12.6 34.4 11.4 34.4Z" fill="#7a7f86"/>`   // flat: just the group's color, no shading
     + `<path d="M8 13.5h8l-1.6 6.5H9.6Z" fill="${c}"/><rect x="5.5" y="12" width="13" height="3" rx="1.5" fill="${c}"/><circle cx="12" cy="8" r="7.2" fill="${c}"/></svg>`})); return pinIcons.get(k); };
-const mapCache = new Map();   // scope → {t, obs, kwero:Set of logins on kwero, names:Map}
+// The one map (Peer Review › Map): pins for you and the people you follow, never everyone on kwero.
+// Whose pins: "You & everyone you follow" (the past year), "You", or one person (all their sightings). A post's Where link
+// opens it on that person alone, zoomed to the sighting (#/review/map?who=LOGIN&obs=ID).
+const mapCache = new Map();   // key → {t, obs}
+let mapPeople = null;          // {t, names: Map(login → {login, name}), kwero: Set of logins on kwero}
 // one small button beside the Peer Review title: Map from the journal, Journal from the map
 const reviewTabs = on => on === "map" ? `<a class="tab pr-switch" href="#/review">Journal</a>` : `<a class="tab pr-switch" href="#/review/map">Map</a>`;
-async function mapSightings(scope){
-  const hit = mapCache.get(scope); if (hit && Date.now() - hit.t < 600000) return hit;
+async function mapFollowing(){
+  if (mapPeople && Date.now() - mapPeople.t < 600000) return mapPeople;
   const meId = session.user.id, me = (profile?.inat_login || "").toLowerCase(), names = new Map(), kwero = new Set();
-  if (scope === "everyone") {
-    const { data: P } = await sb.from("profiles").select("inat_login, display_name, private").not("inat_login", "is", null).limit(5000);
-    (P || []).forEach(p => { const l = String(p.inat_login || "").toLowerCase(); if (!l) return; kwero.add(l); if (!p.private || l === me) names.set(l, {login: p.inat_login, name: p.display_name || p.inat_login}); });
-  } else {
-    const { data: F } = await sb.from("friends").select("inat_login").eq("owner", meId);
-    (F || []).forEach(r => names.set(r.inat_login.toLowerCase(), {login: r.inat_login, name: r.inat_login}));
-    if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login});
-    if (names.size) { const { data: P } = await sb.from("profiles").select("inat_login, display_name").in("inat_login", [...names.values()].map(p => p.login));
-      (P || []).forEach(p => { const l = String(p.inat_login).toLowerCase(); kwero.add(l); const n = names.get(l); if (n && p.display_name) n.name = p.display_name; }); }
-  }
-  const logins = [...names.values()].map(p => p.login), d1 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), chunks = [];
+  const { data: F } = await sb.from("friends").select("inat_login").eq("owner", meId);
+  (F || []).forEach(r => names.set(r.inat_login.toLowerCase(), {login: r.inat_login, name: r.inat_login}));
+  if (profile?.inat_login) names.set(me, {login: profile.inat_login, name: profile.display_name || profile.inat_login});
+  if (names.size) { const { data: P } = await sb.from("profiles").select("inat_login, display_name").in("inat_login", [...names.values()].map(p => p.login));
+    (P || []).forEach(p => { const l = String(p.inat_login).toLowerCase(); kwero.add(l); const n = names.get(l); if (n && p.display_name) n.name = p.display_name; }); }
+  return mapPeople = {t: Date.now(), names, kwero};
+}
+// sightings with a location: everyone you follow (and you) over the past year, or one person's, all time (newest 2,000)
+async function mapSightings(logins, allTime){
+  const key = (allTime ? "all:" : "yr:") + logins.map(l => l.toLowerCase()).sort().join(","), hit = mapCache.get(key); if (hit && Date.now() - hit.t < 600000) return hit.obs;
+  const d1 = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10), chunks = [];
   for (let i = 0; i < logins.length; i += 150) chunks.push(logins.slice(i, i + 150));
   const fields = "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url";
   const parts = await pool(chunks, 3, async ch => { const out = [];
-    for (let page = 1; page <= 5; page++) {   // up to 1,000 sightings per batch of people
-      const q = new URLSearchParams({user_id: ch.join(","), d1, verifiable: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc", fields});
+    for (let page = 1; page <= (allTime ? 10 : 5); page++) {   // up to 1,000 sightings per batch of people (2,000 for one person)
+      const q = new URLSearchParams({user_id: ch.join(","), verifiable: "true", per_page: "200", page: String(page), order_by: "observed_on", order: "desc", fields}); if (!allTime) q.set("d1", d1);
       const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); if (!r.ok) throw new Error("iNaturalist returned " + r.status);
       const d = await r.json(); out.push(...(d.results || [])); if (page * 200 >= (d.total_results || 0)) break; }
     return out; });
   const obs = parts.flat().filter(o => o.geojson && Array.isArray(o.geojson.coordinates)).slice(0, 3000);   // hidden locations come without coordinates
-  const v = {t: Date.now(), obs, kwero, names}; mapCache.set(scope, v); return v;
+  mapCache.set(key, {t: Date.now(), obs}); return obs;
 }
 // ---- Your sightings on a map (your Tree tab › Map): every sighting of yours with a location, as push-pins colored by group.
 // Tap a pin: its journal entry, or its leaf on your tree. Filters: group chips and time. Fetched from iNaturalist (newest 2,000).
 // a post's Where opens your map zoomed to that sighting's pin (#/tree?view=map&obs=ID; someone else's sighting gets its own pin there)
 let mapFocus = 0;
-const mapLink = o => session && profile?.inat_login && Array.isArray(o.geojson?.coordinates) ? `#/tree?view=map&obs=${+o.id}` : "";
+const mapLink = o => session && o?.user?.login && Array.isArray(o.geojson?.coordinates) ? `#/review/map?who=${encodeURIComponent(String(o.user.login).toLowerCase())}&obs=${+o.id}` : "";
 async function mountLifeMap(el, login, research, onLeaf){
   const focus = mapFocus; mapFocus = 0; let focusMk = null;
   const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
@@ -1326,23 +1330,22 @@ async function mountLifeMap(el, login, research, onLeaf){
 async function viewReviewMap(){
   if (!session) return viewExplain("review");
   handFont();
-  let scope = store.get("fd.mapScope.v1") === "everyone" ? "everyone" : "following";
-  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: false, who: ""};
+  const hp = new URLSearchParams(location.hash.split("?")[1] || ""), me = (profile?.inat_login || "").toLowerCase();
+  let focus = +hp.get("obs") || 0;
+  const st = {groups: new Set(MAP_GROUPS.map(g => g[0])), days: 365, rg: false, who: String(hp.get("who") || "").toLowerCase()};
+  if (st.who) st.days = 0;   // one person: all their sightings
   view.innerHTML = `<section class="lhead s-head hand-head"><h1 class="hand-title">Peer Review</h1>${reviewTabs("map")}</section>
     <section class="pm">
       <div class="pm-map" id="pm-map" aria-label="Map of sightings"></div>
-      <p class="hint" style="margin:0">Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species. ${scope === "everyone" ? "Only public profiles appear." : ""}</p>
+      <p class="hint" style="margin:0">Faded pins are approximate: iNaturalist blurs some locations to protect people and rare species.</p>
     </section>`;
   // the controls float on the map (so the map can fill the page, and they come along in full screen)
   const panel = `<div class="pm-panel">
-      <div class="pm-row"><div class="tabs" id="pm-scope" role="tablist" aria-label="Whose sightings">
-          <button class="tab" type="button" data-s="following" aria-pressed="${scope === "following"}">You &amp; Following</button>
-          <button class="tab" type="button" data-s="everyone" aria-pressed="${scope === "everyone"}">Everyone</button></div></div>
+      <div class="pm-row"><select id="pm-who" class="pm-who" aria-label="Whose sightings"><option value="">You &amp; everyone you follow</option></select></div>
       <div class="pm-row"><span class="hint" id="pm-n" aria-live="polite">Loading…</span><button class="pm-ft" type="button" id="pm-ft" aria-expanded="false">Filters ▾</button></div>
-      <div class="pm-filters" id="pm-fbody" hidden><select id="pm-days" aria-label="When"><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
-        <select id="pm-who" aria-label="Whose sightings"><option value="">All people</option></select>
+      <div class="pm-filters" id="pm-fbody" hidden><select id="pm-days" aria-label="When"><option value="0">All time</option><option value="365">Past year</option><option value="90">Past 3 months</option><option value="30">Past month</option><option value="7">Past week</option><option value="1">Past day</option></select>
         <label class="check"><input type="checkbox" id="pm-rg"> Research grade only</label></div>
-      <div class="pm-chips" id="pm-chips" aria-label="Groups: tap to show or hide"></div></div>`;
+      <div class="pm-chips" id="pm-chips" aria-label="Groups"></div></div>`;
   const el = $("#pm-map"); if (!LF) { el.outerHTML = `<div class="err">The map couldn't load.</div>`; return; }
   const map = LF.map(el, {worldCopyJump: true, zoomControl: false}); baseLayer(map); LF.control.zoom({position: "bottomright"}).addTo(map);
   new (LF.Control.extend({onAdd(){ const d = LF.DomUtil.create("div", "pm-over"); d.innerHTML = panel; LF.DomEvent.disableClickPropagation(d); LF.DomEvent.disableScrollPropagation(d); return d; }}))({position: "topleft"}).addTo(map);
@@ -1353,42 +1356,58 @@ async function viewReviewMap(){
     const tb = document.querySelector(".tabbar"), bot = tb && tb.offsetHeight ? tb.offsetHeight : 0;
     el.style.height = Math.max(340, Math.round(innerHeight - (el.getBoundingClientRect().top + window.scrollY) - bot - 10)) + "px"; map.invalidateSize(); };
   window.addEventListener("resize", fitH); setTimeout(fitH, 30); setTimeout(fitH, 400);
-  let data = null, fitted = false;
+  let people = null, obs = [], fitted = false, extra = null;
   const groupOf = o => ICONIC_GROUP[o.taxon?.iconic_taxon_name] || "other", color = g => (MAP_GROUPS.find(x => x[0] === g) || MAP_GROUPS[MAP_GROUPS.length - 1])[2];
-  const paint = () => { if (!data) return; layer.clearLayers();
-    const cut = Date.now() - st.days * 864e5 - 864e5 / 2, counts = {};
-    const keep = data.obs.filter(o => { const when = Date.parse(o.time_observed_at || o.observed_on || 0); if (st.days < 365 && when < cut) return false;
-      if (st.rg && o.quality_grade !== "research") return false; if (st.who && String(o.user?.login).toLowerCase() !== st.who) return false;
-      const g = groupOf(o); counts[g] = (counts[g] || 0) + 1; return st.groups.has(g); });
+  const nameOf = l => people?.names.get(l)?.name || extra?.name || l;
+  const paint = () => { layer.clearLayers();
+    const cut = Date.now() - st.days * 864e5 - 864e5 / 2, counts = {}, marks = new Map();
+    const keep = obs.filter(o => { const when = Date.parse(o.time_observed_at || o.observed_on || 0); if (st.days && when < cut && o.id !== focus) return false;
+      if (st.rg && o.quality_grade !== "research") return false;
+      const g = groupOf(o); counts[g] = (counts[g] || 0) + 1; return st.groups.has(g) || o.id === focus; });
     $("#pm-chips").innerHTML = MAP_GROUPS.filter(g => counts[g[0]]).map(([k, label, c]) => `<button type="button" class="pm-chip" data-g="${k}" aria-pressed="${st.groups.has(k)}" style="--c:${c}"><i></i>${label} <small>${counts[k] || 0}</small></button>`).join("")
       + (st.groups.size < MAP_GROUPS.length ? `<button type="button" class="pm-chip pm-all" data-g="*">Show All</button>` : "");
     const pts = [];
-    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, g = groupOf(o), c = color(g), who = data.names.get(String(o.user?.login).toLowerCase()), login = o.user?.login || "";
+    keep.forEach(o => { const [lng, lat] = o.geojson.coordinates, c = color(groupOf(o)), login = o.user?.login || "";
       const m = LF.marker([lat, lng], {icon: pinIcon(c, o.obscured), riseOnHover: true});
       const sp = cap(o.taxon?.preferred_common_name || o.taxon?.name || "Unknown"), photo = o.photos?.[0]?.url ? String(o.photos[0].url).replace("/square.", "/small.") : "";
-      const canDm = login && login.toLowerCase() !== (profile?.inat_login || "").toLowerCase() && data.kwero.has(login.toLowerCase());
-      m.bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(who?.name || login)} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
+      const canDm = login && login.toLowerCase() !== me && (people?.kwero.has(login.toLowerCase()) || extra?.kwero);
+      m.bindPopup(`<div class="pm-pop">${photo ? `<img src="${esc(photo)}" alt="">` : ""}<b>${esc(sp)}</b><small>${esc(nameOf(login.toLowerCase()))} · ${esc(fmtDate(String(o.observed_on || "").slice(0, 10)))}${o.obscured ? " · approximate" : ""}</small>
         <div class="row-wrap"><a class="btn small primary" href="#/post/${o.id}">Journal Entry</a>${canDm ? `<a class="btn small" href="#/dm/${encodeURIComponent(login)}?obs=${o.id}">Message</a>` : ""}</div></div>`, {maxWidth: 220});
-      m.addTo(layer); pts.push([lat, lng]); });
-    $("#pm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${data.obs.length >= 3000 ? " (latest 3,000)" : ""}`;
-    if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 150], paddingBottomRight: [30, 30], maxZoom: 12}); } };
-  const load = async () => { $("#pm-n").textContent = "Loading…"; layer.clearLayers(); data = null; fitted = false;
-    try { data = await mapSightings(scope); } catch(e) { $("#pm-n").textContent = "Couldn't reach iNaturalist."; return; }
+      m.addTo(layer); pts.push([lat, lng]); marks.set(o.id, m); });
+    $("#pm-n").textContent = `${keep.length.toLocaleString()} sighting${keep.length === 1 ? "" : "s"}${obs.length >= 3000 ? " (latest 3,000)" : ""}`;
+    const fm = focus && marks.get(focus);
+    if (fm) { focus = 0; fitted = true; setTimeout(() => { fitH(); map.setView(fm.getLatLng(), 15, {animate: false}); const pp = fm.getPopup(); if (pp) pp.options.autoPanPaddingTopLeft = LF.point(20, 150); fm.openPopup(); }, 60); }
+    else if (!fitted && pts.length) { fitted = true; map.fitBounds(pts, {paddingTopLeft: [24, 150], paddingBottomRight: [30, 30], maxZoom: 12}); } };
+  const options = () => { const sel = $("#pm-who"), others = [...people.names.keys()].filter(l => l !== me).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    sel.innerHTML = `<option value="">You &amp; everyone you follow</option>` + (me ? `<option value="${esc(me)}">You</option>` : "")
+      + others.map(l => `<option value="${esc(l)}">${esc(nameOf(l))}</option>`).join("") + (extra ? `<option value="${esc(extra.l)}">${esc(extra.name)}</option>` : "");
+    sel.value = st.who; $("#pm-days").value = String(st.days); };
+  const load = async () => { $("#pm-n").textContent = "Loading…"; layer.clearLayers(); obs = []; fitted = false;
+    try {
+      if (!people) people = await mapFollowing();
+      // a link to someone you don't follow shows just their sightings (they're not added to the list of people you follow)
+      if (st.who && !people.names.has(st.who) && !extra) { extra = {l: st.who, name: st.who, kwero: false};
+        try { const { data: P } = await sb.from("profiles").select("inat_login, display_name").ilike("inat_login", st.who).limit(1);
+          if (P && P[0]) { extra.name = P[0].display_name || P[0].inat_login; extra.kwero = true; } } catch(e) {} }
+      options();
+      const logins = st.who ? [people.names.get(st.who)?.login || st.who] : [...people.names.values()].map(p => p.login);
+      obs = logins.length ? await mapSightings(logins, !!st.who) : [];
+      // the sighting you came from, if it isn't among them: fetch it so it still gets its pin
+      if (focus && !obs.some(o => o.id === focus)) { const q = new URLSearchParams({id: String(focus), fields: "id,observed_on,time_observed_at,obscured,geojson,quality_grade,user.login,taxon.name,taxon.preferred_common_name,taxon.iconic_taxon_name,photos.url"});
+        const r = await fetch("https://api.inaturalist.org/v2/observations?" + q, {headers: {Accept: "application/json"}}); const o = r.ok ? (await r.json()).results?.[0] : null;
+        if (o && Array.isArray(o.geojson?.coordinates)) obs = [o, ...obs]; }
+    } catch(e) { $("#pm-n").textContent = "Couldn't reach iNaturalist."; return; }
     if (!document.body.contains(el)) return;
-    const who = $("#pm-who"), people = [...new Set(data.obs.map(o => String(o.user?.login || "").toLowerCase()))].filter(Boolean)
-      .map(l => [l, data.names.get(l)?.name || l]).sort((a, b) => a[1].localeCompare(b[1]));
-    who.innerHTML = `<option value="">All people</option>` + people.map(([l, n]) => `<option value="${esc(l)}">${esc(n)}</option>`).join(""); st.who = "";
-    if (!data.obs.length) $("#pm-n").textContent = scope === "everyone" ? "No public sightings in the past year." : "No sightings in the past year. Follow people to see theirs.";
-    paint(); };
-  $("#pm-scope").onclick = e => { const b = e.target.closest("[data-s]"); if (!b || b.dataset.s === scope) return; scope = b.dataset.s; store.set("fd.mapScope.v1", scope);
-    $("#pm-scope").querySelectorAll("[data-s]").forEach(x => x.setAttribute("aria-pressed", x === b)); load(); };
+    paint();
+    if (!obs.length) $("#pm-n").textContent = st.who ? "No sightings with a location yet." : (people.names.size > 1 ? "No sightings in the past year." : "No sightings in the past year. Follow people to see theirs."); };
+  $("#pm-who").onchange = e => { st.who = e.target.value; st.days = st.who ? 0 : 365; focus = 0;
+    history.replaceState(null, "", "#/review/map" + (st.who ? "?who=" + encodeURIComponent(st.who) : "")); load(); };
   $("#pm-chips").onclick = e => { const b = e.target.closest("[data-g]"); if (!b) return; const g = b.dataset.g;
     if (g === "*") MAP_GROUPS.forEach(x => st.groups.add(x[0]));
     else if (st.groups.size === MAP_GROUPS.length) { st.groups.clear(); st.groups.add(g); }   // first tap: show only that group
     else if (st.groups.has(g)) { st.groups.delete(g); if (!st.groups.size) MAP_GROUPS.forEach(x => st.groups.add(x[0])); } else st.groups.add(g);
     paint(); };
   $("#pm-days").onchange = e => { st.days = +e.target.value; paint(); };
-  $("#pm-who").onchange = e => { st.who = e.target.value; paint(); };
   $("#pm-rg").onchange = e => { st.rg = e.target.checked; paint(); };
   load();
 }

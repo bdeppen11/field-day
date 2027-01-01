@@ -1442,3 +1442,5 @@ a.dm-card:hover .dmc-sp{color:#b4472f}
 @media (max-width:700px){.prof-tree.open{padding:8px 0}.prof-tree.open .pt-in{padding:10px 16px}}
 .treeviz.tvp .tv-tools .row-wrap{flex-wrap:nowrap;flex:none;gap:6px}
 .treeviz.tvp #tv-all{font-size:17px;line-height:1}
+
+.pm-panel .pm-who{width:100%;font-weight:600}
